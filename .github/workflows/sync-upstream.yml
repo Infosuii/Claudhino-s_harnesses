@@ -1,0 +1,82 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      verify_workflow_sync:
+        description: Test workflow-file syncing on a temporary branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'Infosuii/Claudhino-s_harnesses'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify workflow-file permissions
+        if: inputs.verify_workflow_sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe="sync-permission-check-$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/heads/$probe" \
+            -f sha=03bca0d7b519116b3b8b28240f82bb77893b7cf8 --silent
+          trap 'gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$probe" --silent' EXIT
+          upstream_sha=$(gh api repos/CriticalRegion/Claudhino-s_harnesses/commits/main --jq .sha)
+          gh api --method POST "repos/$GITHUB_REPOSITORY/merges" \
+            -f "base=$probe" -f "head=$upstream_sha" --silent
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/harness-tests.yml?ref=$probe" --jq .sha)
+          expected=$(gh api "repos/CriticalRegion/Claudhino-s_harnesses/contents/.github/workflows/harness-tests.yml?ref=$upstream_sha" --jq .sha)
+          test "$actual" = "$expected"
+          echo 'Workflow-file import succeeded using the built-in GITHUB_TOKEN.'
+
+      - name: Merge upstream main
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream_sha=$(gh api repos/CriticalRegion/Claudhino-s_harnesses/commits/main --jq .sha)
+          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/merges" \
+            -f base=main -f "head=$upstream_sha" \
+            -f "commit_message=Merge CriticalRegion/Claudhino-s_harnesses:main" --silent; then
+            echo '::error::Upstream sync failed. Check the API error above. Resolve any merge conflict on main, then rerun this workflow. No commits were force-pushed.'
+            exit 1
+          fi
+          {
+            printf '### Upstream sync complete\n\n'
+            printf 'Source: `CriticalRegion/Claudhino-s_harnesses:main`\n\n'
+            printf 'Upstream commit: `%s`\n\n' "$upstream_sha"
+            printf 'Next automatic check: minute 17 of each hour (UTC).\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the schedule active after 30 quiet days
+        shell: bash
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head")
+          last_commit=$(date -u -d "$(jq -r .committer.date <<< "$commit")" +%s)
+          now=$(date -u +%s)
+          if (( now - last_commit < 30 * 24 * 60 * 60 )); then
+            echo 'Recent repository activity; no keepalive needed.'
+            exit 0
+          fi
+          tree=$(jq -r .tree.sha <<< "$commit")
+          keepalive=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/commits" \
+            -f 'message=chore: keep upstream sync active [skip ci]' \
+            -f "tree=$tree" -f "parents[]=$head" --jq .sha)
+          # Reject concurrent changes rather than overwriting user commits.
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" \
+            -f "sha=$keepalive" -F force=false --silent
