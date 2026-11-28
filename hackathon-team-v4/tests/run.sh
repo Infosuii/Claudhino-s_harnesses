@@ -434,6 +434,8 @@ eq "lessons count limit" "$(hk xb lessons 1 | tail -n +2 | wc -l | tr -d ' ')" 1
 eq "lesson needs text" "$(hkrc xa lesson)" 1
 [ -f "$HARN/commands/research.md" ] && [ -f "$HARN/commands/postmortem.md" ] && ok "plugin ships /hackathon:research and /hackathon:postmortem" || no "research/postmortem in the plugin"
 has "/hackathon:kickoff reads research and lessons" "$(cat "$HARN/commands/kickoff.md")" "hk lessons"
+has "playbook ships with the harness" "$(hk xa playbook)" "Choose the idea BEFORE the event"
+has "/hackathon:kickoff reads the playbook" "$(cat "$HARN/commands/kickoff.md")" "hk playbook"
 
 echo "# v3: solo mode"
 hk xa add s1 misc/ >/dev/null; hk xa claim s1 >/dev/null
