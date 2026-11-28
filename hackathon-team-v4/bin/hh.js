@@ -563,6 +563,19 @@ function guard(input) {
 const stFile = s => path.join(HH, s + '.json');
 const loadSt = s => jread(stFile(s), {});
 const saveSt = (s, o) => wr(stFile(s), JSON.stringify(o));
+function lastModel(input) {   // the main session's model, from its last assistant message
+  const tp = nativePath(input.transcript_path); if (!tp) return null;
+  try {
+    const fd = fs.openSync(tp, 'r'), size = fs.fstatSync(fd).size, len = Math.min(size, 400000), buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
+    const lines = buf.toString('utf8').split('\n');
+    for (let k = lines.length - 1; k >= (len < size ? 1 : 0); k--) {
+      let rec; try { rec = JSON.parse(lines[k]); } catch { continue; }
+      const m = rec && rec.message && rec.message.usage && rec.message.model; if (m && m !== '<synthetic>') return String(m);
+    }
+  } catch {}
+  return null;
+}
 function ctxTokens(input) {   // tokens in the context right now (the last assistant message's input side)
   const tp = nativePath(input.transcript_path); if (!tp) return null;
   try {
@@ -573,25 +586,6 @@ function ctxTokens(input) {   // tokens in the context right now (the last assis
       let rec; try { rec = JSON.parse(lines[k]); } catch { continue; }
       const u = rec && rec.message && rec.message.usage; if (!u) continue;
       const tok = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); if (tok) return tok;
-    }
-  } catch {}
-  return null;
-}
-function ctxPct(input, s) {
-  const st = jread(path.join(HH, s + '.stat'), null);
-  if (st && Date.now() - st.t < 300000 && typeof st.pct === 'number') return st.pct;
-  const tp = nativePath(input.transcript_path); if (!tp) return null;
-  try {
-    const fd = fs.openSync(tp, 'r'), size = fs.fstatSync(fd).size, len = Math.min(size, 400000), buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
-    const lines = buf.toString('utf8').split('\n');
-    for (let k = lines.length - 1; k >= (len < size ? 1 : 0); k--) {
-      let rec; try { rec = JSON.parse(lines[k]); } catch { continue; }
-      const u = rec && rec.message && rec.message.usage; if (!u) continue;
-      const tok = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); if (!tok) continue;
-      let win = num(env.HK_CTX_WINDOW, 0) || (/\[1m\]|1m/i.test((rec.message && rec.message.model) || '') ? 1e6 : 200000);
-      if (tok > win) win = 1e6;
-      return Math.round(tok * 100 / win);
     }
   } catch {}
   return null;
@@ -616,15 +610,27 @@ function post(input) {
       msgs.push(`LOOP WARNING: you have made this exact ${tool} call ${n} times in your last ${st.ring.length} tool calls; repeating it won't change the result. Stop and change approach: read the error, check the docs (context7 / scout), try a different fix, or log "BLOCKED <what>" with hk and move to the next task.`);
     }
   }
-  // context window
-  const pct = ctxPct(input, s), W = num(env.HK_CTX_WARN, 55), C = num(env.HK_CTX_CRIT, 68);
-  if (mon && pct !== null && pct >= W) {
-    const b = Math.floor(pct / 5);
-    if (b > (st.ctxB || 0)) {
-      st.ctxB = b;
-      msgs.push(pct >= C
-        ? `CONTEXT ${pct}% full: finish the edit you're on, run /checkpoint, then /compact now (before auto-compaction cuts you off mid-task).`
-        : `CONTEXT ${pct}% full: at your next milestone (task done and committed) run /checkpoint then /compact. Don't compact mid-edit.`);
+  // model: the main session is a loop that re-reads its context every turn; the hard thinking already runs on Opus in
+  // planner, judge and deep. Said once per session (HK_MODEL_OK=1 silences it for anyone who wants Opus on purpose).
+  if (mon && !st.modelSeen && !/^(1|on|yes)$/i.test(String(env.HK_MODEL_OK || ''))) {
+    const m = lastModel(input);
+    if (m) {
+      st.modelSeen = m;
+      if (/opus/i.test(m)) msgs.push(`MODEL: this main session runs on Opus (${m}). The harness already does its hard thinking on Opus in the planner, judge and deep agents; this session mostly runs commands, briefs agents and re-reads its whole context every turn, so on Opus it is the most expensive part of the day. ` +
+        (autoOn() ? 'Mention it once in your next report: "the main session is on Opus; Sonnet is enough for it".'
+          : 'Tell the human once, in one line: "This session is on Opus; Sonnet is enough for the main session. Start the next one on Sonnet (claude --model sonnet, or the app\'s model menu; a model in ~/.claude/settings.json or picked with /model overrides the project\'s)."'));
+    }
+  }
+  // context size, in tokens rather than % of the window: every turn re-reads the whole context, so cost grows with its
+  // size whatever the window is (on a 1M window, 55% would first warn at ~550k tokens)
+  const tok = ctxTokens(input), W = num(env.HK_CTX_WARN_TOK, 100000), C = num(env.HK_CTX_CRIT_TOK, 150000);
+  if (mon && tok !== null && tok >= W) {
+    const b = Math.floor(tok / 25000), k = Math.round(tok / 1000);
+    if (b > (st.ctxK || 0)) {
+      st.ctxK = b;
+      msgs.push(tok >= C
+        ? `CONTEXT ~${k}k tokens, and every turn re-reads all of it: finish the edit you're on, run /checkpoint, then /compact now.`
+        : `CONTEXT ~${k}k tokens: at your next milestone (task done and committed) run /checkpoint then /compact. Don't compact mid-edit.`);
     }
   }
   // lean: after `hk done`, is a fresh context worth it? Measured: re-orienting costs ~25k tokens and ~10 turns, so only a big session gains.
@@ -632,7 +638,7 @@ function post(input) {
     const tok = ctxTokens(input), at = num(env.HK_CLEAR_AT, 120000);
     if (tok !== null) msgs.push(tok >= at
       ? `FRESH CONTEXT: this session holds ~${Math.round(tok / 1000)}k tokens and every later turn re-reads them. ` + (autoOn()
-        ? 'Give the next claimed tasks to the builder agent (task id, card, demo path) so this context stops growing.'
+        ? 'Nobody can /clear you: give every claimed task and fix to the builder agent (task id, card, demo path), keep your own turns to claim, brief, handoff and merge, and read no code yourself.'
         : 'Write the checkpoint note (/hackathon:checkpoint; Next: /hackathon:sync, then claim), then tell the human in one line: "Safe to /clear now; the note and rules come back."')
       : `CONTEXT OK: ~${Math.round(tok / 1000)}k tokens. Keep this session for the next task; a /clear would cost more to re-orient than it saves.`);
   }

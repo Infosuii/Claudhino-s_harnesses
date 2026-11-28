@@ -204,7 +204,7 @@ ensure_layout(){ # create/upgrade state files (v2 boards gain a deps column; SEE
 # ---- configuration: every toggle lives on the board (MODE.md) so the whole team shares it ----
 # key:default:ENV_OVERRIDE. Values are validated by `config set`.
 CFG_DEFS="profile:sprint: lean:on: lean_settings:off: ideation:on: demo_first:on: collision:refuse:HK_COLLISION loop_guard:on: reviewer:off: midtask:on: wake:on:
-wake_cap:3:HK_WAKE_CAP contract_alerts:on: prepush:on: config_protect:on: autoapprove:off: auto_budget:3h:
+wake_cap:3:HK_WAKE_CAP wake_settle:30:HK_WAKE_SETTLE contract_alerts:on: prepush:on: config_protect:on: autoapprove:off: auto_budget:3h:
 auto_stuck:3:HK_AUTO_STUCK polish_at:240:HK_POLISH_AT freeze_at:60:HK_FREEZE_AT stale_min:45:HK_STALE_MIN
 fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUARD stop_check:off:HK_STOP_CHECK
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY budget_usd:0:HK_BUDGET_USD
@@ -222,7 +222,7 @@ cfg_ok(){ # key value -> valid?
     lean|lean_settings|ideation|demo_first|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     auto_budget) dur "$2" >/dev/null && return 0;;
-    wake_cap|auto_stuck|polish_at|freeze_at|stale_min|fetch_every|watch_every|night_wake_cap) case $2 in ''|*[!0-9]*) ;; *) return 0;; esac;;
+    wake_cap|wake_settle|auto_stuck|polish_at|freeze_at|stale_min|fetch_every|watch_every|night_wake_cap) case $2 in ''|*[!0-9]*) ;; *) return 0;; esac;;
     review_rounds|goal_rounds) case $2 in ''|0|*[!0-9]*) ;; *) return 0;; esac;;
   esac; return 1; }
 profile_kv(){ case $1 in
@@ -321,16 +321,16 @@ next_step(){ # the next concrete thing an autonomous agent should do, or nothing
   if [ "$solo" = "@$ME" ]; then
     nx=$(awk -F'|' -v me="@$ME" "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" {
       o = trim($(C["owner"])); id = trim($2); r = trim($(C["ref"]))
-      if (o == me) { print "Finish task " id " (" r "), then /handoff " id " <path:line>."; exit }
-      if (!f) f = "Task " id " (" r ", owner " o ") is still open: take it with hk claim " id " and finish it." }
+      if (o == me) { print "Finish task " id " (" r ") through the builder agent, then /handoff " id " <path:line>."; exit }
+      if (!f) f = "Task " id " (" r ", owner " o ") is still open: take it with hk claim " id " and give it to the builder agent." }
       END { if (f) print f }' "$WT/BOARD.md" | head -n1)
   else
     nx=$(awk -F'|' -v me="@$ME" "$AWKLIB"' hdr() { next }
       isrow() { id = trim($2); st[id] = trim($(C["status"])); ow[id] = trim($(C["owner"])); dp[id] = trim($(C["deps"])); rf[id] = trim($(C["ref"])); ord[++n] = id }
-      END { for (i = 1; i <= n; i++) { id = ord[i]; if (ow[id] == me && st[id] != "done") { print "Finish your task " id " (" rf[id] "), then /handoff " id " <path:line>."; exit } }
+      END { for (i = 1; i <= n; i++) { id = ord[i]; if (ow[id] == me && st[id] != "done") { print "Finish your task " id " (" rf[id] ") through the builder agent, then /handoff " id " <path:line>."; exit } }
         for (i = 1; i <= n; i++) { id = ord[i]; if (st[id] != "todo" || ow[id] != "-") continue
           ok = 1; k = split(dp[id], d, ","); for (j = 1; j <= k; j++) if (d[j] != "-" && d[j] != "" && st[d[j]] != "done") ok = 0
-          if (ok) { print "Claim the next task: hk claim " id " (" rf[id] "), then build it with /slice."; exit } } }' "$WT/BOARD.md")
+          if (ok) { print "Claim the next task: hk claim " id " (" rf[id] "), then give it to the builder agent (id, card, demo path, contracts); do not build it yourself."; exit } } }' "$WT/BOARD.md")
   fi
   [ -n "$nx" ] && { echo "$nx"; return; }
   ld=$(grep -n ' DEMO ' "$WT/LOG.md" 2>/dev/null | tail -n1); lr=$(grep -n ' DONE ' "$WT/LOG.md" 2>/dev/null | tail -n1 | cut -d: -f1)
@@ -429,16 +429,16 @@ night_next(){ # night shift: reviews first, then verdicts on my work, then my ta
         exit }
       for (i = 1; i <= n; i++) { id = ord[i]; if (ow[id] != me || st[id] == "done" || st[id] == "blocked") continue
         if (S[id] == "approved" || S[id] == "accepted") { print "Merge " id ": rebase " RB[id] " on origin/main, run the checks, merge it into main and push, then hk done " id " <path:line>."; exit }
-        if (S[id] == "changes") { print "Address the review of " id " (.hackathon/state/reviews/" id "-r" RD[id] ".md): fix every MUST (SHOULD if cheap) on " RB[id] ", push it, then hk submit " id " --note \"fixed ...\"."; exit }
+        if (S[id] == "changes") { print "Address the review of " id " (.hackathon/state/reviews/" id "-r" RD[id] ".md): give the builder agent that file and the branch " RB[id] " to fix every MUST (SHOULD if cheap), then push it and hk submit " id " --note \"fixed ...\"."; exit }
         if (S[id] == "pending") continue
         if (id ~ /^goal-[0-9]+$/) print "Run the goal check " id ": /hackathon:goal-check."
-        else print "Finish " id " (" rf[id] ") on branch night/" id ", /hackathon:verify, push the branch, then hk submit " id "."
+        else print "Finish " id " (" rf[id] ") on branch night/" id " through the builder agent, then /hackathon:verify, push the branch and hk submit " id "."
         exit }
       for (i = 1; i <= n; i++) { id = ord[i]; if (st[id] != "todo" || ow[id] != "-") continue
         ok = 1; k = split(dp[id], d, ","); for (j = 1; j <= k; j++) if (d[j] != "-" && d[j] != "" && st[d[j]] != "done") ok = 0
         if (!ok) continue
         if (id ~ /^goal-[0-9]+$/) print "Claim the goal check: hk claim " id ", then /hackathon:goal-check."
-        else print "Claim the next task: hk claim " id " (" rf[id] "), then build it on a new branch night/" id " from origin/main."
+        else print "Claim the next task: hk claim " id " (" rf[id] "), switch to a new branch night/" id " from origin/main and give the task to the builder agent."
         exit } }' "$WT/BOARD.md"; }
 morning_report(){ # $1: why the shift ended. Deterministic (no model call), so it costs nothing
   local st base ll mr gc c n t0
@@ -703,8 +703,12 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
   echo $$ > "$pidf"
   trap 'unlock "$LOCK"; unlock "$H/.fetch.lock"; curunlock; [ "$(cat "$pidf" 2>/dev/null)" = "$$" ] && rm -f "$pidf"' EXIT; trap 'exit 0' TERM INT
   end=$(( $(now) + ${HK_WATCH_MAX:-3500} ))
+  # Each wake is a whole turn that re-reads the agent's context, so: hold a first urgent event for a short settle
+  # window (events landing together then cost one wake), and don't wake for mode lines that give an idle agent nothing to do.
+  SETTLE=$(cfg wake_settle); late && [ "$SETTLE" -gt 5 ] && SETTLE=5; held=; nextiv=
   while [ "$(now)" -lt $end ]; do
     iv=${HK_WATCH_INTERVAL:-}; if [ -z "$iv" ]; then iv=$(cfg watch_every); late && iv=5; fi
+    [ -n "$nextiv" ] && { iv=$nextiv; nextiv=; }
     sleep "$iv"   # first: lets the session-start sync / the finished turn settle
     [ "$(cat "$pidf" 2>/dev/null)" = "$$" ] || exit 0   # superseded by a newer watcher
     if trylock "$H/.fetch.lock"; then fetch; unlock "$H/.fetch.lock"; fi
@@ -715,11 +719,16 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
     if [ -n "$r" ] && [ "$r" != "$u" ] && curlock; then
       u=$(cat "$H/.ucur" 2>/dev/null || true)   # re-read under the lock: posttool may have delivered it
       ru=""; [ "$r" != "$u" ] && ru=$(route "$u" "$r"); U=$(tagged U "$ru")
+      # worth waking for: everything urgent except AUTO OFF, DEMO-FIRST and someone else's SOLO (they reach the agent mid-task or at its next prompt)
+      WK=$(printf '%s\n' "$U" | awk -v me="@$ME" 'NF { v = $3; a = $4; if ((v == "AUTO" && a != "ON") || v == "DEMO-FIRST" || (v == "SOLO" && a != me)) next; print }')
       woke=$(awk -v t="$(now)" '$1 > t - 3600' "$H/.wakes" 2>/dev/null | wc -l | tr -d ' ')
       if night_on; then nc=$(cfg night_wake_cap); [ "$nc" -gt "$WAKE_CAP" ] && WAKE_CAP=$nc; fi
-      if [ -z "$U" ] || [ "$woke" -lt "$WAKE_CAP" ]; then echo "$r" > "$H/.ucur"; escalate "$ru"; fi
-      curunlock   # over the wake cap: leave the cursor so the next prompt delivers it as urgent
-      if [ -n "$U" ] && [ "$woke" -lt "$WAKE_CAP" ]; then
+      go=0; [ -n "$WK" ] && [ "$woke" -lt "$WAKE_CAP" ] && go=1
+      if [ "$go" = 1 ] && [ -z "$held" ] && [ "$SETTLE" -gt 0 ] && [ $(( $(now) + SETTLE )) -lt $end ]; then held=1; go=2; fi
+      if [ -z "$U" ] || [ "$go" = 1 ]; then echo "$r" > "$H/.ucur"; escalate "$ru"; fi
+      curunlock   # holding, over the wake cap, or nothing worth a wake: leave the cursor so the next prompt delivers it as urgent
+      [ "$go" = 2 ] && { nextiv=$SETTLE; continue; }
+      if [ "$go" = 1 ]; then
         now >> "$H/.wakes"
         printf '%s. This woke you; if nothing applies to your task, say so in one line and stop:\n%s\n%s\n' "$URG" "$(echo "$U" | capl 15 "cat .hackathon/state/LOG.md")" "$(mode_rules " $U ")"
         exit 2

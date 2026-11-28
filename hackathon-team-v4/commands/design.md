@@ -1,7 +1,6 @@
 ---
-description: Lock the UI design before anyone builds screens (designer agent on Opus), redesign it whenever you want, or check the running app against it
+description: Lock the UI design before anyone builds screens (the designer agent runs on Opus; this session keeps its model), redesign it whenever you want, or check the running app against it
 argument-hint: [revise <why> | unslop [screen] | check [url]]
-model: opus
 ---
 Input: $ARGUMENTS
 - **Empty (lock)**: needs a chosen idea and a demo path in `.hackathon/PLAN.md`; if they're missing, say "run /hackathon:kickoff first" and stop. If `.hackathon/DESIGN.md` already says `Status: LOCKED`, show its direction and screens in 3 lines and stop (changes go through `revise`). Otherwise give the `designer` agent a brief: mode lock, PLAN.md's pitch, demo path, stack, judging criteria and UI owner. When it reports, check that DESIGN.md says `Status: LOCKED`, then `git add .hackathon/DESIGN.md <the token files it changed> && git commit -m "design: lock"`, and push if there's an upstream (`git pull --rebase --autostash` first). Team board set up: `hk decide "DESIGN LOCKED: <direction in one line>. UI owner @x. Build every screen against .hackathon/DESIGN.md"`, and `hk done t1-design .hackathon/DESIGN.md:1` if you hold that task. Report in at most 5 lines: the direction, the screens, the memorable element, and what to build next.

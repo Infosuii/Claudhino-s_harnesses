@@ -248,6 +248,17 @@ hk va log "UNBLOCKS @bob: second thing" >/dev/null
 (cd "$T/vb" && HK_WAKE_CAP=1 HK_WATCH_INTERVAL=1 HK_WATCH_MAX=4 bash .hackathon/bin/hk watch </dev/null > "$T/w4.out"; echo $? > "$T/w4.rc")
 eq "wake cap: no wake over the hourly limit" "$(cat "$T/w4.rc")" 0
 fetchnow vb; has "capped event still delivered at next prompt" "$(hk vb peek)" "second thing"
+rm -f "$T/vb/.hackathon/.wakes"; fetchnow vb; hk vb peek >/dev/null
+(cd "$T/vb" && HK_WAKE_SETTLE=6 HK_WATCH_INTERVAL=1 HK_WATCH_MAX=40 bash .hackathon/bin/hk watch </dev/null > "$T/w5.out" 2>&1; echo $? > "$T/w5.rc") &
+sleep 1.5; hk va log "UNBLOCKS @bob: first of a burst" >/dev/null; hk va log "UNBLOCKS @bob: second of a burst" >/dev/null
+waitfor '[ -s "$T/w5.rc" ]' 120; eq "settle window: a burst of events wakes once" "$(cat "$T/w5.rc" 2>/dev/null):$(wc -l < "$T/vb/.hackathon/.wakes" | tr -d ' ')" "2:1"
+has "the one wake carries the first event" "$(cat "$T/w5.out")" "first of a burst"; has "and the second" "$(cat "$T/w5.out")" "second of a burst"
+hk va log "DEMO-FIRST OFF (by @alice): test line" >/dev/null
+(cd "$T/vb" && HK_WAKE_SETTLE=0 HK_WATCH_INTERVAL=1 HK_WATCH_MAX=4 bash .hackathon/bin/hk watch </dev/null > "$T/w6.out"; echo $? > "$T/w6.rc")
+eq "a mode line with nothing to do doesn't wake an idle agent" "$(cat "$T/w6.rc")" 0
+fetchnow vb; has "it still arrives at the next prompt" "$(hk vb peek)" "DEMO-FIRST OFF (by @alice): test line"
+fetchnow vc; hk vc peek >/dev/null   # carol has seen the test line too, so later checks start clean
+eq "wake_settle default 30" "$(hk vb config get wake_settle)" 30
 
 echo "# v3: collision guard"
 hk vc log "CLAIM-FILE package.json" >/dev/null; fetchnow va
@@ -375,6 +386,7 @@ printf '%s' "$o" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' &&
 o=$(stp xb); has "autostop keeps going: claim next task" "$o" "claim a1"
 printf '%s' "$o" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.hookSpecificOutput.hookEventName==="Stop"&&j.hookSpecificOutput.additionalContext.includes("AUTONOMOUS")?0:1)' && ok "autostop emits valid continue JSON" || no "autostop JSON" "$o"
 o=$(cd "$T/xb" && printf '{}' | HK_STOP_STYLE=block bash .hackathon/bin/hk autostop); has "HK_STOP_STYLE=block form" "$o" '"decision":"block"' 
+has "autonomous: the next task goes to the builder agent" "$(stp xb)" "give it to the builder agent"
 hk xb claim a1 >/dev/null; has "autostop: finish own task first" "$(stp xb)" "Finish your task a1"
 hk xb "done" a1 api/x.ts:1 >/dev/null; has "autostop: dependency done -> next task" "$(stp xb)" "claim a2"
 hk xb claim a2 >/dev/null; hk xb "done" a2 web/x.tsx:1 >/dev/null
@@ -494,11 +506,13 @@ has "works from other cwd" "$(fmt $((now + 30*60 + 90)) > "$D"; cd / && bash "$C
 echo "# v4: plugin layout (hybrid-v1's pieces live in the plugin)"
 for f in bin/hk bin/hh.js bin/hhw hooks/hooks.json rules/core.md rules/autonomous.md rules/build-properly.md rules/demo-first.md rules/always.md rules/team.md \
   commands/setup.md commands/kickoff.md commands/verify.md commands/checkpoint.md commands/build-fix.md commands/security-scan.md agents/build-fixer.md agents/deep.md \
-  agents/judge.md agents/reviewer.md agents/scout.md THIRD_PARTY_NOTICES.md .claude-plugin/plugin.json ../.claude-plugin/marketplace.json; do
+  agents/judge.md agents/planner.md agents/reviewer.md agents/scout.md THIRD_PARTY_NOTICES.md .claude-plugin/plugin.json ../.claude-plugin/marketplace.json; do
   [ -f "$HARN/$f" ] && ok "plugin has $f" || no "plugin has $f"; done
 has "hooks wire the guard" "$(cat "$HARN/hooks/hooks.json")" 'hhw\" guard'
 has "hooks wire the stop check and handoff" "$(cat "$HARN/hooks/hooks.json")" 'hhw\" stop'
-has "kickoff runs on Opus" "$(head -5 "$HARN/commands/kickoff.md")" "model: opus"
+has "planner runs on Opus" "$(head -5 "$HARN/agents/planner.md")" "model: opus"
+for c in kickoff pivot night; do hasnt "$c keeps the session model" "$(head -5 "$HARN/commands/$c.md")" "model:"; has "$c delegates to the planner" "$(cat "$HARN/commands/$c.md")" "planner"; done
+hasnt "design keeps the session model (the designer agent is on Opus)" "$(head -5 "$HARN/commands/design.md")" "model:"
 has "gitignore covers monitor state" "$(cat "$T/seed/.gitignore")" ".hackathon/.hh/"
 export HK_GUARD=on HK_STOP_CHECK=on   # v4 defaults them off (sprint profile); hybrid's tests exercise them switched on
 git clone -q "$T/remote.git" "$T/h1"; git clone -q "$T/remote.git" "$T/h2"
@@ -556,10 +570,19 @@ for i in 1 2 3; do hj h1 post "$B" >/dev/null; done
 has "loop warning on the 4th identical call" "$(hj h1 post "$B")" "LOOP WARNING"
 eq "not repeated on the 5th" "$(hj h1 post "$B")" ""
 TR="$T/h1/transcript.jsonl"; printf '{"type":"user"}\n{"message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":119990,"cache_creation_input_tokens":0,"output_tokens":5}}}\n' > "$TR"
-o=$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}"); has "context 60% warns" "$o" "CONTEXT 60%"; has "advice: checkpoint at milestone" "$o" "/checkpoint"
+o=$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}"); has "context 120k tokens warns" "$o" "CONTEXT ~120k tokens"; has "advice: checkpoint at milestone" "$o" "/checkpoint"
 eq "same bucket stays quiet" "$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"b\"}}")" ""
 printf '{"message":{"model":"x","usage":{"input_tokens":150000}}}\n' >> "$TR"
-has "context 75% is critical" "$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"c\"}}")" "/compact now"
+has "context 150k tokens is critical" "$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"c\"}}")" "/compact now"
+TR1M="$T/h1/transcript1m.jsonl"; printf '{"message":{"model":"claude-opus-5-5[1m]","usage":{"input_tokens":10,"cache_read_input_tokens":299990}}}\n' > "$TR1M"
+has "1M-context model: warns on tokens, not % of the window" "$(hj h1 post "{\"session_id\":\"s3\",\"transcript_path\":\"$TR1M\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}")" "CONTEXT ~300k tokens"
+eq "HK_CTX_WARN_TOK moves the threshold" "$(cd "$T/h1" && printf '%s' "{\"session_id\":\"s4\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}" | HK_CTX_WARN_TOK=500000 HK_CTX_CRIT_TOK=600000 node "$HHJS" post)" ""
+TRO="$T/h1/transcript-opus.jsonl"; printf '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":20000}}}\n' > "$TRO"
+po(){ hj h1 post "{\"session_id\":\"$1\",\"transcript_path\":\"$TRO\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$2\"}}"; }
+o=$(po s5 a); has "main session on Opus: suggests Sonnet" "$o" "MODEL: this main session runs on Opus"; has "with a human: tell them once" "$o" "Tell the human once"
+eq "the model notice comes once a session" "$(po s5 b)" ""
+eq "HK_MODEL_OK=1 silences it" "$(cd "$T/h1" && printf '%s' "{\"session_id\":\"s6\",\"transcript_path\":\"$TRO\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}" | HK_MODEL_OK=1 node "$HHJS" post)" ""
+hasnt "Sonnet main session: no model notice" "$(hj h1 post "{\"session_id\":\"s7\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}")" "MODEL:"
 eq "subagents are left alone" "$(hj h1 post '{"session_id":"s1","agent_id":"a1","tool_name":"Bash","tool_input":{"command":"npm test"}}')" ""
 echo "# hybrid: statusline and cost"
 fmt2(){ if date -d @0 >/dev/null 2>&1; then date -d "@$1" +%Y-%m-%dT%H:%M; else date -r "$1" +%Y-%m-%dT%H:%M; fi; }
@@ -950,6 +973,7 @@ has "statusline shows the shift" "$(cd "$T/n2" && printf '{}' | HH_ROOT="$T/n2" 
 has "next step: claim" "$(hk n2 night status)" "Claim the next task: hk claim api"
 hk n1 claim api >/dev/null
 has "builder: build on a branch" "$(hk n1 night status)" "Finish api (scores API (api/)) on branch night/api"
+has "night: the build goes to the builder agent" "$(hk n1 night status)" "through the builder agent"
 eq "done before review is refused" "$(hkrc n1 done api)" 1
 has "and says why" "$(hk n1 done api)" "NOT REVIEWED"
 has "submit" "$(hk n1 submit api --note 'first cut')" "SUBMITTED api r1 to @"
@@ -967,7 +991,7 @@ has "changes" "$(hk "$R1" verdict api changes "$T/$R1/rv.md")" "VERDICT api r1: 
 has "findings filed on the board branch" "$(rs reviews/api-r1.md)" "MUST api/scores.ts:4"
 has "verdict logged with counts" "$(rs LOG.md)" "VERDICT @nia: api r1 CHANGES (1 MUST, 0 SHOULD)"
 hk n1 _bgfetch; has "the builder is told" "$(hk n1 peek)" "VERDICT @nia: api r1 CHANGES"
-has "builder: address the review" "$(hk n1 night status)" "Address the review of api"
+has "builder: address the review" "$(hk n1 night status)" "Address the review of api"; has "fixes go to the builder agent" "$(hk n1 night status)" "give the builder agent that file"
 has "round 2 goes to the same reviewer" "$(hk n1 submit api --note 'fixed 1')" "SUBMITTED api r2 to $rv"
 has "brief points at the previous review" "$(hk "$R1" brief api)" "reviews/api-r1.md"
 printf '1. SHOULD api/scores.ts:9 - rename\nChecks: npm test PASS\n' > "$T/$R1/rv.md"
