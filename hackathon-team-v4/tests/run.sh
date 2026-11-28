@@ -199,7 +199,7 @@ for p in va:alice vb:bob vc:carol; do git clone -q "$T/r3.git" "$T/${p%%:*}"; hk
 r3_log(){ git -C "$T/r3.git" show hackathon-state:LOG.md; }
 pt(){ local in=${2:-}; [ -n "$in" ] || in='{"tool_name":"Bash"}'; (cd "$T/$1" && printf '%s' "$in" | bash .hackathon/bin/hk posttool 2>&1); }
 fetchnow(){ hk "$1" _bgfetch >/dev/null; }
-waitfor(){ local i=0; until eval "$1" >/dev/null 2>&1; do i=$((i+1)); [ $i -ge "${2:-40}" ] && return 1; sleep 0.25; done; }
+waitfor(){ local i=0 m=${2:-40}; [ "$(uname -s)" = Darwin ] && m=$((m*4)); until eval "$1" >/dev/null 2>&1; do i=$((i+1)); [ $i -ge "$m" ] && return 1; sleep 0.25; done; }   # macOS CI runners stall for seconds: wait 4x longer there
 hk va add t1-api contracts/api.ts >/dev/null; hk va add t3-web web/ --after t1-api >/dev/null; hk va add t9-misc misc/ >/dev/null
 has "add --after sets deps" "$(hk va board)" "| t3-web | - | todo | t1-api | web/ |"
 has "--after unknown task refused" "$(hk va add t4 x --after nope)" "no task 'nope'"
