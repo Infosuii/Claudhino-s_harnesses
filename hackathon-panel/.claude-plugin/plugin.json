@@ -1,0 +1,10 @@
+{
+  "name": "hackathon-panel",
+  "version": "0.1.0",
+  "description": "A panel beside the chat for the hackathon harness: clock, modes, the team board and feed, and buttons for the next step",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "CriticalRegion"
+  }
+}

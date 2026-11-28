@@ -9,6 +9,11 @@
       "name": "hackathon",
       "source": "./hackathon-team-v4",
       "description": "Hackathon team harness (v4): setup interview, Opus kickoff, a designer that locks the UI first, team board with live events, autonomous/solo modes, a night shift where agents build and critique each other toward a goal, pause/off per project."
+    },
+    {
+      "name": "hackathon-panel",
+      "source": "./hackathon-panel",
+      "description": "A panel beside the chat for the hackathon harness: clock and phase, modes, the whole team's board and feed, and buttons for the next step (claim, build, hand off, kickoff, ship). Install alongside hackathon."
     }
   ]
 }

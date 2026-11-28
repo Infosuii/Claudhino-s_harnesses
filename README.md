@@ -26,7 +26,9 @@ A Claude Code plugin for hackathon teams of 1-4 people, each running their own a
 ```
 /plugin marketplace add CriticalRegion/Claudhino-s_harnesses
 /plugin install hackathon@claudhino
+/plugin install hackathon-panel@claudhino   # optional: the panel below
 ```
+**Rather click than type?** [`hackathon-panel`](hackathon-panel/) adds a panel beside the chat: time left and phase, modes, the whole team's board and feed, and buttons for the next step (kickoff, claim, build, hand off, demo check, ship). It reads the board every 5 seconds and costs no tokens; only its slash-command buttons start a model turn. `/hackathon-panel` opens it.
 **Every hackathon**, in your project: `/hackathon:setup`, then `/hackathon:kickoff`. Teammates install the plugin and run `/hackathon:setup` (it only asks their name and Discord).
 
 **Set up in one paste** (for a teammate's agent, or if you'd rather not type the commands):

@@ -15,6 +15,8 @@ A Claude Code plugin for hackathon teams of 1-4 people, each with their own agen
 
 Teammates: install the plugin, open the project, run `/hackathon:setup` (only asks their name and Discord).
 
+Rather click than type: `/plugin install hackathon-panel@claudhino` adds a panel beside the chat with the clock, the team board and feed, and next-step buttons ([hackathon-panel](../hackathon-panel/)).
+
 ## Switches
 | | |
 |---|---|
