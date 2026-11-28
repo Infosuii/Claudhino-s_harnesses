@@ -12,7 +12,7 @@
 #              auto on [2h] [--me] | off [--me] | clear --me | status     (on: humans only, own terminal)
 #              solo @name [2h] | off                                     (@name: humans only)
 #              pause | resume | off                                      (this clone only)
-# Info         status | clock [--minutes] | cost [--team] | lesson "<text>" | lessons [n]
+# Info         status | clock [--minutes] | cost [--team] | lesson "<text>" | lessons [n] | playbook
 #              archive [--delete-remote]   (after the event; deleting the remote branch: humans only)
 # Night shift  night start [--until 07:00|8h] [--budget USD] [--plan file]   (humans only, own terminal)
 #              night stop | status | report      submit <id> [branch] [--note "..."]
@@ -1222,6 +1222,9 @@ lessons) # print the newest lessons (default 40)
   if [ -s "$GCONF/LESSONS.md" ]; then echo "LESSONS from past hackathons (newest last):"; tail -n "$n" "$GCONF/LESSONS.md"
   else echo "No lessons yet. After an event, run /postmortem (or hk lesson \"...\")."; fi ;;
 
+playbook) # the winning-hackathon playbook shipped with the harness (read by /kickoff)
+  f=$PLUGIN/playbook/WINNING.md; [ -s "$f" ] && tr -d '\r' < "$f" || echo "No playbook shipped with this harness." ;;
+
 config)
   sub=${1:-show}; [ $# -gt 0 ] && shift
   case $sub in
@@ -1369,6 +1372,7 @@ install-project) # copy the project-side pieces; merge settings; idempotent
     else echo "kept your .githooks/$gh (add the harness lines from $T/githooks/$gh by hand if you want them)"; fi; done
   for f in PLAN.md IDEAS.md deadline; do [ -e "$H/$f" ] || tr -d '\r' < "$T/$f" > "$H/$f"; done
   mkdir -p "$H/rules"; for f in "$T"/rules/*.md; do [ -e "$H/rules/${f##*/}" ] || tr -d '\r' < "$f" > "$H/rules/${f##*/}"; done   # default team rules (yours are kept)
+  mkdir -p "$H/playbook"; [ -f "$PLUGIN/playbook/WINNING.md" ] && tr -d '\r' < "$PLUGIN/playbook/WINNING.md" > "$H/playbook/WINNING.md"   # the shipped winning playbook, refreshed on every install
   for f in gitignore gitattributes; do dst=$ROOT/.$f; touch "$dst"; [ -z "$(tail -c1 "$dst")" ] || echo >> "$dst"
     while IFS= read -r line; do line=${line%$'\r'}; [ -n "$line" ] || continue; grep -qxF -- "$line" "$dst" || echo "$line" >> "$dst"; done < "$T/$f"; done
   if command -v node >/dev/null 2>&1; then
