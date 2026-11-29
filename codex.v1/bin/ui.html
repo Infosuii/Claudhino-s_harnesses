@@ -33,6 +33,21 @@
   --design-accent: #8FB6E3; --design-accent-soft: #2B3D52; --design-accent-mid: #5B82AE; --design-on-accent: #141413;
   --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-ochre: #D0A95C; --design-focus: #8FB6E3; }
 
+/* "Larp": the same page as a terminal. Green on black, one monospace face, square corners; the layout does not change. */
+:root[data-theme="larp"] {
+  color-scheme: dark; font-size: 13px;
+  --design-canvas: #000000; --design-surface: #040a06; --design-surface-2: #0b1a11;
+  --design-text: #3dff7c; --design-text-muted: #2bc463; --design-text-faint: #1f9a4c;
+  --design-border: #12512b; --design-border-control: #23a455;
+  --design-accent: #5aa9ff; --design-accent-soft: #10294a; --design-accent-mid: #2f6fb8; --design-on-accent: #000000;
+  --design-danger: #ff5f5f; --design-danger-bg: #3d1010; --design-sand: #3b3500; --design-ochre: #ffd24d; --design-focus: #3dff7c;
+  --design-font-display: "SF Mono", "JetBrains Mono", "Fira Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --design-font-body: "SF Mono", "JetBrains Mono", "Fira Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --design-radius-control: 2px; --design-radius-panel: 2px; }
+:root[data-theme="larp"] .card > h2, :root[data-theme="larp"] .bar h1 { color: #7fc0ff; }
+:root[data-theme="larp"] .bar h1, :root[data-theme="larp"] .big, :root[data-theme="larp"] .c-insp h3 { letter-spacing: 0; }
+:root[data-theme="larp"] .pop { box-shadow: 0 0 0 1px #12512b, 0 10px 26px rgba(61, 255, 124, .10); }
+
 * { box-sizing: border-box; }
 html { background: var(--design-canvas); color: var(--design-text); font: 14px/1.45 var(--design-font-body); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 body { margin: 0 auto; padding: 22px 24px 72px; max-width: 1560px; }
@@ -189,7 +204,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospac
     <span class="conn" id="conn" role="status"></span>
     <button id="sync" title="Fetch teammates' changes now">Fetch now</button>
     <button id="addopen">Add a task</button>
-    <button id="theme" class="plain" aria-pressed="false">Dark</button>
+    <button id="theme" class="plain">Dark</button>
   </div>
 </header>
 
@@ -459,7 +474,7 @@ const tok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n
 function renderUsage(s) {   // who has used how much; read from the board, so looking at it costs nothing
   const u = s.usage, box = $('usage'), more = $('usageDetail'); box.textContent = ''; more.textContent = '';
   const any = u.people.some(p => p.out > 0 || p.usd !== null || (p.limits || []).length);
-  $('h-usage').firstChild.textContent = 'Usage left '; $('usageTotal').textContent = !any ? '' : 'team has used ' + (u.totalUsd !== null ? '$' + u.totalUsd.toFixed(2) + ', ' : '') + tok(u.totalOut) + ' out';
+  $('h-usage').firstChild.textContent = 'Usage left '; $('usageTotal').textContent = !any ? '' : (u.totalUsd !== null ? '$' + u.totalUsd.toFixed(2) + ', ' : '') + tok(u.totalOut) + ' used';
   $('usageMore').hidden = !any;
   if (!any) { box.append(el('p', { class: 'empty' }, 'No usage reported yet. Claude Code counts it when a turn ends; Devin and Codex do not expose theirs.')); return; }
   // one ring a person: how much of their plan's limit is left (the tighter of the 5-hour window and the week). Hover or focus
@@ -537,10 +552,13 @@ $('say').onsubmit = async e => { e.preventDefault(); const k = $('sayKind').valu
   const r = await hk(a, { btn: e.submitter, doing: 'Posting' }); if (r && r.code !== 1) $('sayText').value = ''; };
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; for (const x of document.querySelectorAll('[data-tab]')) x.setAttribute('aria-pressed', String(x === b)); if (S) renderFeed(S); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('handoff').hidden) { $('handoff').hidden = true; hoId = ''; } else if (!$('add').hidden) $('add').hidden = true; } });
-const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
-const themeBtn = () => { $('theme').textContent = dark() ? 'Light' : 'Dark'; $('theme').setAttribute('aria-pressed', String(dark())); };
-try { const t = localStorage.getItem('hk-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-$('theme').onclick = () => { const t = dark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('hk-theme', t); } catch (e) {} themeBtn(); };
+// three looks for the same page: light, dark, and "larp" (a terminal: green on black, monospace). The button names the next one.
+const THEMES = ['light', 'dark', 'larp'];
+const theme = () => { const t = document.documentElement.dataset.theme; return THEMES.includes(t) ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; };
+const nextTheme = () => THEMES[(THEMES.indexOf(theme()) + 1) % THEMES.length];
+const themeBtn = () => { const n = nextTheme(); $('theme').textContent = n[0].toUpperCase() + n.slice(1); $('theme').setAttribute('aria-label', 'Switch to the ' + n + ' look'); };
+try { const t = localStorage.getItem('hk-theme'); if (THEMES.includes(t)) document.documentElement.dataset.theme = t; } catch (e) {}
+$('theme').onclick = () => { const t = nextTheme(); document.documentElement.dataset.theme = t; try { localStorage.setItem('hk-theme', t); } catch (e) {} themeBtn(); };
 themeBtn(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeBtn);
 
 if (!T) said('This page needs the link that hk ui opens. Run hk ui in your terminal.', 'bad');
