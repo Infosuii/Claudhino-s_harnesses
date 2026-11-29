@@ -48,6 +48,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
+DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
 CMD=${1:-}; [ $# -gt 0 ] && shift
 if [ "$CMD" = skill ]; then   # a design or build guide bundled with the plugin (works anywhere, no project needed)
@@ -987,7 +988,10 @@ pretool) # before a tool runs: autonomous no-questions rule, team rules, config 
   inited || exit 0
   slurp   # hook JSON on stdin; never block on an open pipe
   tool=$(printf '%s' "$input" | tr '\n' ' ' | sed -n 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-  deny(){ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; exit 0; }
+  [ "$DEVIN" = 1 ] && [ "$tool" = exec ] && tool=Bash   # Devin's shell tool
+  deny(){ r=$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+    [ "$DEVIN" = 1 ] && { printf '{"decision":"block","reason":"%s"}\n' "$r"; exit 0; }
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$r"; exit 0; }
   once(){ grep -qxF -- "$1" "$H/.warned" 2>/dev/null && return 1; echo "$1" >> "$H/.warned"; }
   if [ "$tool" = AskUserQuestion ]; then
     auto_on || exit 0
@@ -1004,7 +1008,7 @@ pretool) # before a tool runs: autonomous no-questions rule, team rules, config 
     case $f in "$ROOT"/*|"$ROOTL"/*) ;; *) f=$(phys "$f");; esac   # macOS: /var/... vs /private/var/... (ROOT is resolved)
     case $f in "$ROOT"/*) rel=${f#"$ROOT"/};; "$ROOTL"/*) rel=${f#"$ROOTL"/};; *) exit 0;; esac
     case $rel in .hackathon/fleet/*/*) rel=${rel#.hackathon/fleet/*/};;   # a fleet worktree: guard the file it stands for
-      .hackathon/*|.claude/*) exit 0;; esac
+      .hackathon/*|.claude/*|.devin/*) exit 0;; esac
   fi
   # Team rules: .hackathon/rules/*.md with front matter  on: edit|bash  match: <regex>  action: warn|block
   if [ -d "$H/rules" ]; then
@@ -1622,14 +1626,15 @@ permit) # PermissionRequest hook: in autonomous mode approve the prompt (deny ru
   if ! auto_on; then   # a human is around: optionally approve everything except the risky commands, which they see as usual
     [ "$(cfg autoapprove)" = on ] || exit 0
     printf '%s' "$input" | tr '\n' ' ' | grep -Eq "$RISKY" && exit 0
-    printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'; exit 0
+    [ "$DEVIN" = 1 ] && printf '{"decision":"approve"}\n' || printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'; exit 0
   fi
-  if printf '%s' "$input" | grep -q '"tool_name"[[:space:]]*:[[:space:]]*"Bash"' \
+  if printf '%s' "$input" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Bash|exec)"' \
      && printf '%s' "$input" | tr '\n' ' ' | grep -Eq "$RISKY"; then   # whole hook JSON: portable, errs towards refusing
-    printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"%s"}}}\n' "AUTONOMOUS MODE: this command can destroy work or change the team modes, so it is never auto-approved. Take a safer route (commit or stash instead of reset/clean/restore, delete single files, leave modes to the humans), or post it for a human: hk log BLOCKED needs a human - <what and why>"
+    m="AUTONOMOUS MODE: this command can destroy work or change the team modes, so it is never auto-approved. Take a safer route (commit or stash instead of reset/clean/restore, delete single files, leave modes to the humans), or post it for a human: hk log BLOCKED needs a human - <what and why>"
+    [ "$DEVIN" = 1 ] && printf '{"decision":"block","reason":"%s"}\n' "$m" || printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"%s"}}}\n' "$m"
     exit 0
   fi
-  printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'
+  [ "$DEVIN" = 1 ] && printf '{"decision":"approve"}\n' || printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'
   exit 0 ;;
 
 autostop) # Stop hook: in autonomous mode keep the agent going while work remains
