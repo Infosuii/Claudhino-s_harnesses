@@ -38,6 +38,18 @@ let inRuns = 0, run = 0; for (const c of main) { if (c.tools.size === 1) run++; 
 const models = {}; for (const c of main) { const m = c.model.replace(/^claude-/, '').replace(/-[0-9].*$/, ''); models[m] = (models[m] || 0) + 1; }
 const top = Object.entries(models).sort((a, b) => b[1] - a[1]);
 const big = Object.entries(results).filter(([n, v]) => n.startsWith('Bash ') && v.c / v.n >= 4000 && v.n >= 2).sort((a, b) => b[1].c - a[1].c).slice(0, 4);
+// What a cap would have changed: replay the main session's turns with a compaction whenever the context reaches the window
+// (Claude Code keeps about 20k tokens in reserve). Each compaction is charged: one more read of everything, a summary written
+// (5k tokens of output) and the smaller context cached again. Growth per turn is taken from the real session.
+function replay(capTok) {
+  const seq = all.filter(c => c.main); if (!seq.length) return null;
+  const size = c => c.in + c.cw + c.cr, base = Math.min(size(seq[0]), 40000) + 8000, win = capTok - 20000;
+  let cur = size(seq[0]), prev = cur, read = 0, extra = 0, n = 0;
+  for (let i = 0; i < seq.length; i++) { const s = size(seq[i]); if (i) cur += Math.max(0, s - prev); prev = s;
+    if (cur > win) { n++; extra += 0.1 * cur + 5 * 5000 + 1.25 * base; cur = base; }
+    read += 0.1 * Math.min(cur, seq[i].cr || cur); }
+  const real = sum(seq, c => 0.1 * c.cr); return { saved: real - read - extra, n };
+}
 const out = [];
 out.push('WHERE THE USAGE WENT (this project, read from Claude Code\'s session logs: this report cost no tokens)');
 out.push(`  ${sessions} session${sessions === 1 ? '' : 's'}, ${all.length} model calls${hours >= 0.1 ? ' over ' + hours.toFixed(1) + ' h' : ''}; ${k(total)} price-weighted tokens (input 1, cache write 1.25, cache read 0.1, output 5)`);
@@ -48,9 +60,9 @@ if (withTools.length) out.push(`  ${pct(single, withTools.length)}% of tool-usin
 if (images + docs) out.push(`  ${images} image${images === 1 ? '' : 's'} and ${docs} document${docs === 1 ? '' : 's'} were read into the main session and stayed in its context`);
 const tips = [], cap = /^[0-9]+$/.test(capArg) ? Number(capArg) : 0;
 const over = ctx.filter(x => x > 200000).length;
-if (ctx.length && over / ctx.length >= 0.1) { const at = cap || 200000, held = sum(all, c => c.main ? Math.min(c.cr, at) : c.cr), save = pct(0.1 * (crAll - held), total);
-  tips.push(cap ? `Context: these sessions grew past ${k(at)} tokens before context_cap was set. Held there they would have used about ${save}% less. Sessions started since compact by themselves.`
-    : `Hold the context. Had these sessions stopped growing at 200k tokens they would have used about ${save}% less, and compacting takes the context well below that (an estimate from the logs: it leaves out the few compactions themselves). hk config set context_cap=200k makes Claude Code compact there by itself; the harness brings the rules, the board and a handoff note back.`); }
+if (ctx.length && over / ctx.length >= 0.1) { const at = cap || 200000, r = replay(at), r2 = replay(150000), save = r ? pct(r.saved, total) : 0;
+  if (save >= 5) tips.push(cap ? `Context: these sessions grew past ${k(at)} tokens before context_cap was set. Compacting there (${r.n} time${r.n === 1 ? '' : 's'}) would have cut usage by about ${save}%. Sessions started since compact by themselves.`
+    : `Hold the context. Replayed with a compaction at 200k tokens (${r.n} of them, each one charged), these sessions use about ${save}% less${r2 && cap !== 150000 ? `; at 150k, ${pct(r2.saved, total)}%` : ''}. hk config set context_cap=200k makes Claude Code compact there by itself; the harness brings the rules, the board and a handoff note back. What a compaction forgets is not in this number.`); }
 if (top.length && /opus/i.test(top[0][0]) && top[0][1] / main.length > 0.5) tips.push(`Model: the main session ran on Opus for ${pct(top[0][1], main.length)}% of its turns. It mostly runs commands and re-reads its context; the harness already does the hard thinking on Opus in the planner, deep and judge agents. Start sessions on Sonnet unless usage is no limit (then: hk config profile max).`);
 if (main.length >= 40 && inRuns / main.length >= 0.3) tips.push(`Batching: ${pct(inRuns, main.length)}% of turns came one tool call at a time, and each turn re-reads the whole context. Independent reads, searches and checks belong in one turn (the rules say so from 5.0; say it yourself when you see it).`);
 if (images + docs >= 10) tips.push(`Heavy reads: ${images + docs} screenshots and documents went through the main session. Hand them to the scout agent or a subagent and keep the findings.`);

@@ -1813,6 +1813,7 @@ if command -v curl >/dev/null 2>&1; then
 o=$(hk v5a ui --port 0); has "hk ui starts it" "$o" "dashboard: http://127.0.0.1:"
 P=$(sed -n 's/.*"port":\([0-9]*\).*/\1/p' "$V/.ui"); K=$(sed -n 's/.*"token":"\([a-f0-9]*\)".*/\1/p' "$V/.ui"); U=http://127.0.0.1:$P
 has "hk ui again: the one that is running" "$(hk v5a ui)" ":$P/"
+has "running is decided by asking it, not by its pid (Git Bash can't see a Windows pid)" "$(hk v5a ui status)" "dashboard: running"
 eq "no token, no page" "$(curl -s -o /dev/null -w '%{http_code}' "$U/")" 401
 eq "a wrong token neither" "$(curl -s -o /dev/null -w '%{http_code}' "$U/?t=abc")" 401
 has "the page" "$(curl -s "$U/?t=$K")" "<title>Claudhino</title>"

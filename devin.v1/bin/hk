@@ -2141,7 +2141,12 @@ ui) # the dashboard (bin/ui.js): a local page with the clock, the board, the fee
   uu="usage: hk ui [--app] [--no-open] [--port N] | url | status | stop"
   while [ $# -gt 0 ]; do case $1 in stop|status|url|open) sub=$1;; --app) app=1;; --no-open) noopen=1;; --port) port=${2:-}; [ $# -gt 1 ] && shift;; *) die "$uu";; esac; shift; done
   ui_get(){ sed -n "s/.*\"$1\":\"\{0,1\}\([A-Za-z0-9]*\)\"\{0,1\}.*/\1/p" "$uf" 2>/dev/null | head -n1; }
-  ui_up(){ local p; p=$(ui_get pid); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+  # Is it running? Ask it, over bash's own /dev/tcp. Not kill -0 on its pid: Node reports a Windows pid, which Git Bash's kill
+  # doesn't know, so there the dashboard counted as "didn't start" while it was serving.
+  ui_up(){ local p t; p=$(ui_get port); t=$(ui_get token); [ -n "$p" ] && [ -n "$t" ] || return 1
+    ( exec 3<>"/dev/tcp/127.0.0.1/$p" || exit 1
+      printf 'GET /api/ping HTTP/1.0\r\nHost: 127.0.0.1:%s\r\nX-HK-Token: %s\r\n\r\n' "$p" "$t" >&3; IFS= read -r -t 5 l <&3 || exit 1
+      case $l in *" 200"*) exit 0;; esac; exit 1 ) 2>/dev/null; }
   # the link carries the token that lets the page act as the human (mode switches included): an agent's shell is shown the bare address
   ui_url(){ if [ -n "${CLAUDECODE:-}" ] || agent_parent; then echo "http://127.0.0.1:$(ui_get port)/ (open in your browser; hk ui url in your own terminal prints the full link)"
     else echo "http://127.0.0.1:$(ui_get port)/?t=$(ui_get token)"; fi; }
@@ -2155,7 +2160,9 @@ ui) # the dashboard (bin/ui.js): a local page with the clock, the board, the fee
     fi
     case $(uname -s) in Darwin) open "$u";; MINGW*|MSYS*|CYGWIN*) cmd.exe //c start "" "$u";; *) xdg-open "$u";; esac >/dev/null 2>&1; }
   case $sub in
-    stop) if ui_up; then kill "$(ui_get pid)" 2>/dev/null; rm -f "$uf"; echo "dashboard stopped"; else rm -f "$uf"; echo "dashboard isn't running"; fi; exit 0;;
+    stop) if ui_up; then p=$(ui_get pid); rm -f "$uf"   # it ends by itself once its file is gone; where kill knows the pid, at once
+        case $(uname -s) in MINGW*|MSYS*|CYGWIN*) ;; *) [ -n "$p" ] && kill "$p" 2>/dev/null;; esac
+        echo "dashboard stopped"; else rm -f "$uf"; echo "dashboard isn't running"; fi; exit 0;;
     status) if ui_up; then echo "dashboard: running at http://127.0.0.1:$(ui_get port)/ (hk ui opens it; hk ui stop ends it)"; else echo "dashboard: not running (hk ui starts it)"; fi; exit 0;;
     url) ui_up || die "dashboard isn't running: hk ui starts it"; ui_url; exit 0;;
   esac

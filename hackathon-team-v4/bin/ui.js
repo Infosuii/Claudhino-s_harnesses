@@ -196,7 +196,7 @@ const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; push(f
 function watchAll() { for (const d of [H, WT, path.join(H, '.hh')]) { try { fs.watch(d, { persistent: false }, soon).on('error', () => {}); } catch {} } }
 let lastFetch = 0;
 function tick() {   // every 3 s: catch changes a file watcher missed; keep the board fresh while someone is looking
-  if (first(UIF) && !rd(UIF).includes('"pid":' + process.pid + ',')) process.exit(0);   // replaced or stopped (hk ui stop)
+  if (!rd(UIF).includes('"pid":' + process.pid + ',')) process.exit(0);   // its file is gone (hk ui stop) or names another dashboard
   if (!fs.existsSync(H)) process.exit(0);
   if (!clients.size) { if (Date.now() - idleSince > 12 * 3600e3) process.exit(0); return; }
   idleSince = Date.now(); push(false);
@@ -220,6 +220,7 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   const tok = req.headers['x-hk-token'] || u.searchParams.get('t');
   if (!eq(tok, TOKEN)) return send(res, 401, 'text/plain', 'This page needs the link that `hk ui` opens (it carries a token). Run `hk ui` in your terminal.');
+  if (req.method === 'GET' && u.pathname === '/api/ping') return send(res, 200, 'text/plain', 'ok');   // hk ui asks: are you there?
   if (req.method === 'GET' && u.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', rd(PAGE));
   if (req.method === 'GET' && u.pathname === '/api/state') return send(res, 200, 'application/json', JSON.stringify(state()));
   if (req.method === 'GET' && u.pathname === '/api/events') {

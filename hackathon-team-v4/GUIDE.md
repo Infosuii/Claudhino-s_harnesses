@@ -18,7 +18,7 @@ hackathon-team-v4/
 ├── bin/hh.js, bin/hhw           # guard, monitor, stop check, handoff, notifications, statusline, scan (Node)
 ├── .mcp.json                    # context7 and Playwright (pinned)
 ├── templates/                   # what setup writes into a project
-├── tests/run.sh                 # 1,275 end-to-end checks
+├── tests/run.sh                 # 1,307 end-to-end checks
 └── THIRD_PARTY_NOTICES.md
 ```
 **What a project gets** (from `/hackathon:setup` → `hk install-project`): `.hackathon/` (PLAN.md, IDEAS.md, deadline, the launcher `.hackathon/bin/hk`, the board checkout `.hackathon/state/` on branch `hackathon-state`), `.githooks/` (pre-push, post-commit), merged lines in `.gitignore`/`.gitattributes`, and merged shared settings in `.claude/settings.json` (permissions, model, status line, compaction threshold, and the plugin marketplace so teammates are prompted to install). No CLAUDE.md changes: the rules come from the plugin.
