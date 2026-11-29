@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# hkd - Devin hook adapter for the hackathon harness engine (bin/hk).
+# hooks.json calls:  bash "<plugin>/bin/hkd" <DevinEvent> <hk args...>
+# It sets the Devin hook dialect (HK_HOOK_FORMAT=devin, which bin/hk and
+# bin/hh.js understand), forwards the hook's stdin, and translates stdout:
+#   - lines already starting with '{' pass through (hk emits Devin-format JSON)
+#   - plain text (rules, clock, TEAM lines) is wrapped in additionalContext
+# tagged with the Devin event name, so it reaches the agent's context.
+set -u
+EV=${1:?usage: hkd <DevinEvent> <hk args...>}; shift
+export HK_HOOK_FORMAT=devin
+SELF_DIR=$(cd "$(dirname "$0")" && pwd -P)
+HK=$SELF_DIR/hk
+[ -f "$HK" ] || exit 0
+tmp=$(mktemp) || exit 0
+in=$(mktemp) || { rm -f "$tmp"; exit 0; }
+cat > "$in" 2>/dev/null || :
+bash "$HK" "$@" < "$in" > "$tmp" 2>/dev/null
+rc=$?
+# hk and the bundled rules print Claude Code's /hackathon: command names; this plugin's
+# skills are /hackathon-devin:<name>. Safe to rewrite inside JSON strings too.
+sed -i 's|/hackathon:|/hackathon-devin:|g' "$tmp"
+plain=$(mktemp) || plain=
+while IFS= read -r line; do
+  case $line in '{'*) printf '%s\n' "$line";; *) [ -n "$plain" ] && printf '%s\n' "$line" >> "$plain";; esac
+done < "$tmp"
+if [ -n "$plain" ] && [ -s "$plain" ]; then
+  esc=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$plain" | tr -d '\000-\010\013\014\016-\037' | awk 'BEGIN{ORS=""} NR>1{print "\\n"} {print}')
+  printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$EV" "$esc"
+fi
+rm -f "$tmp" "$in" "$plain" 2>/dev/null
+exit $rc
