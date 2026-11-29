@@ -571,21 +571,21 @@ B='{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"npm test"}}'
 for i in 1 2 3; do hj h1 post "$B" >/dev/null; done
 has "loop warning on the 4th identical call" "$(hj h1 post "$B")" "LOOP WARNING"
 eq "not repeated on the 5th" "$(hj h1 post "$B")" ""
+rd(){ (cd "$T/h1" && printf '{"session_id":"%s","transcript_path":"%s","tool_name":"Read","tool_input":{"file_path":"%s"}}' "$1" "$2" "$3" | node "$HARN/bin/hh.js" post 2>&1); }   # a Read hook call; never write \" JSON inside "$( )": macOS bash 3.2 brace-expands it
 TR="$T/h1/transcript.jsonl"; printf '{"type":"user"}\n{"message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":119990,"cache_creation_input_tokens":0,"output_tokens":5}}}\n' > "$TR"
 o=$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}"); has "context 120k tokens warns" "$o" "CONTEXT ~120k tokens"; has "advice: checkpoint at milestone" "$o" "/checkpoint"
-eq "same bucket stays quiet" "$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"b\"}}")" ""
+eq "same bucket stays quiet" "$(rd s2 "$TR" b)" ""
 printf '{"message":{"model":"x","usage":{"input_tokens":150000}}}\n' >> "$TR"
-has "context 150k tokens is critical" "$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"c\"}}")" "/compact now"
+has "context 150k tokens is critical" "$(rd s2 "$TR" c)" "/compact now"
 TR1M="$T/h1/transcript1m.jsonl"; printf '{"message":{"model":"claude-opus-5-5[1m]","usage":{"input_tokens":10,"cache_read_input_tokens":299990}}}\n' > "$TR1M"
-has "1M-context model: warns on tokens, not % of the window" "$(hj h1 post "{\"session_id\":\"s3\",\"transcript_path\":\"$TR1M\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}")" "CONTEXT ~300k tokens"
-eq "HK_CTX_WARN_TOK moves the threshold" "$(cd "$T/h1" && printf '%s' "{\"session_id\":\"s4\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}" | HK_CTX_WARN_TOK=500000 HK_CTX_CRIT_TOK=600000 node "$HHJS" post)" ""
+has "1M-context model: warns on tokens, not % of the window" "$(rd s3 "$TR1M" a)" "CONTEXT ~300k tokens"
+eq "HK_CTX_WARN_TOK moves the threshold" "$(export HK_CTX_WARN_TOK=500000 HK_CTX_CRIT_TOK=600000; rd s4 "$TR" a)" ""
 TRO="$T/h1/transcript-opus.jsonl"; printf '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":20000}}}\n' > "$TRO"
 po(){ hj h1 post "{\"session_id\":\"$1\",\"transcript_path\":\"$TRO\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$2\"}}"; }
 o=$(po s5 a); has "main session on Opus: suggests Sonnet" "$o" "MODEL: this main session runs on Opus"; has "with a human: tell them once" "$o" "Tell the human once"
 eq "the model notice comes once a session" "$(po s5 b)" ""
-eq "HK_MODEL_OK=1 silences it" "$(cd "$T/h1" && printf '%s' "{\"session_id\":\"s6\",\"transcript_path\":\"$TRO\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}" | HK_MODEL_OK=1 node "$HHJS" post)" ""
-o=$(hj h1 post "{\"session_id\":\"s7\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}"); hasnt "Sonnet main session: no model notice" "$o" "MODEL:"
-case $o in *MODEL:*) printf '%s' "$o" | od -c | head -n 12 | sed 's/^/       /';; esac
+eq "HK_MODEL_OK=1 silences it" "$(export HK_MODEL_OK=1; rd s6 "$TRO" a)" ""
+hasnt "Sonnet main session: no model notice" "$(rd s7 "$TR" a)" "MODEL:"
 eq "subagents are left alone" "$(hj h1 post '{"session_id":"s1","agent_id":"a1","tool_name":"Bash","tool_input":{"command":"npm test"}}')" ""
 echo "# hybrid: statusline and cost"
 fmt2(){ if date -d @0 >/dev/null 2>&1; then date -d "@$1" +%Y-%m-%dT%H:%M; else date -r "$1" +%Y-%m-%dT%H:%M; fi; }
