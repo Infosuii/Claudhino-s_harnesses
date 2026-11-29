@@ -512,7 +512,9 @@ function analyse(src, ctx, depth, F) {
   }
 }
 function guardFindings(input) {
-  const F = [], tool = String(input.tool_name || ''), ti = input.tool_input || {};
+  const F = [], ti = input.tool_input || {};
+  let tool = String(input.tool_name || '');
+  if (env.HK_HOOK_FORMAT === 'devin') tool = ({ exec: 'Bash', powershell: 'PowerShell', edit: 'Edit', write: 'Write', MultiEdit: 'MultiEdit', multiedit: 'MultiEdit', notebook_edit: 'NotebookEdit', read: 'Read' })[tool] || tool;   // Devin tool names
   const cwd = nativePath(input.cwd) || ROOT;
   if (tool === 'Bash' || tool === 'PowerShell') {
     analyse(String(ti.command || ''), { cwd, background: ti.run_in_background === true, stateCwd: STATE_RE.test(rel(cwd)) }, 0, F);
@@ -556,6 +558,11 @@ function guard(input) {
   const d = guardDecision(input); if (!d) return;
   const what = input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : `${input.tool_name} ${((input.tool_input || {}).file_path) || ''}`;
   try { fs.mkdirSync(HH, { recursive: true }); fs.appendFileSync(path.join(HH, 'guard.log'), `${new Date().toISOString()}\t${d.decision}\t${d.ids.join(',')}\t${what.replace(/\s+/g, ' ').slice(0, 200)}\n`); } catch {}
+  if (env.HK_HOOK_FORMAT === 'devin') {
+    if (d.decision === 'deny') out({ decision: 'block', reason: d.reason });
+    else out({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `HACKATHON GUARD (get your human's OK first): ${d.reason}` } });   // Devin has no 'ask': advisory
+    return;
+  }
   out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d.decision, permissionDecisionReason: d.reason } });
 }
 
@@ -868,5 +875,5 @@ try {
   }
 } catch (e) {
   // a hook must never take the session down; the guard fails closed for Bash only when it can't parse at all
-  if (cmd === 'guard' && isOn('guard')) out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `hackathon guard error (${String(e && e.message).slice(0, 80)}): needs your human's OK` } });
+  if (cmd === 'guard' && isOn('guard') && env.HK_HOOK_FORMAT !== 'devin') out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `hackathon guard error (${String(e && e.message).slice(0, 80)}): needs your human's OK` } });
 }

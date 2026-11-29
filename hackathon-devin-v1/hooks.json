@@ -1,0 +1,125 @@
+{
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 60,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" SessionStart session-start"
+        },
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); mkdir -p \"$HOME/.local/bin\"; ln -sf \"$P/bin/hk\" \"$HOME/.local/bin/hk\""
+        },
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" start"
+        }
+      ]
+    }
+  ],
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" UserPromptSubmit clock --quiet-unless-late"
+        },
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" UserPromptSubmit peek"
+        },
+        {
+          "type": "command",
+          "timeout": 5,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" prompt"
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" PostToolUse posttool"
+        },
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" post"
+        }
+      ]
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "exec|edit|write|MultiEdit|multiedit|notebook_edit",
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" PreToolUse pretool"
+        }
+      ]
+    },
+    {
+      "matcher": "exec|edit|write|MultiEdit|multiedit|notebook_edit|read|mcp__.*",
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" guard"
+        }
+      ]
+    }
+  ],
+  "PermissionRequest": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" PermissionRequest permit"
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 120,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" stop"
+        },
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" Stop autostop"
+        }
+      ]
+    }
+  ],
+  "PostCompaction": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 30,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" PostCompaction rules"
+        },
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; [ -n \"$P\" ] || P=$(cat \"$(git rev-parse --show-toplevel 2>/dev/null)/.hackathon/.plugin-root\" 2>/dev/null); exec bash \"$P/bin/hkd\" PostCompaction peek"
+        }
+      ]
+    }
+  ]
+}

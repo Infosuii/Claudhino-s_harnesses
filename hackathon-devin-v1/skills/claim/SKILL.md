@@ -1,0 +1,12 @@
+---
+name: claim
+description: Claim a board task (acts as a lock)
+argument-hint: <task-id> [--take]
+---
+*Devin delegation: when this skill names a helper agent (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout), run it as a fresh helper session — the agent profiles live in the plugin's `agents/` folder (find the plugin root via `cat .hackathon/.plugin-root`, or installed under your Devin plugins directory). On a cloud Devin session, spawn one with `devin_session_create` (or `run_subagent`) with that profile's text plus the brief below; on Devin CLI/Desktop the plugin subagents load directly.*
+
+Run `hk claim $ARGUMENTS`.
+- CLAIMED / ALREADY YOURS / TOOK-OVER: the row's ref is the task card (`files: ...; done: ...`). Read `.hackathon/MAP.md` and only the card's files (and its deps' cards), then start. Autonomous mode or a night shift, or an earlier `FRESH CONTEXT` notice told you to: don't build it yourself; give it to the `builder` agent (id, card, demo path, contracts) and do the handoff from its report; STUCK goes to `deep`. Stay in your owned directory; before touching a shared file (package.json, schema, env) run `hk log "CLAIM-FILE <path>"`.
+- TAKEN / LOST RACE: `hk sync` and pick another open task whose contract you can code against; don't wait.
+- TAKEN ... STALE: the owner has been inactive for a while. Ask the human before taking it over with `--take`.
+- OFFLINE: the claim was NOT made. Tell the human; don't start the task as if it were yours.

@@ -1,0 +1,13 @@
+---
+name: ship
+description: Final hour checklist - verify, deploy, security scan, README, demo script, submission text
+---
+*Devin delegation: when this skill names a helper agent (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout), run it as a fresh helper session — the agent profiles live in the plugin's `agents/` folder (find the plugin root via `cat .hackathon/.plugin-root`, or installed under your Devin plugins directory). On a cloud Devin session, spawn one with `devin_session_create` (or `run_subagent`) with that profile's text plus the brief below; on Devin CLI/Desktop the plugin subagents load directly.*
+
+1. `/hackathon-devin:verify full`, then `git status` clean, code pushed, production deploy succeeds, `/hackathon-devin:demo-check` on the live URL. Fix only blockers.
+2. `/hackathon-devin:security-scan`: fix every FAIL (committed keys, secrets in code); tell the human to rotate any key that was ever pushed.
+3. Write the project README.md from PLAN.md, MAP.md and `git log --oneline` (don't re-read the source): what and why (2 lines), screenshot, live URL, how to run, stack, honest list of `FAKE:` items (`grep -rn "FAKE:" --exclude-dir=node_modules .`).
+4. Write `.hackathon/DEMO.md`: a 2-minute script (hook, problem, live demo steps, why it wins, ask) timed per step. Tell the human to record a 60-90 second screen capture of the demo path now, before the freeze line (commits after the deadline may not count), as the fallback if the live demo fails on stage (and for submissions that need a video).
+5. Draft the submission form text (title, tagline, description, built-with, links) and a 60-second pitch.
+6. Run the `judge` agent with the live URL, and `/hackathon-devin:design check` if there's a UI; apply only fixes under 10 minutes. Commit and push.
+7. Usage: `hk cost --team` in one line. Remind the human: after judging, `/hackathon-devin:postmortem` so the next hackathon starts with this one's lessons; if the repo is public, they run `.hackathon/bin/hk archive --delete-remote` in their own terminal so the team's LOG isn't published.
