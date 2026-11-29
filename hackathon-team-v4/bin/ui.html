@@ -33,18 +33,19 @@
   --design-accent: #8FB6E3; --design-accent-soft: #2B3D52; --design-accent-mid: #5B82AE; --design-on-accent: #141413;
   --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-ochre: #D0A95C; --design-focus: #8FB6E3; }
 
-/* "Larp": the same page as a terminal. Green on black, one monospace face, square corners; the layout does not change. */
+/* "Larp": the same page as a terminal. Greens on black with white for headings and names, one monospace face, square corners; the layout does not change. */
 :root[data-theme="larp"] {
   color-scheme: dark; font-size: 13px;
   --design-canvas: #000000; --design-surface: #040a06; --design-surface-2: #0b1a11;
   --design-text: #3dff7c; --design-text-muted: #2bc463; --design-text-faint: #1f9a4c;
   --design-border: #12512b; --design-border-control: #23a455;
-  --design-accent: #5aa9ff; --design-accent-soft: #10294a; --design-accent-mid: #2f6fb8; --design-on-accent: #000000;
-  --design-danger: #ff5f5f; --design-danger-bg: #3d1010; --design-sand: #3b3500; --design-ochre: #ffd24d; --design-focus: #3dff7c;
+  /* greenscale: brightness carries the meaning. Mint for what is fine, mid and dark green for the rest, white for what needs a look */
+  --design-accent: #8dffb4; --design-accent-soft: #0f3a20; --design-accent-mid: #2fae62; --design-on-accent: #000000;
+  --design-danger: #ffffff; --design-danger-bg: #24362b; --design-sand: #17592f; --design-ochre: #d4ffe2; --design-focus: #ffffff;
   --design-font-display: "SF Mono", "JetBrains Mono", "Fira Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --design-font-body: "SF Mono", "JetBrains Mono", "Fira Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --design-radius-control: 2px; --design-radius-panel: 2px; }
-:root[data-theme="larp"] .card > h2, :root[data-theme="larp"] .bar h1 { color: #7fc0ff; }
+:root[data-theme="larp"] .card > h2, :root[data-theme="larp"] .bar h1, :root[data-theme="larp"] .who, :root[data-theme="larp"] td.id button, :root[data-theme="larp"] .c-insp h3 { color: #f4fff6; }
 :root[data-theme="larp"] .bar h1, :root[data-theme="larp"] .big, :root[data-theme="larp"] .c-insp h3 { letter-spacing: 0; }
 :root[data-theme="larp"] .pop { box-shadow: 0 0 0 1px #12512b, 0 10px 26px rgba(61, 255, 124, .10); }
 
