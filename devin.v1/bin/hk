@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hk - the hackathon harness engine (Claude Code plugin "hackathon", v4).
+# hk - the hackathon harness engine (Claude Code plugin "hackathon", v5).
 # Coordination lives on its own branch (hackathon-state), checked out at .hackathon/state; it never
 # commits, pushes, pulls or rebases your code. Agents run `hk` (on Claude's PATH while the plugin is
 # enabled); humans and git hooks run the project launcher `.hackathon/bin/hk`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // hh.js - safety guard, context/loop/cost monitor, stop check, handoff, notifications, statusline
-// and security scan for the hackathon harness plugin (v4). One file, no dependencies, Node >= 16.
+// and security scan for the hackathon harness plugin (v5). One file, no dependencies, Node >= 16.
 // Ported from hackathon-hybrid-v1 (by the Claudhino team); settings now come from `hk config` (the board's
 // MODE.md), with the HK_* environment variables still winning. Every hook is silent while the harness is
 // paused/off in this clone, and in projects that don't use the harness.

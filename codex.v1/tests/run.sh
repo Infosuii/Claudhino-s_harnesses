@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # codex.v1 checks: the plugin's files as Codex reads them (manifests, hooks, skills), that everything derived from
-# hackathon-team-v4 is up to date, and the hooks exactly as hooks/hooks.json wires them, run against a scratch project
+# hackathon-team-v5 is up to date, and the hooks exactly as hooks/hooks.json wires them, run against a scratch project
 # in the Codex hook dialect (HK_HOOK_FORMAT=codex). Needs git, bash, node. Linux, macOS, Git Bash.
 set -u
 cd "$(dirname "$0")/.."; P=$(pwd -P); REPO=$(cd .. && pwd -P); T=$(mktemp -d "${TMPDIR:-/tmp}/hk-codex.XXXXXX"); trap 'rm -rf "$T"' EXIT
@@ -16,7 +16,7 @@ git config --global init.defaultBranch main; git config --global user.name t; gi
 
 echo "# derived files"
 o=$(node "$REPO/scripts/build-hosts.js" --check 2>&1); rc=$?
-eq "bin, rules, agents, templates and skills match hackathon-team-v4 (node scripts/build-hosts.js)" "$rc" 0; [ $rc = 0 ] || printf '%s\n' "$o" | head -n 12
+eq "bin, rules, agents, templates and skills match hackathon-team-v5 (node scripts/build-hosts.js)" "$rc" 0; [ $rc = 0 ] || printf '%s\n' "$o" | head -n 12
 
 echo "# manifests, hooks and skills as Codex reads them"
 cat > "$T/check.js" <<'JS'
@@ -43,7 +43,7 @@ for (const [ev, groups] of Object.entries(hooks.hooks || {})) {
 if (n < 10) bad.push('hooks.json: only ' + n + ' hooks');
 const e = (mk.plugins || []).find(p => p.name === root.name);
 if (!e || !fs.existsSync(path.join(REPO, e.source.path, 'plugin.json')) || !e.policy || !e.category) bad.push('.agents/plugins/marketplace.json must list ' + root.name + ' with source.path, policy and category');
-const cmds = fs.readdirSync(path.join(REPO, 'hackathon-team-v4/commands')).filter(f => f.endsWith('.md')).map(f => f.slice(0, -3));
+const cmds = fs.readdirSync(path.join(REPO, 'hackathon-team-v5/commands')).filter(f => f.endsWith('.md')).map(f => f.slice(0, -3));
 for (const c of cmds.concat(['frontend-design', 'unslop'])) { const f = path.join(P, 'skills', c, 'SKILL.md'); if (!fs.existsSync(f)) { bad.push('skills/' + c + '/SKILL.md is missing'); continue; }
   const m = fs.readFileSync(f, 'utf8').match(/^---\n([\s\S]*?)\n---\n/); if (!m || !new RegExp('^name: ' + c + '$', 'm').test(m[1]) || !/^description: .{10,}/m.test(m[1])) bad.push('skills/' + c + ': front matter needs name: ' + c + ' and a description'); }
 console.log(bad.length ? bad.join('\n') : 'fine ' + n + ' hooks ' + cmds.length + ' commands');

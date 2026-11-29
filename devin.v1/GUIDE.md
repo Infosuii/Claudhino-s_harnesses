@@ -1,7 +1,7 @@
 # hackathon-devin — guide
 
 This variant shares its engine (`bin/hk`), rules, agent profiles, templates and playbook
-with `hackathon-team-v4`. Read `hackathon-team-v4/GUIDE.md` for what every piece does, why,
+with `hackathon-team-v5`. Read `hackathon-team-v5/GUIDE.md` for what every piece does, why,
 and how to tune it; this file covers only the Devin deltas.
 
 ## Layout

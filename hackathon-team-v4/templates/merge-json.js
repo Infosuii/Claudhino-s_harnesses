@@ -53,19 +53,6 @@ if (opt.lean) {   // build-stage token savings; on: add where unset (your own va
     if (!removed && tpl === '-' && Object.keys(opt).every(k => k === 'lean' || k === 'manifest')) process.exit(0);   // nothing of ours in there: leave your file byte for byte as it is
   }
 }
-if (opt.cap) {   // hk config set context_cap=<tokens>|off: Claude Code's auto-compact window. Written where you haven't set one; "off" removes it only while it is still the value we wrote
-  const mf = opt.manifest; let wrote = null; try { wrote = JSON.parse(fs.readFileSync(mf, 'utf8')).autoCompactWindow; } catch {}
-  const ours = typeof wrote === 'number' && mine.autoCompactWindow === wrote;
-  if (opt.cap === 'off') {
-    if (!fs.existsSync(target)) process.exit(0);
-    if (mf) { try { fs.unlinkSync(mf); } catch {} }
-    if (!ours) process.exit(0);   // not ours (or already gone): your file stays byte for byte
-    delete mine.autoCompactWindow;
-    if (!Object.keys(mine).length) { fs.unlinkSync(target); process.exit(0); }   // it held nothing else: no empty file left behind
-  } else if (!('autoCompactWindow' in mine) || ours) {
-    mine.autoCompactWindow = Number(opt.cap); if (mf) fs.writeFileSync(mf, JSON.stringify({ autoCompactWindow: Number(opt.cap) }) + '\n');
-  } else process.exit(0);   // you set your own window: it stays
-}
 if (opt['strip-v3']) {   // remove v3's copied hooks and hk.sh permission entries
   const v3 = s => typeof s === 'string' && /hk\.sh|clock\.sh/.test(s);
   if (isObj(mine.hooks)) for (const ev of Object.keys(mine.hooks)) {

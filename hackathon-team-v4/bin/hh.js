@@ -62,8 +62,8 @@ const jread = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
 const sha = s => crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 12);
 const ME = () => (rd(path.join(H, '.me')).trim() || env.HK_ME || '').toLowerCase();
 // Settings: env override > the team's `hk config` (MODE.md) > default (sprint/crunch: guard and stop check off).
-const CFG_DEF = { guard: 'off', stop_check: 'off', monitor: 'on', notify: 'on', budget_usd: '0', lean: 'on', usage: 'budget', rules: 'full', context_cap: 'off' };
-const CFG_ENV = { guard: 'HK_GUARD', stop_check: 'HK_STOP_CHECK', monitor: 'HK_MONITOR', notify: 'HK_NOTIFY', budget_usd: 'HK_BUDGET_USD', usage: 'HK_USAGE', rules: 'HK_RULES', context_cap: 'HK_CONTEXT_CAP' };
+const CFG_DEF = { guard: 'off', stop_check: 'off', monitor: 'on', notify: 'on', budget_usd: '0', lean: 'on', usage: 'budget', rules: 'full' };
+const CFG_ENV = { guard: 'HK_GUARD', stop_check: 'HK_STOP_CHECK', monitor: 'HK_MONITOR', notify: 'HK_NOTIFY', budget_usd: 'HK_BUDGET_USD', usage: 'HK_USAGE', rules: 'HK_RULES' };
 function cfg(k) { const e = env[CFG_ENV[k]]; if (e !== undefined && String(e).trim() !== '') return String(e).trim(); const v = modeTable()[k]; return v && v !== '-' ? v : CFG_DEF[k]; }
 const isOn = k => !off(cfg(k));
 const paused = () => fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off'));
@@ -97,15 +97,10 @@ function modeTable() {
   }
   return t;
 }
-function deadlineMs(d) {   // local time, or with a zone (Z, +01:00, -0500) when the team is spread over time zones; mirrors hk clock_min
-  const m = String(d || '').trim().match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::\d\d)?\s*(Z|[+-]\d\d:?\d\d)?$/i); if (!m) return null;
-  if (!m[6]) return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
-  const z = /^z$/i.test(m[6]) ? 0 : (m[6][0] === '-' ? -1 : 1) * (+m[6].slice(1, 3) * 60 + +m[6].slice(-2));
-  return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) - z * 60000;
-}
 function minsLeft() {
-  const t = deadlineMs(rd(path.join(H, 'deadline')).split('\n')[0].replace(/\r/g, ''));
-  return t === null ? null : Math.floor((t - Date.now()) / 60000);
+  const d = rd(path.join(H, 'deadline')).split('\n')[0].replace(/\r/g, '').trim();
+  const m = d.match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/); if (!m) return null;
+  return Math.floor((new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime() - Date.now()) / 60000);
 }
 function autoOn() {
   if (env.HK_TEST_AUTO) return env.HK_TEST_AUTO === '1';
@@ -280,13 +275,13 @@ const SECRET_BASE = /^(\.env(\.(?!example$|sample$|template$|defaults$|dist$|sch
 function isSecret(tok) {
   const t = slash(String(tok || '')).replace(/^["']|["']$/g, '');
   if (!t || t.length > 300) return false;
-  if (/(^|\/)\.ssh\/|\.aws\/credentials|\.config\/gcloud\/|hackathon-harness\/(discord|human-token)|\.hackathon\/\.(discord|ui)$/.test(t)) return true;
+  if (/(^|\/)\.ssh\/|\.aws\/credentials|\.config\/gcloud\/|hackathon-harness\/discord|\.hackathon\/\.discord/.test(t)) return true;
   const b = t.split('/').pop();
   if (/\.pub$/.test(b)) return false;
   return SECRET_BASE.test(b) || (/[*?]/.test(b) && SECRET_BASE.test(b.replace(/[*?]+/g, '') + 'local'));
 }
-const STATE_RE = /^\.hackathon\/(state(\/|$)|\.me$|\.auto$|\.demofirst$|\.discord$|\.seen$|\.ucur$|\.lock|\.cur\.lock|\.fetch\.lock|\.wakes$|\.warned$|\.hh(\/|$)|\.paused$|\.off$|\.plugin-root$|\.cost(\/|$)|\.autofp$|\.offline$|\.ui$)/;
-const STATE_RAW = /\.hackathon\/state(\/|$)|hackathon-harness\/(LESSONS\.md|discord|human-token)/;
+const STATE_RE = /^\.hackathon\/(state(\/|$)|\.me$|\.auto$|\.demofirst$|\.discord$|\.seen$|\.ucur$|\.lock|\.cur\.lock|\.fetch\.lock|\.wakes$|\.warned$|\.hh(\/|$)|\.paused$|\.off$|\.plugin-root$|\.cost(\/|$)|\.autofp$|\.offline$)/;
+const STATE_RAW = /\.hackathon\/state(\/|$)|hackathon-harness\/(LESSONS\.md|discord)/;
 const HARNESS_RE = /^(\.claude\/(settings(\.local)?\.json|hooks(\/|$)|agents\/|commands\/)|\.githooks(\/|$)|\.hackathon\/(bin|rules)(\/|$)|\.mcp\.json$|\.github\/workflows\/|CLAUDE\.md$|AGENTS\.md$)/;
 const LINT_RE = /(^|\/)(\.eslintrc(\.\w+)?|eslint\.config\.[cm]?[jt]s|\.prettierrc(\.\w+)?|prettier\.config\.[cm]?js|\.?biome\.jsonc?|\.?ruff\.toml|\.stylelintrc(\.\w+)?|stylelint\.config\.[cm]?[jt]s|\.markdownlint\.\w+|\.flake8|mypy\.ini|\.pylintrc|pyrightconfig\.json|\.golangci\.ya?ml|clippy\.toml|\.rubocop\.yml)$/;
 const SAFE_DEL = /^(node_modules|\.next|dist|build|out|\.turbo|\.cache|coverage|__pycache__|\.pytest_cache|\.parcel-cache|\.svelte-kit|\.nuxt|\.output|\.vercel|target|\.expo|\.angular|tmp|\.tmp|\.mypy_cache|\.ruff_cache|storybook-static|\.vite|\.wrangler|\.playwright-mcp|playwright-report|test-results|venv|\.venv)$/;
@@ -520,14 +515,8 @@ function guardFindings(input) {
   const F = [], ti = input.tool_input || {};
   let tool = toolName(input);
   const cwd = nativePath(input.cwd) || ROOT;
-  if (tool === 'apply_patch') {   // Codex edits files through one patch: judge each file it names as an edit of that file
-    const seen = new Set(), all = [];
-    for (const pf of patchFiles(ti.command)) for (const f of guardFindings({ tool_name: 'Edit', cwd: input.cwd, tool_input: { file_path: pf.file, new_string: pf.added } })) if (!seen.has(f[2])) { seen.add(f[2]); all.push(f); }
-    return all;
-  }
   if (tool === 'Bash' || tool === 'PowerShell') {
     analyse(String(ti.command || ''), { cwd, background: ti.run_in_background === true, stateCwd: STATE_RE.test(rel(cwd)) }, 0, F);
-    if (/HK_HUMAN_TOKEN/.test(String(ti.command || ''))) F.push(['human-only', 'deny', 'HUMAN ONLY: HK_HUMAN_TOKEN is how the dashboard shows that a human clicked. An agent never sets it.']);
   } else if (/^(Edit|Write|MultiEdit|NotebookEdit|Read)$/.test(tool)) {
     const fp = nativePath(ti.file_path || ti.notebook_path || ti.path || ''); const r = rel(fp, cwd), b = path.basename(slash(fp));
     if (tool === 'Read') { if (isSecret(fp)) F.push(['secrets', 'deny', `SECRETS: ${b} holds credentials. Read .env.example for variable names, or ask your human.`]); }
@@ -555,10 +544,7 @@ function guardFindings(input) {
   return F.filter(([id, , msg]) => !offIds.includes(id) && !seen.has(msg) && seen.add(msg));
 }
 function guardDecision(input) {
-  // Unattended, the guard runs whatever the profile says: autonomous agents approve their own permission prompts, so this is
-  // the only check left (hk night start always turned it on; hk auto on and hk solo did not). HK_GUARD=off in the environment still wins.
-  const forced = autoOn() && !(env.HK_GUARD !== undefined && off(env.HK_GUARD));
-  if (!isOn('guard') && !forced) return null;
+  if (!isOn('guard')) return null;
   const F = guardFindings(input); if (!F.length) return null;
   const unattended = autoOn() || ['bypassPermissions', 'dontAsk', 'auto'].includes(input.permission_mode);
   const decision = F.some(f => f[1] === 'deny') || unattended ? 'deny' : 'ask';
@@ -567,21 +553,9 @@ function guardDecision(input) {
   else if (decision === 'ask') reason += ' (hackathon guard: needs your human\'s OK)';
   return { decision, reason, ids: [...new Set(F.map(f => f[0]))] };
 }
-function patchFiles(cmd) {   // an apply_patch call -> the files it names and the text it adds to each
-  const out = []; let cur = null;
-  for (const l of String(cmd || '').split('\n')) {
-    const m = l.match(/^\*\*\* (Update|Add|Delete) File: (.+?)\s*$/);
-    if (m) { cur = { file: m[2], added: '' }; out.push(cur); continue; }
-    if (cur && l[0] === '+') cur.added += l.slice(1) + '\n';
-  }
-  return out;
-}
 function guard(input) {
   const d = guardDecision(input); if (!d) return;
-  const what = input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : input.tool_name === 'apply_patch' ? 'apply_patch ' + patchFiles((input.tool_input || {}).command).map(p => p.file).join(' ') : `${input.tool_name} ${((input.tool_input || {}).file_path) || ''}`;
-  if (env.HK_HOOK_FORMAT === 'codex' && d.decision === 'ask') {   // Codex ignores a hook's "ask" (and runs the tool): refuse instead
-    d.decision = 'deny'; d.reason = d.reason.replace(/ \(hackathon guard: needs your human's OK\)$/, '') + ` Nothing can ask your human from here, so it is refused: they do it in their own terminal, or switch this check off for the session with HK_GUARD_OFF=${d.ids.join(',')}.`;
-  }
+  const what = input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : `${input.tool_name} ${((input.tool_input || {}).file_path) || ''}`;
   try { fs.mkdirSync(HH, { recursive: true }); fs.appendFileSync(path.join(HH, 'guard.log'), `${new Date().toISOString()}\t${d.decision}\t${d.ids.join(',')}\t${what.replace(/\s+/g, ' ').slice(0, 200)}\n`); } catch {}
   if (env.HK_HOOK_FORMAT === 'devin') {
     if (d.decision === 'deny') out({ decision: 'block', reason: d.reason });
@@ -628,10 +602,9 @@ function toolName(input) {   // Devin tool names -> the Claude names the checks 
   return env.HK_HOOK_FORMAT === 'devin' ? (({ exec: 'Bash', powershell: 'PowerShell', edit: 'Edit', write: 'Write', MultiEdit: 'MultiEdit', multiedit: 'MultiEdit', notebook_edit: 'NotebookEdit', read: 'Read' })[t] || t) : t;
 }
 function post(input) {
-  const s = sid(input), tool = toolName(input), ti = input.tool_input || {}, msgs = []; let human = '';   // human: shown to the person, not the model (Claude Code's systemMessage)
-  const edited = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) ? [ti.file_path || ti.notebook_path] : tool === 'apply_patch' ? patchFiles(ti.command).map(p => p.file) : [];
-  for (const e of edited) {   // the files this turn changed, for the stop check
-    const fp = nativePath(e); const f = path.join(HH, s + '.edits');
+  const s = sid(input), tool = toolName(input), ti = input.tool_input || {}, msgs = [];
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) {
+    const fp = nativePath(ti.file_path || ti.notebook_path); const f = path.join(HH, s + '.edits');
     if (fp && !rd(f).split('\n').includes(fp)) { try { fs.mkdirSync(HH, { recursive: true }); fs.appendFileSync(f, fp + '\n'); } catch {} }
   }
   if (input.agent_id) return;   // subagent: leave warnings to the main agent
@@ -664,25 +637,13 @@ function post(input) {
   // size whatever the window is (on a 1M window, 55% would first warn at ~550k tokens)
   // under max the warnings are about focus, not cost, so they start later
   const tok = ctxTokens(input), W = num(env.HK_CTX_WARN_TOK, maxUse ? 200000 : 100000), C = num(env.HK_CTX_CRIT_TOK, maxUse ? 300000 : 150000);
-  // In two real events these warnings changed nothing: one session grew to 500-700k tokens, and re-reading it was 81-86% of all
-  // usage. An agent can't run /compact, and a warning it has to pass on tends not to arrive. So: the agent is told what it can
-  // do (write the note, say one line), the human is told directly (systemMessage), and context_cap makes Claude Code compact by itself.
-  const cap = num(cfg('context_cap'), 0);
-  if (tok !== null && tok < W) { st.ctxK = 0; st.ctxH = 0; }   // compacted or cleared: start counting again
-  if (tok !== null && Math.abs(tok - (st.ctxSaved || 0)) >= 10000) { st.ctxSaved = tok; wr(path.join(HH, 'ctx'), `${tok} ${Math.floor(Date.now() / 1000)}\n`); }   // for the dashboard and the board (hk reads it with the heartbeat)
   if (mon && !comms && tok !== null && tok >= W) {
-    const b = Math.floor(tok / 25000), k = Math.round(tok / 1000), held = cap > 0 && tok < cap * 1.15;
+    const b = Math.floor(tok / 25000), k = Math.round(tok / 1000);
     if (b > (st.ctxK || 0)) {
       st.ctxK = b;
-      msgs.push(held ? `CONTEXT ~${k}k tokens: Claude Code compacts this session by itself at ${Math.round(cap / 1000)}k. Before then, at a milestone, write the checkpoint note (/hackathon:checkpoint) so nothing is lost.`
-        : tok >= C
-        ? (maxUse ? `CONTEXT ~${k}k tokens: long sessions lose track. Finish the edit you're on, write the checkpoint note (/hackathon:checkpoint), then tell the human in one line: "/compact now".`
-          : `CONTEXT ~${k}k tokens, and every turn re-reads all of it. You can't compact yourself: finish the edit you're on, write the checkpoint note (/hackathon:checkpoint), then tell the human in one line: "Context is ~${k}k tokens: /compact now (the note, the rules and the board come back)."` +
-            (autoOn() ? ' Nobody is there to do it: give every claimed task and fix to the builder agent and read no code yourself.' : ''))
-        : `CONTEXT ~${k}k tokens: at your next milestone (task done and committed) write the checkpoint note (/hackathon:checkpoint) and tell the human "/compact now". Not mid-edit.`);
-      const hb = Math.floor(tok / 50000) + 1;   // once per further 50k tokens
-      if (tok >= C && !held && !maxUse && !autoOn() && hb > (st.ctxH || 0)) { st.ctxH = hb;
-        human = `Claudhino: this session holds ~${k}k tokens, and every turn re-reads all of it. /compact now (the rules, the board and a handoff note come back).` + (cap > 0 ? '' : ` To have every session compact by itself: hk config set context_cap=200k`); }
+      msgs.push(tok >= C
+        ? (maxUse ? `CONTEXT ~${k}k tokens: long sessions lose track. Finish the edit you're on, run /checkpoint, then /compact.` : `CONTEXT ~${k}k tokens, and every turn re-reads all of it: finish the edit you're on, run /checkpoint, then /compact now.`)
+        : `CONTEXT ~${k}k tokens: at your next milestone (task done and committed) run /checkpoint then /compact. Don't compact mid-edit.`);
     }
   }
   // lean: after `hk done`, is a fresh context worth it? Measured: re-orienting costs ~25k tokens and ~10 turns, so only a big session gains.
@@ -707,7 +668,7 @@ function post(input) {
     }
   }
   saveSt(s, st);
-  if (msgs.length) out(Object.assign(human && !env.HK_HOOK_FORMAT ? { systemMessage: human } : {}, { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: msgs.join('\n') } }));
+  if (msgs.length) out({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: msgs.join('\n') } });
 }
 function spawnHk(args) {
   try { const p = cp.spawn('bash', [path.join(__dirname, 'hk'), ...args], { cwd: ROOT, env: Object.assign({}, env, { HK_ROOT: ROOT }), detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); } catch {}
@@ -844,14 +805,6 @@ function statusline(input) {
     const b = num(cfg('budget_usd'), 0);
     parts.push(`$${cost.toFixed(2)}${tot > cost + 0.005 ? ` (all $${tot.toFixed(2)})` : ''}${b ? `/$${b}` : ''}`);
   }
-  // how much of the plan's limits is used (Pro, Max and Ultra plans report it; an API key does not): kept for the team's
-  // usage view as "window:used %:reset epoch", and sent with board writes that happen anyway
-  const rl = input.rate_limits, lim = [];
-  if (rl && typeof rl === 'object') for (const [k, key] of [['five_hour', '5h'], ['seven_day', '7d'], ['spend_limit', 'spend']]) {
-    const w = rl[k]; if (w && typeof w.used_percentage === 'number') lim.push(`${key}:${Math.round(w.used_percentage * 10) / 10}:${Math.round(Number(w.resets_at) || 0)}`); }
-  if (lim.length) { const f = path.join(HH, 'limits'); if (rd(f).trim() !== lim.join(' ')) wr(f, lim.join(' ') + '\n');
-    const tight = lim.map(x => x.split(':')).sort((a, b) => b[1] - a[1])[0], left = Math.max(0, Math.round(100 - tight[1]));
-    parts.push((left < 15 ? '\x1b[31m' : left < 40 ? '\x1b[33m' : '') + `${tight[0]} ${left}% left` + (left < 40 ? '\x1b[0m' : '')); }
   if (pct !== null || Number.isFinite(cost)) wr(path.join(HH, s + '.stat'), JSON.stringify({ pct, cost, t: Date.now() }));
   process.stdout.write(parts.join(' │ ') + '\n');
 }
@@ -925,5 +878,5 @@ try {
   }
 } catch (e) {
   // a hook must never take the session down; the guard fails closed for Bash only when it can't parse at all
-  if (cmd === 'guard' && isOn('guard') && !env.HK_HOOK_FORMAT) out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `hackathon guard error (${String(e && e.message).slice(0, 80)}): needs your human's OK` } });
+  if (cmd === 'guard' && isOn('guard') && env.HK_HOOK_FORMAT !== 'devin') out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `hackathon guard error (${String(e && e.message).slice(0, 80)}): needs your human's OK` } });
 }

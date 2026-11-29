@@ -1,6 +1,6 @@
 # Hackathon team harness for Codex (ChatGPT)
 
-The [hackathon harness](../hackathon-team-v4/) as a Codex plugin. It runs the same engine (`bin/hk`, `bin/hh.js`) as the
+The [hackathon harness](../hackathon-team-v5/) as a Codex plugin. It runs the same engine (`bin/hk`, `bin/hh.js`) as the
 Claude Code and Devin plugins, so a team mixing Codex, Claude Code and Devin shares one board, one event log and one set
 of team rules on the `hackathon-state` branch.
 
@@ -50,6 +50,6 @@ Two things Codex asks of you once:
 
 ## Develop
 
-`bin/`, `rules/`, `agents/`, `templates/`, `playbook/` and `skills/` are generated from `hackathon-team-v4` by
+`bin/`, `rules/`, `agents/`, `templates/`, `playbook/` and `skills/` are generated from `hackathon-team-v5` by
 `node scripts/build-hosts.js`; edit the source there. The manifests (`plugin.json`, `.codex-plugin/plugin.json`),
 `mcp.json` and `hooks/hooks.json` are written by hand. `bash codex.v1/tests/run.sh` checks all of it.

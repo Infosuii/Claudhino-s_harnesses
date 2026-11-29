@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
 # Runs bin/hh.js for a hook, staying silent when Node.js isn't installed (the session-start note says so).
-# Starting node costs about 30 ms, and this runs on every tool call, so what needs none of hh.js is answered here:
-# a project without the harness, a paused one, and the guard when it is off with a human present.
 command -v node >/dev/null 2>&1 || exit 0
-r=${HH_ROOT:-${HK_ROOT:-${CLAUDE_PROJECT_DIR:-}}}
-if [ -n "$r" ]; then h=$r/.hackathon   # only when the host names the project: otherwise hh.js finds it
-  case ${1:-} in guard|post|stop|prompt|precompact|start)
-    [ -d "$h" ] || exit 0; { [ -f "$h/.paused" ] || [ -f "$h/.off" ]; } && exit 0;; esac
-  if [ "${1:-}" = guard ] && [ -z "${HK_GUARD:-}" ] && [ -z "${HK_TEST_AUTO:-}" ] && [ ! -s "$h/.auto" ]; then
-    m=; [ -r "$h/state/MODE.md" ] && m=$(<"$h/state/MODE.md")
-    case $m in *"| guard | on |"*|*"| auto | on |"*|*"| night | on |"*|*"| solo | @"*) ;; *) exit 0;; esac   # guard off, nobody autonomous: nothing to check
-  fi
-fi
-exec node "${0%/*}/hh.js" "$@"
+exec node "$(dirname "$0")/hh.js" "$@"

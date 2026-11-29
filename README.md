@@ -4,7 +4,7 @@
 
 Claude Code harnesses: drop-in project configs (rules, hooks, agents, slash commands, MCP servers) tuned for a specific kind of work. Each harness lives in its own folder and is self-contained.
 
-## Current: [`hackathon-team-v4`](hackathon-team-v4/) (Claude Code plugin)
+## Current: [`hackathon-team-v5`](hackathon-team-v5/) (Claude Code plugin)
 
 A Claude Code plugin for hackathon teams of 1-4 people, each running their own agent. It keeps agents on the demo path, watches the clock, and coordinates the team through git, so agents share **events, not conversation**. It's **toggleable per project**: pause it instantly, or turn it off and Claude is normal again.
 
@@ -50,18 +50,22 @@ Set up the Claudhino hackathon harness (v4 plugin) for this project.
    don't assume answers. Don't turn on autonomous or solo mode.
 ````
 
-Short docs: [hackathon-team-v4/README.md](hackathon-team-v4/README.md). Full guide (every setting, tuning, troubleshooting, what was tested): [hackathon-team-v4/GUIDE.md](hackathon-team-v4/GUIDE.md).
+Short docs: [hackathon-team-v5/README.md](hackathon-team-v5/README.md). Full guide (every setting, tuning, troubleshooting, what was tested): [hackathon-team-v5/GUIDE.md](hackathon-team-v5/GUIDE.md).
+
+## Previous: [`hackathon-team-v4`](hackathon-team-v4/) (4.7.1)
+
+The last 4.x release, kept as it shipped and still tested in CI. `/plugin install hackathon@claudhino` installs v5, which reads a 4.x board as it is (a v4 project needs no migration), so there is nothing to keep v4 for unless you want to compare. What changed is in [the v5 guide, section 9c](hackathon-team-v5/GUIDE.md).
 
 ## Legacy: [`hackathon-team-v3`](hackathon-team-v3/)
 
 The same harness as files copied into your repo (`install.sh`), at v3.1. Still works and is still tested in CI, but it's always on in a project (no pause/off), has no setup interview, and lacks the guard, monitor and stop check. A v3 project upgrades to v4 with `/hackathon:setup` (it offers to remove the copied files). Docs: [hackathon-team-v3/README.md](hackathon-team-v3/README.md).
 
 ## Licence
-MIT, see [LICENSE](LICENSE). Parts of v4 are adapted from ECC (MIT); see [notices](hackathon-team-v4/THIRD_PARTY_NOTICES.md).
+MIT, see [LICENSE](LICENSE). Parts of v4 and v5 are adapted from ECC (MIT); see [notices](hackathon-team-v5/THIRD_PARTY_NOTICES.md).
 
 ## Deprecated
 
-Kept for reference only; they get no fixes. Use v4.
+Kept for reference only; they get no fixes. Use v5.
 
 | Folder | Why it's deprecated |
 |---|---|

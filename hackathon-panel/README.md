@@ -1,6 +1,6 @@
 # hackathon-panel
 
-A panel beside the chat for the [hackathon harness](../hackathon-team-v4/) (the `hackathon` plugin), so you don't have to type every command.
+A panel beside the chat for the [hackathon harness](../hackathon-team-v5/) (the `hackathon` plugin), so you don't have to type every command.
 
 - **Top**: time left and the phase (building, polish, feature freeze), your handle, the modes (AUTO, SOLO, NIGHT, full build, paused) and the last demo check.
 - **Next**: the one or two things worth doing now, changing through the day: set up, kickoff, lock the design, build or hand off your task, claim the next ready one, cut scope, ship, pitch, postmortem.

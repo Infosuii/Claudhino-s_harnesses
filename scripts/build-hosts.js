@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// build-hosts.js - one engine, three hosts. hackathon-team-v4 (the Claude Code plugin) is the source; this copies the
+// build-hosts.js - one engine, three hosts. hackathon-team-v5 (the Claude Code plugin) is the source; this copies the
 // engine into the Devin plugin (devin.v1) and builds the Codex / ChatGPT plugin (codex.v1) from it.
 //
 //   node scripts/build-hosts.js           write the derived files
@@ -11,7 +11,7 @@
 // Hand-written (left alone): each plugin's manifest, hooks file, README/GUIDE, tests, devin.v1's skills and bin/hkd.
 'use strict';
 const fs = require('fs'), path = require('path');
-const ROOT = path.resolve(__dirname, '..'), SRC = path.join(ROOT, 'hackathon-team-v4');
+const ROOT = path.resolve(__dirname, '..'), SRC = path.join(ROOT, 'hackathon-team-v5');
 const CHECK = process.argv.includes('--check'); const stale = [];
 
 function walk(dir, base = dir, out = []) {
@@ -58,4 +58,4 @@ for (const f of fs.readdirSync(path.join(SRC, 'commands')).filter(f => f.endsWit
 if (fs.existsSync(skills)) for (const d of fs.readdirSync(skills)) if (!made.has(d)) { if (CHECK) stale.push('codex.v1/skills/' + d + ' (should not exist)'); else fs.rmSync(path.join(skills, d), { recursive: true, force: true }); }
 
 if (CHECK && stale.length) { console.log('out of date (run: node scripts/build-hosts.js):\n  ' + stale.join('\n  ')); process.exit(1); }
-console.log(CHECK ? 'devin.v1 and codex.v1 match hackathon-team-v4' : 'devin.v1 and codex.v1 built from hackathon-team-v4');
+console.log(CHECK ? 'devin.v1 and codex.v1 match hackathon-team-v5' : 'devin.v1 and codex.v1 built from hackathon-team-v5');
