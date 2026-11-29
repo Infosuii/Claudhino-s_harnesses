@@ -1782,6 +1782,16 @@ has "why: the main session's model" "$o" "Model: the main session ran on Opus fo
 has "why: one tool call a turn" "$o" "Batching: 100% of turns came one tool call at a time"
 has "why: outside a recorded project it says so" "$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$T/nowhere" bash .hackathon/bin/hk cost --why 2>&1)" "No Claude Code sessions recorded"
 
+echo "# v5: the dashboard opens with the session"
+OPN="$T/opened"; printf '#!/bin/sh\necho "$@" >> "%s"\n' "$OPN" > "$T/opener"; chmod +x "$T/opener"
+auto(){ (cd "$T/v5b" && env -u HK_NO_OPEN HK_OPENER="$T/opener" "$@" bash .hackathon/bin/hk ui --auto </dev/null); }
+auto; waitfor '[ -s "$OPN" ]' 40; has "session start opens it in the browser, with the link that carries the token" "$(cat "$OPN" 2>/dev/null)" "/?t="
+auto; sleep 2; eq "not again while it runs" "$(wc -l < "$OPN" | tr -d ' ')" 1
+(cd "$T/v5b" && bash .hackathon/bin/hk ui stop >/dev/null); rm -f "$OPN"
+auto CLAUDE_CODE_ENTRYPOINT=sdk-cli; auto CI=true; sleep 2; [ ! -s "$OPN" ] && [ ! -e "$T/v5b/.hackathon/.ui" ] && ok "not in headless runs or CI" || no "not in headless runs or CI"
+hk v5b config set ui_auto=off >/dev/null; auto; sleep 2; [ ! -s "$OPN" ] && ok "ui_auto=off turns it off" || no "ui_auto=off"; hk v5b config set ui_auto=on >/dev/null
+(cd "$T/v5b" && bash .hackathon/bin/hk ui stop >/dev/null 2>&1)
+
 echo "# v5: each other's usage, at no extra cost"
 mkdir -p "$V/.cost" "$V/.hh"; rm -f "$V/.hh/cost-total" "$V/.hh/tokens"
 printf 'claude-sonnet-4-5\t1000\t2000\t30000\t4600\nclaude-opus-4-1\t10\t20\t300\t1200\n' > "$V/.cost/s1.tsv"
@@ -1839,6 +1849,58 @@ o=$(cd "$T/v5a" && CLAUDECODE=1 bash .hackathon/bin/hk ui url)
 has "an agent's shell is shown the address" "$o" "open in your browser"; hasnt "but not the token" "$o" "$K"
 has "a human's shell gets the full link" "$(cd "$T/v5a" && env -u HK_HUMAN_TOKEN bash .hackathon/bin/hk ui url)" "127.0.0.1:$P/"
 has "live updates are streamed" "$(curl -s -m 5 -N "$U/api/events?t=$K" 2>/dev/null | head -c 200)" 'data: {"project"'
+echo "# v5: prompting your agent from the dashboard"
+pp(){ curl -s -X POST -H 'Content-Type: application/json' -H "X-HK-Token: $K" --data "$1" "$U/api/prompt"; }
+IB="$V/.hh/inbox"; rm -rf "$IB"; mkdir -p "$V/.hh/agent"
+has "an empty prompt is refused" "$(pp '{"text":"   "}')" "Type something"
+eq "no token, no prompt" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"text":"x"}' "$U/api/prompt")" 401
+eq "a form post from another site can't send one" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-HK-Token: $K" --data 'text=x' "$U/api/prompt")" 400
+has "a prompt is queued" "$(pp '{"text":"Add a /health route.\nThen run the smoke test."}')" '"ok":true'
+eq "as one file in the local inbox" "$(ls "$IB"/*.txt | wc -l | tr -d ' ')" 1
+# never mid-turn: beside a tool's result it reads as tool output, and the model rightly refuses it (checked live in Claude Code)
+eq "a tool call does not hand it over" "$(cd "$T/v5a" && printf '{"session_id":"s","tool_name":"Read","tool_input":{}}' | bash .hackathon/bin/hk posttool | grep -c 'FROM YOUR HUMAN')" 0
+eq "nor a prompt typed in Claude Code (the watcher hands it over as a turn of its own)" "$(cd "$T/v5a" && echo '{}' | bash .hackathon/bin/hk prompt | grep -c 'FROM YOUR HUMAN')" 0
+eq "nor session start in Claude Code" "$(cd "$T/v5a" && HK_NO_OPEN=1 bash .hackathon/bin/hk session-start --no-rules </dev/null | grep -c 'FROM YOUR HUMAN')" 0
+o=$(cd "$T/v5a" && echo '{}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk prompt)
+has "where nothing can wake the agent (Codex, Devin, wake off) it rides along with the next prompt" "$o" "FROM YOUR HUMAN, typed in the Claudhino dashboard"
+has "whole" "$o" "Then run the smoke test."
+eq "and is delivered once" "$(cd "$T/v5a" && echo '{}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk prompt | grep -c 'FROM YOUR HUMAN')" 0
+[ -f "$IB/taken/$(ls "$IB/taken" | grep '\.txt$' | head -1 | sed 's/\.txt$//').done" ] && ok "the delivery time is kept" || no "the delivery time is kept"
+# the idle watcher: wakes the agent with it within a second, but only between turns
+rm -f "$T/w9.rc"; ( cd "$T/v5a" && HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null > "$T/w9.out" 2>&1; echo $? > "$T/w9.rc" ) &
+sleep 2; : > "$V/.hh/agent/busy"; pp '{"text":"wake me between turns"}' >/dev/null; sleep 3
+[ ! -s "$T/w9.rc" ] && ok "during a turn the watcher holds it" || no "during a turn the watcher holds it" "$(cat "$T/w9.out")"
+st=$(curl -s -H "X-HK-Token: $K" "$U/api/state"); has "the dashboard says the agent is working" "$st" '"agent":{"state":"working"'
+has "and that one is waiting to be delivered" "$st" '"queued":1'
+rm -f "$V/.hh/agent/busy"; waitfor '[ -s "$T/w9.rc" ]' 30
+eq "the turn ends: the watcher wakes the agent (exit 2)" "$(cat "$T/w9.rc" 2>/dev/null)" 2
+has "with the prompt" "$(cat "$T/w9.out")" "wake me between turns"
+# a prompt held while no session ran: the new session's watcher waits until the session is up (a wake in its first seconds is folded into the startup context)
+pp '{"text":"held for the next session"}' >/dev/null; rm -f "$T/w9.rc"
+( cd "$T/v5a" && echo '{"hook_event_name":"SessionStart","source":"startup"}' | HK_PROMPT_HOLD=4 HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch > "$T/w9.out" 2>&1; echo $? > "$T/w9.rc" ) &
+sleep 2; [ ! -s "$T/w9.rc" ] && ok "at session start it waits for the session to be up" || no "at session start it waits" "$(cat "$T/w9.out")"
+waitfor '[ -s "$T/w9.rc" ]' 30; eq "then hands it over as a wake" "$(cat "$T/w9.rc" 2>/dev/null)" 2
+has "the held prompt" "$(cat "$T/w9.out")" "held for the next session"
+pp '{"text":"nobody is there"}' >/dev/null
+o=$(cd "$T/v5a" && CLAUDE_PID=999999 HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null 2>&1; echo "rc=$?")
+has "a watcher whose session is gone stops" "$o" "rc=0"; hasnt "without delivering to nobody" "$o" "nobody is there"
+eq "the prompt stays for the next session" "$(ls "$IB"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 1
+: > "$V/.hh/agent/busy"; (cd "$T/v5a" && bash .hackathon/bin/hk session-end </dev/null)
+[ ! -e "$V/.hh/agent/busy" ] && ok "session end: the dashboard stops saying it is working" || no "session end clears busy"
+st=$(curl -s -H "X-HK-Token: $K" "$U/api/state")
+has "the dashboard lists what was sent from it, delivered or not" "$st" '"who":"dashboard","text":"wake me between turns"'
+has "with when it was delivered" "$st" '"delivered":true,"deliveredAt":'
+rm -rf "$IB"
+# what the session said, from Claude Code's own transcript (no tokens)
+CC6="$T/ccfg6"; TD6="$CC6/projects/$(printf '%s' "$(cd "$T/v5a" && pwd -P)" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$TD6"
+printf '%s\n' '{"type":"user","timestamp":"2026-01-01T10:00:00Z","message":{"role":"user","content":"build the login page"}}' \
+  '{"type":"user","timestamp":"2026-01-01T10:00:01Z","isMeta":true,"message":{"role":"user","content":"meta"}}' \
+  '{"type":"assistant","timestamp":"2026-01-01T10:00:05Z","message":{"id":"m1","content":[{"type":"text","text":"Login page done."}]}}' \
+  '{"type":"assistant","timestamp":"2026-01-01T10:00:06Z","message":{"id":"m1","content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}' > "$TD6/s.jsonl"
+o=$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$CC6" node -e 'process.argv.push("--root", process.cwd()); const u = require(process.argv[1]); console.log(JSON.stringify(u.state().agent.timeline))' "$(dirname "$HHJS")/ui.js")
+has "the agent's replies come from the transcript" "$o" '{"who":"agent","text":"Login page done."'
+has "and what was typed in the session" "$o" '{"who":"you","text":"build the login page"'
+hasnt "not the harness's own records" "$o" '"meta"'
 has "hk ui stop" "$(hk v5a ui stop)" "dashboard stopped"
 waitfor '! curl -s -o /dev/null -m 2 "$U/?t=$K"' 40 && ok "the dashboard is gone" || no "the dashboard is gone"
 has "hk ui status afterwards" "$(hk v5a ui status)" "not running"
