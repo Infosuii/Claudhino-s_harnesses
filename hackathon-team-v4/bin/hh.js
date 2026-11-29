@@ -62,8 +62,8 @@ const jread = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
 const sha = s => crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 12);
 const ME = () => (rd(path.join(H, '.me')).trim() || env.HK_ME || '').toLowerCase();
 // Settings: env override > the team's `hk config` (MODE.md) > default (sprint/crunch: guard and stop check off).
-const CFG_DEF = { guard: 'off', stop_check: 'off', monitor: 'on', notify: 'on', budget_usd: '0', lean: 'on' };
-const CFG_ENV = { guard: 'HK_GUARD', stop_check: 'HK_STOP_CHECK', monitor: 'HK_MONITOR', notify: 'HK_NOTIFY', budget_usd: 'HK_BUDGET_USD' };
+const CFG_DEF = { guard: 'off', stop_check: 'off', monitor: 'on', notify: 'on', budget_usd: '0', lean: 'on', usage: 'budget', rules: 'full' };
+const CFG_ENV = { guard: 'HK_GUARD', stop_check: 'HK_STOP_CHECK', monitor: 'HK_MONITOR', notify: 'HK_NOTIFY', budget_usd: 'HK_BUDGET_USD', usage: 'HK_USAGE', rules: 'HK_RULES' };
 function cfg(k) { const e = env[CFG_ENV[k]]; if (e !== undefined && String(e).trim() !== '') return String(e).trim(); const v = modeTable()[k]; return v && v !== '-' ? v : CFG_DEF[k]; }
 const isOn = k => !off(cfg(k));
 const paused = () => fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off'));
@@ -426,9 +426,9 @@ function analyse(src, ctx, depth, F) {
     const hkAt = isHk(argv[0]) ? 0 : (SHELLS.has(name) && isHk(rest[0]) ? 1 : -1);
     if (hkAt >= 0) {
       const a = argv.slice(hkAt + 1), sub = a[0] || '', arg = a[1] || '';
-      const deny = (sub === 'auto' && (arg === 'on' || arg === 'clear')) || (sub === 'solo' && arg !== 'off') || (sub === 'archive' && a.includes('--delete-remote')) || (sub === 'night' && arg === 'start');
+      const deny = (sub === 'auto' && (arg === 'on' || arg === 'clear')) || (sub === 'solo' && arg !== 'off') || (sub === 'archive' && a.includes('--delete-remote')) || (sub === 'night' && arg === 'start') || (sub === 'fleet' && arg === 'on');
       const gate = !deny && (['init', 'note', 'off', 'pause', 'resume'].includes(sub) || (sub === 'discord' && !['status', 'test'].includes(arg))
-        || (sub === 'demo-first' && ['on', 'off', 'clear'].includes(arg)) || (sub === 'config' && ['set', 'profile'].includes(arg)));
+        || (sub === 'demo-first' && ['on', 'off', 'clear'].includes(arg)) || (sub === 'config' && ['set', 'profile'].includes(arg)) || (sub === 'fleet' && arg === 'drop' && a.includes('--force')));
       if (deny) F.push(['human-only', 'deny', `HUMAN ONLY: "hk ${sub}${arg ? ' ' + arg : ''}" widens what agents may do. Ask your human to run it in their own terminal.`]);
       else if (gate) F.push(['human-ok', 'gate', `"hk ${sub}${arg ? ' ' + arg : ''}" changes the team's identity, channels or settings.`]);
       continue;
@@ -612,7 +612,9 @@ function post(input) {
   }
   // model: the main session is a loop that re-reads its context every turn; the hard thinking already runs on Opus in
   // planner, judge and deep. Said once per session (HK_MODEL_OK=1 silences it for anyone who wants Opus on purpose).
-  if (mon && !st.modelSeen && !/^(1|on|yes)$/i.test(String(env.HK_MODEL_OK || ''))) {
+  // usage=max (unlimited plans) wants Opus everywhere; rules=comms gives no build or usage advice at all
+  const maxUse = cfg('usage') === 'max', comms = cfg('rules') === 'comms';
+  if (mon && !maxUse && !comms && !st.modelSeen && !/^(1|on|yes)$/i.test(String(env.HK_MODEL_OK || ''))) {
     const m = lastModel(input);
     if (m) {
       st.modelSeen = m;
@@ -623,18 +625,19 @@ function post(input) {
   }
   // context size, in tokens rather than % of the window: every turn re-reads the whole context, so cost grows with its
   // size whatever the window is (on a 1M window, 55% would first warn at ~550k tokens)
-  const tok = ctxTokens(input), W = num(env.HK_CTX_WARN_TOK, 100000), C = num(env.HK_CTX_CRIT_TOK, 150000);
-  if (mon && tok !== null && tok >= W) {
+  // under max the warnings are about focus, not cost, so they start later
+  const tok = ctxTokens(input), W = num(env.HK_CTX_WARN_TOK, maxUse ? 200000 : 100000), C = num(env.HK_CTX_CRIT_TOK, maxUse ? 300000 : 150000);
+  if (mon && !comms && tok !== null && tok >= W) {
     const b = Math.floor(tok / 25000), k = Math.round(tok / 1000);
     if (b > (st.ctxK || 0)) {
       st.ctxK = b;
       msgs.push(tok >= C
-        ? `CONTEXT ~${k}k tokens, and every turn re-reads all of it: finish the edit you're on, run /checkpoint, then /compact now.`
+        ? (maxUse ? `CONTEXT ~${k}k tokens: long sessions lose track. Finish the edit you're on, run /checkpoint, then /compact.` : `CONTEXT ~${k}k tokens, and every turn re-reads all of it: finish the edit you're on, run /checkpoint, then /compact now.`)
         : `CONTEXT ~${k}k tokens: at your next milestone (task done and committed) run /checkpoint then /compact. Don't compact mid-edit.`);
     }
   }
   // lean: after `hk done`, is a fresh context worth it? Measured: re-orienting costs ~25k tokens and ~10 turns, so only a big session gains.
-  if (tool === 'Bash' && /(^|[\s;&|(])(\S*\/)?hk(\.sh)?\s+done\b/.test(String(ti.command || '')) && !off(cfg('lean'))) {
+  if (tool === 'Bash' && /(^|[\s;&|(])(\S*\/)?hk(\.sh)?\s+done\b/.test(String(ti.command || '')) && !off(cfg('lean')) && !maxUse && !comms) {
     const tok = ctxTokens(input), at = num(env.HK_CLEAR_AT, 120000);
     if (tok !== null) msgs.push(tok >= at
       ? `FRESH CONTEXT: this session holds ~${Math.round(tok / 1000)}k tokens and every later turn re-reads them. ` + (autoOn()

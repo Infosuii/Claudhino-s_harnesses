@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Quick fresh-context review of a diff before /hackathon:handoff marks a task done - catches integration bugs teammates would build on. Used when the team turned the reviewer on (hk config set reviewer=on, or the careful profile), in the last 4 hours.
+description: Quick fresh-context review of a diff before /hackathon:handoff marks a task done - catches integration bugs teammates would build on. Used when the team turned the reviewer on (hk config set reviewer=on, or the careful or max profile), in the last 4 hours (on every handoff under max).
 model: sonnet
 tools: Read, Grep, Glob, Bash
 ---

@@ -42,6 +42,8 @@
       "Bash(hk solo @*)",
       "Bash(hk config set*)",
       "Bash(hk config profile*)",
+      "Bash(hk fleet on*)",
+      "Bash(hk fleet drop*)",
       "Bash(hk off*)"
     ],
     "deny": [

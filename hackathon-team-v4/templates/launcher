@@ -2,6 +2,7 @@
 # hackathon harness launcher (project side). Git hooks, the board's merge driver and humans run this;
 # it finds the installed "hackathon" plugin and runs its engine for this project.
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
+case $root in */.hackathon/fleet/*) root=${root%%/.hackathon/fleet/*};; esac   # run from a fleet worktree: the harness lives in the main checkout
 p=$(cat "$root/.hackathon/.plugin-root" 2>/dev/null || true)
 if [ -z "$p" ] || [ ! -f "$p/bin/hk" ]; then
   p=${HK_PLUGIN_ROOT:-}

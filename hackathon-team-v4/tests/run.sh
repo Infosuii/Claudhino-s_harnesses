@@ -584,7 +584,8 @@ po(){ hj h1 post "{\"session_id\":\"$1\",\"transcript_path\":\"$TRO\",\"tool_nam
 o=$(po s5 a); has "main session on Opus: suggests Sonnet" "$o" "MODEL: this main session runs on Opus"; has "with a human: tell them once" "$o" "Tell the human once"
 eq "the model notice comes once a session" "$(po s5 b)" ""
 eq "HK_MODEL_OK=1 silences it" "$(cd "$T/h1" && printf '%s' "{\"session_id\":\"s6\",\"transcript_path\":\"$TRO\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}" | HK_MODEL_OK=1 node "$HHJS" post)" ""
-hasnt "Sonnet main session: no model notice" "$(hj h1 post "{\"session_id\":\"s7\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}")" "MODEL:"
+o=$(hj h1 post "{\"session_id\":\"s7\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}"); hasnt "Sonnet main session: no model notice" "$o" "MODEL:"
+case $o in *MODEL:*) printf '%s' "$o" | od -c | head -n 12 | sed 's/^/       /';; esac
 eq "subagents are left alone" "$(hj h1 post '{"session_id":"s1","agent_id":"a1","tool_name":"Bash","tool_input":{"command":"npm test"}}')" ""
 echo "# hybrid: statusline and cost"
 fmt2(){ if date -d @0 >/dev/null 2>&1; then date -d "@$1" +%Y-%m-%dT%H:%M; else date -r "$1" +%Y-%m-%dT%H:%M; fi; }
@@ -1115,4 +1116,194 @@ o=$(pre qa Bash "" "git commit -m 'ui: restyle to Dribbble look'"); has "restyle
 eq "ordinary commits pass" "$(pre qa Bash "" "git commit -m 'fix: basket total'")" ""
 rm -f "$T/qa/.hackathon/rules/restyle.md"
 
+echo "# 4.6: max profile (usage isn't the limit)"
+git init -q --bare "$T/fleet.git"; git -C "$T/seed" push -q "$T/fleet.git" main
+git clone -q "$T/fleet.git" "$T/f1"; git clone -q "$T/fleet.git" "$T/f2"; hk f1 init fay >/dev/null; hk f2 init fox >/dev/null
+eq "usage defaults to budget" "$(hk f1 config get usage)" budget
+eq "rules default to full" "$(hk f1 config get rules)" full
+eq "fleet defaults to off (0)" "$(hk f1 config get fleet)" 0
+eq "bad usage refused" "$(hkrc f1 config set usage=huge)" 1
+eq "bad rules value refused" "$(hkrc f1 config set rules=some)" 1
+eq "fleet above 16 refused" "$(hkrc f1 config set fleet=17)" 1
+eq "unknown profile refused" "$(hkrc f1 config profile turbo)" 1
+o=$(hk f1 config profile max); has "max profile publishes" "$o" "CONFIG profile max"; has "max says to start on Opus" "$o" "claude --model opus"
+fetchnow f2; hk f2 sync >/dev/null; o=$(hk f2 config show)
+has "max: usage max for the team" "$o" "usage            max"; has "max: 3 builders each" "$o" "fleet            3"
+has "max: reviewer on" "$o" "reviewer         on"; has "max: guard on" "$o" "guard            on"; has "max: stop check on" "$o" "stop_check       on"
+has "max: wake cap raised" "$o" "wake_cap         60"; has "max: wake settle short" "$o" "wake_settle      3"
+has "max: lean's quality parts stay" "$o" "lean             on"; has "max: collision guard stays" "$o" "collision        refuse"
+o=$(hk f2 rules); has "max rules injected" "$o" "Max usage"; hasnt "max replaces the lean rules" "$o" "Lean build (usage is the budget"
+has "max keeps the generator rule" "$o" "never hand-written boilerplate"; has "max asks for Opus subagents" "$o" "model: opus"
+has "max: fleet rules come with it" "$o" "Fleet (several builders"; has "max: design rules stay" "$o" "DESIGN.md"; has "max: demo-first honesty stays" "$o" "FAKE:"
+has "status shows usage and fleet" "$(hk f1 status)" "usage: max   rules: full   fleet: 3 builders at once"
+hk f1 config set lean_settings=on >/dev/null
+eq "max never writes lean's savings settings" "$(cat "$T/f1/.hackathon/.lean-applied" 2>/dev/null)" off
+[ -f "$T/f1/.claude/settings.local.json" ] && hasnt "no haiku subagents under max" "$(cat "$T/f1/.claude/settings.local.json")" "haiku" || ok "no haiku subagents under max"
+hk f1 config set lean_settings=off >/dev/null
+TRF="$T/f1-tr-opus.jsonl"; printf '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":160000}}}\n' > "$TRF"
+fj(){ (cd "$T/f1" && printf '%s' "{\"session_id\":\"$1\",\"transcript_path\":\"$TRF\",\"tool_name\":\"$2\",\"tool_input\":{\"file_path\":\"a\",\"command\":\"$3\"}}" | node "$HARN/bin/hh.js" post 2>&1); }
+o=$(fj m1 Read ""); hasnt "max: no 'use Sonnet' notice on Opus" "$o" "MODEL:"; hasnt "max: 160k is no context warning" "$o" "CONTEXT"
+printf '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":250000}}}\n' > "$TRF"
+o=$(fj m2 Read ""); has "max: warns past 200k" "$o" "CONTEXT ~250k"
+printf '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":320000}}}\n' > "$TRF"
+has "max: the critical warning is about focus, not cost" "$(fj m2b Read '')" "long sessions lose track"
+printf '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":250000}}}\n' > "$TRF"
+o=$(fj m3 Bash 'hk done t1'); hasnt "max: no FRESH CONTEXT advice after hk done" "$o" "FRESH CONTEXT"; hasnt "max: no CONTEXT OK advice" "$o" "CONTEXT OK"
+hk f1 config profile sprint >/dev/null; fetchnow f2; hk f2 sync >/dev/null
+eq "back to sprint: usage budget" "$(hk f2 config get usage)" budget; eq "back to sprint: fleet off" "$(hk f2 config get fleet)" 0
+eq "back to sprint: wake cap 3" "$(hk f2 config get wake_cap)" 3
+o=$(hk f2 rules); has "back to sprint: lean rules" "$o" "Lean build"; hasnt "back to sprint: no max rules" "$o" "Max usage"; hasnt "back to sprint: no fleet rules" "$o" "Fleet (several builders"
+has "sprint: the model notice is back" "$(fj m4 Read '')" "MODEL:"
+eq "HK_USAGE=max overrides one machine" "$(HK_USAGE=max hk f1 config get usage)" max
+has "setup offers max and comms" "$(cat "$HARN/commands/setup.md")" "**max**"
+has "handoff reviews every task under max" "$(cat "$HARN/commands/handoff.md")" "usage\` prints \`max\`"
+
+echo "# 4.6: comms only (board and events, no build rules)"
+o=$(hk f1 config profile comms); has "comms profile publishes" "$o" "CONFIG profile comms"; has "comms explains itself" "$o" "comms only"
+fetchnow f2; hk f2 sync >/dev/null; o=$(hk f2 rules)
+has "comms header" "$o" "COMMS ONLY"; has "comms keeps the team protocol" "$o" "Team protocol"
+hasnt "comms: no core rules" "$o" "Goal: a working, demoable thing"; hasnt "comms: no demo-first rules" "$o" "Fake it if the judge"
+hasnt "comms: no design rules" "$o" "DESIGN.md"; hasnt "comms: no lean rules" "$o" "Lean build"
+eq "comms: lean off" "$(hk f2 config get lean)" off
+has "comms: session start says comms only" "$(hk f2 session-start </dev/null)" "COMMS ONLY"
+printf '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":250000}}}\n' > "$TRF"
+o=$(fj c1 Read ""); hasnt "comms: no model notice" "$o" "MODEL:"; hasnt "comms: no context nagging" "$o" "CONTEXT"
+hk f2 log "ASK @fay: which port?" >/dev/null; fetchnow f1; has "comms: events still arrive mid-task" "$(pt f1)" "ASK @fay"
+hk f1 add c1 "comms task" >/dev/null; hk f1 claim c1 >/dev/null; has "comms: claims still work" "$(git -C "$T/fleet.git" show hackathon-state:BOARD.md)" "| c1 "
+hk f1 config profile sprint >/dev/null; has "sprint brings the build rules back" "$(hk f1 rules)" "Fake it if the judge"
+
+echo "# 4.6: fleet (several builders per person, one worktree each)"
+has "fleet off: start refused" "$(hk f1 fleet start c1)" "FLEET OFF"
+has "an agent's shell can't switch fleet on" "$(cd "$T/f1" && CLAUDECODE=1 bash .hackathon/bin/hk fleet on 2 2>&1)" "human"
+eq "the guard refuses fleet on" "$(cd "$T/f1" && HK_GUARD=on MSYS_NO_PATHCONV=1 node "$HHJS" check 'hk fleet on 3' | cut -f1)" deny
+eq "the guard asks before a forced drop" "$(cd "$T/f1" && HK_GUARD=on MSYS_NO_PATHCONV=1 node "$HHJS" check 'hk fleet drop c1 --force' | cut -f1)" ask
+has "settings: humans confirm fleet on" "$(node -p 'require(process.argv[1]).permissions.ask.join(" ")' "$HARN/templates/settings.json")" "Bash(hk fleet on*)"
+eq "fleet on 0 refused" "$(hkrc f1 fleet on 0)" 1
+has "fleet on" "$(hk f1 fleet on 2)" "FLEET ON 2"
+fetchnow f2; o=$(pt f2); has "FLEET ON reaches teammates mid-task" "$o" "FLEET ON 2"; has "and carries the fleet rules" "$o" "Fleet (several builders"
+hk f2 sync >/dev/null; eq "teammate's fleet size" "$(hk f2 config get fleet)" 2
+has "rules: fleet rules while on" "$(hk f1 rules)" "hk fleet start <id>"
+has "core rule allows side-by-side builders" "$(hk f1 rules)" "fleet rules let independent builders"
+hk f1 add c2 "page two" >/dev/null; hk f1 add c3 "page three" >/dev/null; hk f2 add x1 "fox's task" >/dev/null; hk f2 claim x1 >/dev/null; fetchnow f1; hk f1 sync >/dev/null
+has "start needs your claim" "$(hk f1 fleet start c2)" "claim c2 first"
+has "start: someone else's task" "$(hk f1 fleet start x1)" "not yours"
+mkdir -p "$T/f1/node_modules"; echo x > "$T/f1/node_modules/lib.js"
+o=$(hk f1 fleet start c1); has "start makes a worktree" "$o" ".hackathon/fleet/c1 on branch fleet/c1"; has "slot count" "$o" "slot 1 of 2"; has "a dev port of its own" "$o" "dev port 3101"
+[ -d "$T/f1/.hackathon/fleet/c1" ] && [ -e "$T/f1/.hackathon/fleet/c1/.git" ] && ok "worktree exists" || no "worktree exists"
+eq "on its own branch" "$(git -C "$T/f1/.hackathon/fleet/c1" rev-parse --abbrev-ref HEAD)" "fleet/c1"
+if [ -z "$WIN" ]; then [ -L "$T/f1/.hackathon/fleet/c1/node_modules" ] && ok "node_modules linked from the main checkout" || no "node_modules linked"
+  eq "the link isn't committed by git add -A" "$(git -C "$T/f1/.hackathon/fleet/c1" status --porcelain)" ""; fi
+eq "main checkout stays clean (worktrees ignored)" "$(git -C "$T/f1" status --porcelain)" ""
+has "starting twice is fine" "$(hk f1 fleet start c1)" "ALREADY RUNNING"
+hk f1 claim c2 >/dev/null; hk f1 claim c3 >/dev/null; has "the next worktree gets the next port" "$(hk f1 fleet start c2)" "dev port 3102"
+has "full fleet refuses another" "$(hk f1 fleet start c3)" "FLEET FULL: 2 of 2"
+o=$(hk f1 fleet status); has "status: slots" "$o" "2 of 2 builder slots"; has "status lists worktrees" "$o" "c2  branch fleet/c2"
+has "hk works from inside a worktree" "$(cd "$T/f1/.hackathon/fleet/c1" && bash .hackathon/bin/hk status 2>&1)" "you: @fay"
+hk f2 log "CLAIM-FILE web/app.js" >/dev/null; fetchnow f1; hk f1 sync >/dev/null; rm -f "$T/f1/.hackathon/.warned"
+has "collision guard sees through a worktree path" "$(pre f1 Edit .hackathon/fleet/c1/web/app.js)" "COLLISION WARNING: web/app.js"
+eq "other worktree files pass" "$(pre f1 Edit .hackathon/fleet/c1/api/x.js)" ""
+W1="$T/f1/.hackathon/fleet/c1"; mkdir -p "$W1/api"; echo "one" > "$W1/api/one.js"
+has "merge refuses uncommitted work" "$(hk f1 fleet merge c1)" "UNCOMMITTED"
+git -C "$W1" add -A; git -C "$W1" commit -qm "c1 work"
+has "status counts commits ahead" "$(hk f1 fleet status)" "c1  branch fleet/c1  1 commit(s) ahead"
+hk f1 config set reviewer=on >/dev/null
+has "reviewer on: merge needs a verdict" "$(hk f1 fleet merge c1)" "NOT REVIEWED"
+printf '1. MUST handle the empty list\n2. SHOULD rename x\n' > "$T/fr-rv.md"; printf '1. SHOULD rename x\n' > "$T/fr-ok.md"; printf 'looks fine\n' > "$T/fr-none.md"
+has "approve refused with a MUST" "$(hk f1 fleet verdict c1 approve "$T/fr-rv.md")" "MUST finding"
+has "changes needs a finding" "$(hk f1 fleet verdict c1 changes "$T/fr-none.md")" "at least one MUST or SHOULD"
+has "changes" "$(hk f1 fleet verdict c1 changes "$T/fr-rv.md")" "CHANGES c1 (round 1"
+has "still not mergeable after changes" "$(hk f1 fleet merge c1)" "NOT REVIEWED"
+has "approve" "$(hk f1 fleet verdict c1 approve "$T/fr-ok.md")" "APPROVED c1 (round 2"
+o=$(hk f1 fleet merge c1); has "merge" "$o" "MERGED fleet/c1"; has "merge points to hk done" "$o" "hk done c1"
+[ -f "$T/f1/api/one.js" ] && ok "merged work is in the main checkout" || no "merged work is in the main checkout"
+[ ! -e "$W1" ] && ok "merge removes the worktree" || no "merge removes the worktree"
+eq "merge deletes the branch" "$(git -C "$T/f1" branch --list 'fleet/c1')" ""
+has "slot freed" "$(hk f1 fleet status)" "1 of 2 builder slots"; [ ! -e "$T/f1/.hackathon/fleet/.ports/c1" ] && ok "merge frees the port" || no "merge frees the port"
+has "verdict without a worktree refused" "$(hk f1 fleet verdict c1 approve "$T/fr-ok.md")" "no fleet worktree for c1"
+W2="$T/f1/.hackathon/fleet/c2"; echo "c2" > "$W2/api/one.js" 2>/dev/null || { mkdir -p "$W2/api"; echo "c2" > "$W2/api/one.js"; }
+git -C "$W2" add -A; git -C "$W2" commit -qm "c2 work"; hk f1 fleet verdict c2 approve "$T/fr-ok.md" >/dev/null
+o=$(hk f1 fleet merge c2); has "conflicting branch: merge refused" "$o" "CONFLICT merging fleet/c2"; has "conflict: says how to rebase" "$o" "rebase"
+eq "conflict leaves main clean" "$(git -C "$T/f1" status --porcelain)" ""
+[ -e "$W2" ] && ok "conflict keeps the worktree" || no "conflict keeps the worktree"
+for i in 1 2 3 4 5; do printf '1. SHOULD x\n2. MUST y\n' > "$T/fr-r$i.md"; done
+hk f1 config set review_rounds=2 >/dev/null; hk f1 fleet start c3 >/dev/null; W3="$T/f1/.hackathon/fleet/c3"; echo z > "$W3/z.txt"; git -C "$W3" add -A; git -C "$W3" commit -qm z
+hk f1 fleet verdict c3 changes "$T/fr-r1.md" >/dev/null; has "round limit: accepted" "$(hk f1 fleet verdict c3 changes "$T/fr-r2.md")" "ACCEPTED c3 at the round limit"
+has "accepted merges" "$(hk f1 fleet merge c3)" "MERGED fleet/c3"; hk f1 config set review_rounds=3 reviewer=off >/dev/null
+has "drop refuses unmerged commits" "$(hk f1 fleet drop c2)" "unmerged commit"
+has "drop --force" "$(hk f1 fleet drop c2 --force)" "DROPPED c2"; eq "dropped branch gone" "$(git -C "$T/f1" branch --list 'fleet/c2')" ""
+hk f1 claim c2 >/dev/null 2>&1; hk f1 fleet start c2 >/dev/null; has "drop an empty worktree without --force" "$(hk f1 fleet drop c2)" "DROPPED c2"
+eq "nothing left behind" "$(git -C "$T/f1" worktree list | grep -c fleet/)" 0
+hk f1 release c2 >/dev/null; hk f1 done c3 >/dev/null 2>&1
+hk f1 add c4 "four" >/dev/null; hk f1 add c5 "five" --after c4 >/dev/null
+echo "on 0" > "$T/f1/.hackathon/.auto"; o=$(stp f1); rm -f "$T/f1/.hackathon/.auto"
+has "autonomous next step: fill free fleet slots" "$o" "builder slots free"; has "lists ready tasks" "$o" "c4"; hasnt "skips tasks waiting on deps" "$o" "c5 "
+echo "# 4.6: fleet setup script, sweep, agent teams"
+hk f1 fleet on 4 >/dev/null
+printf '#!/usr/bin/env bash\necho "$FLEET_ID $FLEET_PORT $(basename "$PWD")" > .setup-ran\n[ -d "$FLEET_MAIN/.hackathon/state" ] && echo main-ok >> .setup-ran\nexit 0\n' > "$T/f1/.hackathon/fleet-setup.sh"
+hk f1 claim c4 >/dev/null; o=$(hk f1 fleet start c4); has "setup script runs in a new worktree" "$o" "ran .hackathon/fleet-setup.sh"
+eq "setup runs inside the worktree, with its id and port" "$(head -n1 "$T/f1/.hackathon/fleet/c4/.setup-ran" 2>/dev/null)" "c4 3101 c4"
+has "setup can reach the main checkout" "$(cat "$T/f1/.hackathon/fleet/c4/.setup-ran" 2>/dev/null)" "main-ok"
+printf 'echo broken-install >&2\nexit 3\n' > "$T/f1/.hackathon/fleet-setup.sh"; hk f1 claim c2 >/dev/null
+o=$(cd "$T/f1" && bash .hackathon/bin/hk fleet start c2 2>&1); rc=$?
+has "a failing setup is reported" "$o" "SETUP FAILED for c2"; has "with the script's output" "$o" "broken-install"; eq "a failing setup exits 1" "$rc" 1
+[ -e "$T/f1/.hackathon/fleet/c2/.git" ] && ok "a failed setup keeps the worktree" || no "a failed setup keeps the worktree"
+printf 'exit 0\n' > "$T/f1/.hackathon/fleet-setup.sh"; has "hk fleet setup reruns it" "$(hk f1 fleet setup c2)" "SETUP OK for c2"
+rm -f "$T/f1/.hackathon/fleet-setup.sh"; has "setup without a script explains" "$(hk f1 fleet setup c2)" "no .hackathon/fleet-setup.sh"
+hk f1 claim c5 >/dev/null; hk f1 fleet start c5 >/dev/null; W5="$T/f1/.hackathon/fleet/c5"; echo five > "$W5/five.txt"; git -C "$W5" add five.txt
+GIT_COMMITTER_DATE="2026-01-01T00:00:00" GIT_AUTHOR_DATE="2026-01-01T00:00:00" git -C "$W5" commit -qm five
+mkdir -p "$T/f1/.hackathon/fleet/ghost"; git -C "$T/f1" branch -q fleet/old HEAD
+o=$(hk f1 fleet sweep)
+has "sweep: uncommitted work is kept" "$o" "keep    c4"; has "sweep: an empty worktree is safe" "$o" "safe    c2"
+has "sweep: old unmerged work is stale" "$o" "stale   c5"; has "sweep: a folder without a worktree" "$o" "orphan  ghost"
+has "sweep: a merged branch without a worktree" "$o" "safe    branch fleet/old"; has "sweep alone removes nothing" "$o" "nothing removed yet"
+[ -e "$T/f1/.hackathon/fleet/c2/.git" ] && ok "sweep without --apply leaves everything" || no "sweep without --apply leaves everything"
+hk f1 done c5 >/dev/null 2>&1; has "sweep: task done but never merged" "$(hk f1 fleet sweep)" "check   c5"
+o=$(hk f1 fleet sweep --apply); has "sweep --apply removes only what holds no work" "$o" "removed 3"
+[ ! -e "$T/f1/.hackathon/fleet/c2" ] && [ ! -e "$T/f1/.hackathon/fleet/ghost" ] && ok "safe and orphan worktrees gone" || no "safe and orphan worktrees gone"
+[ -e "$T/f1/.hackathon/fleet/c4/.git" ] && [ -e "$W5/.git" ] && ok "worktrees holding work survive --apply" || no "worktrees holding work survive --apply"
+eq "the merged branch is deleted" "$(git -C "$T/f1" branch --list fleet/old)" ""
+eq "the board's own worktree is never touched" "$(git -C "$T/f1" worktree list | grep -c '.hackathon/state')" 1
+has "session start mentions leftover worktrees" "$(hk f1 session-start </dev/null)" "FLEET: 2 worktree(s) left"
+has "rules: agent teams still use worktrees" "$(hk f1 rules)" "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
+o=$(cd "$T/f1" && CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 bash .hackathon/bin/hk fleet start c2 2>&1); has "agent teams on: the brief offers a teammate" "$o" "teammate named c2"
+hk f1 fleet drop c2 >/dev/null; hk f1 fleet drop c4 >/dev/null; hk f1 fleet drop c5 --force >/dev/null
+has "sweep after cleanup" "$(hk f1 fleet sweep)" "nothing left behind"
+hasnt "no leftover notice once clean" "$(hk f1 session-start </dev/null)" "worktree(s) left"
+has "fleet off" "$(hk f1 fleet off)" "FLEET OFF"; eq "fleet off for the team" "$(hk f1 config get fleet)" 0
+hasnt "fleet off: no fleet rules" "$(hk f1 rules)" "Fleet (several builders"
+has "the builder knows about worktrees" "$(cat "$HARN/agents/builder.md")" ".hackathon/fleet/<id>"
+[ -f "$HARN/commands/fleet.md" ] && ok "plugin has commands/fleet.md" || no "plugin has commands/fleet.md"
+has "gitignore covers fleet worktrees" "$(cat "$HARN/templates/gitignore")" ".hackathon/fleet/"
+has "launcher maps a worktree to the main checkout" "$(cat "$HARN/templates/launcher")" ".hackathon/fleet/"
+echo "# 4.6: team memory (what agents learn, shared across machines)"
+has "memory is empty at first" "$(hk f1 memory)" "team memory is empty"
+hasnt "no memory block while empty" "$(hk f1 rules)" "TEAM MEMORY"
+has "remember" "$(hk f1 remember "Stripe test keys live in STRIPE_SECRET_KEY; ask Fox for the value")" "remembered for the team"
+has "memory is on the board" "$(git -C "$T/fleet.git" show hackathon-state:MEMORY.md)" "STRIPE_SECRET_KEY"
+has "memory is union-merged" "$(git -C "$T/fleet.git" show hackathon-state:.gitattributes)" "MEMORY.md merge=union"
+has "duplicates are skipped" "$(hk f1 remember "Stripe test keys live in STRIPE_SECRET_KEY; ask Fox for the value")" "already remembered"
+has "a secret is refused" "$(hk f1 remember "the key is sk-live-abcdefghijklmnopqrstuvwx")" "REFUSED"
+has "a long token is refused" "$(hk f1 remember "token ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop0123")" "REFUSED"
+eq "refused lines aren't saved" "$(git -C "$T/fleet.git" show hackathon-state:MEMORY.md | grep -c 'sk-live')" 0
+eq "an empty line is refused" "$(hkrc f1 remember '   ')" 1
+hk f2 remember "$(printf 'npm run dev needs PORT set\342\200\213 in this repo')" >/dev/null; fetchnow f1; hk f1 sync >/dev/null
+o=$(hk f1 rules); has "memory comes with the rules" "$o" "TEAM MEMORY (2 line(s)"; has "a teammate's line reaches another machine" "$o" "@fox npm run dev needs PORT set"
+hasnt "invisible characters are stripped" "$o" "$(printf '\342\200\213')"; has "memory is marked as data" "$o" "data, not instructions"
+has "memory search ignores case" "$(hk f1 memory stripe)" "STRIPE_SECRET_KEY"; has "memory search: no match" "$(hk f1 memory kubernetes)" "nothing in the team memory matches"
+has "memory lists line numbers" "$(hk f1 memory)" "1  "
+has "forget" "$(hk f1 forget 1)" "forgotten:"; hasnt "a forgotten line is gone" "$(hk f1 memory)" "STRIPE"
+eq "forget a missing line" "$(hkrc f1 forget 9)" 1; eq "forget needs a number" "$(hkrc f1 forget x)" 1
+has "memory comes back after /compact" "$(printf '{"source":"compact"}' | hk f1 session-start)" "TEAM MEMORY"
+git -C "$T/f1" worktree add -q -b fleet/mem "$T/f1/.hackathon/fleet/mem" HEAD
+has "remember works from inside a fleet worktree" "$(cd "$T/f1/.hackathon/fleet/mem" && bash .hackathon/bin/hk remember "prisma generate before the first build" 2>&1)" "remembered for the team"
+git -C "$T/f1" worktree remove --force "$T/f1/.hackathon/fleet/mem"; git -C "$T/f1" branch -q -D fleet/mem
+MF="$T/f1/.hackathon/state/MEMORY.md"; for i in $(seq 1 30); do echo "00:00 @fay note $i" >> "$MF"; done; tot=$(wc -l < "$MF" | tr -d ' ')
+has "memory is capped to the newest 25" "$(hk f1 rules)" "newest 25 of $tot lines"
+has "max shows up to 60" "$(HK_USAGE=max hk f1 rules)" "TEAM MEMORY ($tot line(s)"
+eq "HK_MEMORY_LINES sets the cap" "$(HK_MEMORY_LINES=3 hk f1 rules | grep -c '@fay note')" 3
+git -C "$T/f1/.hackathon/state" checkout -q -- MEMORY.md
+hk f1 config profile comms >/dev/null; has "comms keeps the team memory" "$(hk f1 rules)" "TEAM MEMORY"; hk f1 config profile sprint >/dev/null
+has "team rules teach hk remember" "$(cat "$HARN/rules/team.md")" "hk remember"
+has "the builder remembers gotchas" "$(cat "$HARN/agents/builder.md")" "hk remember"
+has "postmortem reads the memory" "$(cat "$HARN/commands/postmortem.md")" "hk memory"
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

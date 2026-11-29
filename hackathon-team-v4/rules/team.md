@@ -8,5 +8,6 @@ Team protocol (board on its own git branch at `.hackathon/state/`: BOARD.md, LOG
   - NOTE @you (from a human): follow it. COLLISION WARNING / CONFIG PROTECTION / TEAM RULE: don't do it; ask first.
   - DEMO RED: fix it only if the failing step is yours. ESCALATED or a second round trip: stop and tell the human.
   - Woken with nothing that applies to you: say so in one line and stop.
+- Team memory: `hk remember "<one line>"` whatever a teammate's agent would otherwise rediscover the hard way (an env var's name and where it comes from, an API quirk, the command that finally worked, a dead end). Never secrets, code or logs. Before digging into something odd, `hk memory <word>`; `hk forget <n>` a line that turned out wrong. The newest lines arrive with these rules on every machine.
 - Log lines: `HH:MM @name EVENT text` (DONE, BLOCKED, ASK @x:, ANSWER @x:, UNBLOCKS @x:, CLAIM-FILE <path>). One line, pointers not payloads.
 - OFFLINE / NOT PUSHED: tell the human; never assume a claim succeeded. A blocked hk call: tell the human the exact line. Never loop with another agent. Never force-push.
