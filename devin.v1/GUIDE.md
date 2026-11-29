@@ -7,7 +7,7 @@ and how to tune it; this file covers only the Devin deltas.
 ## Layout
 
 ```
-hackathon-devin-v1/
+devin.v1/
 ├── .devin-plugin/plugin.json   # Devin plugin manifest (name: hackathon-devin)
 ├── AGENTS.md                   # always-on orientation rule
 ├── hooks.json                  # Devin-format lifecycle hooks

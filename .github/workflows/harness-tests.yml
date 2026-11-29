@@ -59,7 +59,7 @@ jobs:
       - name: hackathon-team-v3 (legacy) end-to-end tests
         run: bash hackathon-team-v3/tests/run.sh
 
-      - name: hackathon-devin-v1 (Devin plugin) checks
-        run: bash hackathon-devin-v1/tests/run.sh
-      - name: hackathon-devin-v1 mixed-team stress test (4 Devin + 4 Claude agents)
-        run: bash hackathon-devin-v1/tests/stress.sh
+      - name: devin.v1 (Devin plugin) checks
+        run: bash devin.v1/tests/run.sh
+      - name: devin.v1 mixed-team stress test (4 Devin + 4 Claude agents)
+        run: bash devin.v1/tests/stress.sh

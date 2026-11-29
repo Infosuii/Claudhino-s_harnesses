@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hackathon-devin-v1 checks: hk engine under the Devin hook dialect, hooks as wired in
+# devin.v1 checks: hk engine under the Devin hook dialect, hooks as wired in
 # hooks.json, and skill/frontmatter integrity. Runs on Linux/macOS/Git-Bash.
 set -u
 cd "$(dirname "$0")/.."; P=$(pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -52,5 +52,5 @@ grep -rl '/hackathon:' "$P"/skills/*/SKILL.md | grep -v unslop | grep -v fronten
   && bad "claude command names left in skills" || ok "skill command names"
 grep -c 'trigger: manual' "$P"/rules/*.md | grep -c ':0$' >/dev/null && bad "rules missing manual trigger" || ok "rules manual trigger"
 
-[ $fail = 0 ] && echo "hackathon-devin-v1: all checks passed" || echo "hackathon-devin-v1: FAILURES"
+[ $fail = 0 ] && echo "devin.v1: all checks passed" || echo "devin.v1: FAILURES"
 exit $fail

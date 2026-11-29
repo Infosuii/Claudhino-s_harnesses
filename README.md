@@ -29,7 +29,7 @@ A Claude Code plugin for hackathon teams of 1-4 people, each running their own a
 /plugin install hackathon@claudhino
 /plugin install hackathon-panel@claudhino   # optional: the panel below
 ```
-**Devin teammates?** [`hackathon-devin-v1`](hackathon-devin-v1/) is the same harness packaged as a Devin plugin: `/hackathon-devin:setup` and the same commands as Devin skills, the same board and events — Devin sessions and Claude Code sessions coordinate on the one `hackathon-state` branch, so a team mixing 4 Devins and 4 Claudes shares claims, DONE/ASK events, decisions and team memory.
+**Devin teammates?** [`devin.v1`](devin.v1/) is the same harness packaged as a Devin plugin: `/hackathon-devin:setup` and the same commands as Devin skills, the same board and events — Devin sessions and Claude Code sessions coordinate on the one `hackathon-state` branch, so a team mixing 4 Devins and 4 Claudes shares claims, DONE/ASK events, decisions and team memory.
 
 **Rather click than type?** [`hackathon-panel`](hackathon-panel/) adds a panel beside the chat: time left and phase, modes, the whole team's board and feed, and buttons for the next step (kickoff, claim, build, hand off, demo check, ship). It reads the board every 5 seconds and costs no tokens; only its slash-command buttons start a model turn. `/hackathon-panel` opens it.
 **Every hackathon**, in your project: `/hackathon:setup`, then `/hackathon:kickoff`. Teammates install the plugin and run `/hackathon:setup` (it only asks their name and Discord).

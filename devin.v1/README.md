@@ -9,14 +9,14 @@ and team memory work identically on both sides.
 ## Install
 
 In the Devin web app: Settings → Plugins → install from
-`https://github.com/CriticalRegion/Claudhino-s_harnesses` (subfolder `hackathon-devin-v1`),
+`https://github.com/CriticalRegion/Claudhino-s_harnesses` (subfolder `devin.v1`),
 or ask Devin to install the plugin `CriticalRegion/Claudhino-s_harnesses` at path
-`hackathon-devin-v1`.
+`devin.v1`.
 
 In the Devin CLI:
 
 ```bash
-devin plugins install CriticalRegion/Claudhino-s_harnesses#hackathon-devin-v1
+devin plugins install CriticalRegion/Claudhino-s_harnesses#devin.v1
 ```
 
 ## Per hackathon
