@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hackathon board</title>
+<title>Claudhino</title>
 <style>
 /* Tokens, named as in the team's design library (Hack-Design: canvas, surface, text, border, accent, status pairs). */
 :root {
@@ -53,6 +53,7 @@ input, select { background: var(--design-surface); border: 1px solid var(--desig
 .bar { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
 .bar h1 { font: 500 26px/1.15 var(--design-font-display); letter-spacing: -0.01em; }
 .bar .pitch { color: var(--design-text-muted); flex: 1 1 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .pitch b { color: var(--design-text); font-weight: 600; margin-right: 6px; }
 .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .conn { color: var(--design-text-muted); font-size: 13px; margin-right: 6px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--design-text-faint); margin-right: 6px; vertical-align: 1px; }
@@ -62,11 +63,11 @@ input, select { background: var(--design-surface); border: 1px solid var(--desig
 .card { background: var(--design-surface); border: 1px solid var(--design-border); border-radius: var(--design-radius-panel); padding: 14px 16px 16px; min-width: 0; }
 .card > h2 { font: 600 13px/1.3 var(--design-font-body); display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .card > h2 small { font-weight: 400; color: var(--design-text-muted); font-size: 13px; }
-.c-time { grid-column: span 6; } .c-prog, .c-team { grid-column: span 3; } .c-needs { grid-column: span 12; }
+.c-time { grid-column: span 4; } .c-prog, .c-usage { grid-column: span 3; } .c-team { grid-column: span 2; } .c-needs { grid-column: span 12; }
 .c-queue { grid-column: span 5; } .c-insp { grid-column: span 3; } .c-feed { grid-column: span 4; }
 .c-modes, .c-night, .c-guard { grid-column: span 4; }
-@media (max-width: 1180px) { .c-time { grid-column: span 12; } .c-prog, .c-team, .c-insp, .c-feed, .c-modes, .c-night, .c-guard { grid-column: span 6; } .c-queue { grid-column: span 12; } }
-@media (max-width: 720px) { body { padding: 14px 12px 84px; } .grid > * { grid-column: span 12 !important; } .mark.start { display: none; } }
+@media (max-width: 1180px) { .c-time { grid-column: span 12; } .c-prog, .c-team, .c-insp, .c-feed, .c-usage, .c-modes, .c-night, .c-guard { grid-column: span 6; } .c-queue { grid-column: span 12; } }
+@media (max-width: 720px) { body { padding: 14px 12px 84px; } .grid > * { grid-column: span 12 !important; } }
 
 /* time left: one number, then the event as a ribbon from its start to the deadline */
 .big { font: 400 44px/1 var(--design-font-display); letter-spacing: -0.02em; }
@@ -102,6 +103,15 @@ input, select { background: var(--design-surface); border: 1px solid var(--desig
 .rows .when { color: var(--design-text-muted); font-size: 13px; text-align: right; }
 .who { font-weight: 600; }
 
+/* usage: one row a person, the bar is their share of the largest output so far */
+.urow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(50px, 34%) 48px; gap: 2px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--design-border); }
+.urow:first-child { border-top: 0; padding-top: 0; }
+.urow .bar-t { height: 8px; background: var(--design-surface-2); border-radius: 2px; overflow: hidden; }
+.urow .bar-f { display: block; height: 100%; border-radius: 2px; background: var(--design-accent); }
+.urow .n { text-align: right; }
+.urow .sub { grid-column: 1 / -1; color: var(--design-text-muted); font-size: 13px; }
+details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--design-border); }
+summary { cursor: pointer; color: var(--design-text-muted); font-size: 13px; }
 .needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .needs li { padding-left: 12px; border-left: 3px solid var(--design-accent-mid); }
 .needs li.bad { border-left-color: var(--design-danger); }
@@ -157,8 +167,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospac
 </head>
 <body class="phase-none">
 <header class="bar">
-  <h1 id="project">Hackathon board</h1>
-  <p class="pitch" id="pitch"></p>
+  <h1>Claudhino</h1>
+  <p class="pitch"><b id="project"></b> <span id="pitch"></span></p>
   <div class="tools">
     <span class="conn" id="conn" role="status"></span>
     <button id="sync" title="Fetch teammates' changes now">Fetch now</button>
@@ -169,7 +179,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospac
 
 <main class="grid">
   <section class="card c-time" aria-labelledby="h-time">
-    <h2 id="h-time">Time left <small id="tz">all times local</small></h2>
+    <h2 id="h-time">Time left <small id="tz">times are local</small></h2>
     <p class="big" id="left"></p>
     <div id="ribbon"></div>
   </section>
@@ -183,6 +193,12 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospac
   <section class="card c-team" aria-labelledby="h-team">
     <h2 id="h-team">Team</h2>
     <div class="rows" id="team"></div>
+  </section>
+
+  <section class="card c-usage" aria-labelledby="h-usage">
+    <h2 id="h-usage">Usage <small id="usageTotal"></small></h2>
+    <div id="usage"></div>
+    <details id="usageMore"><summary>By task, and how this is counted</summary><div id="usageDetail"></div></details>
   </section>
 
   <section class="card c-needs" id="needsCard" aria-labelledby="h-needs" hidden>
@@ -290,9 +306,9 @@ const cardParts = ref => { const o = {}; let rest = [];
   o.rest = rest.join('; '); return o; };
 
 function renderTop(s) {
-  $('project').textContent = s.project; $('pitch').textContent = s.pitch || '';
+  $('project').textContent = s.project + (s.me ? ', @' + s.me : ''); $('pitch').textContent = s.pitch || '';
   const c = s.clock; document.body.className = 'phase-' + c.phase;
-  document.title = (c.minsLeft !== null && c.minsLeft > 0 ? dur(c.minsLeft) + ' left' : s.project) + ' | board';
+  document.title = (c.minsLeft !== null && c.minsLeft > 0 ? dur(c.minsLeft) + ' left, ' : '') + s.project + ' | Claudhino';
   const words = { build: 'building', polish: 'finish what is open, then polish', freeze: 'feature freeze: demo bugs, README, submission', over: 'the deadline has passed: only submit', none: '' };
   const l = $('left'); l.textContent = '';
   if (c.minsLeft === null) l.append(el('small', { style: 'margin:0' }, 'No deadline set'));
@@ -306,7 +322,8 @@ function renderTop(s) {
   r.append(el('div', { class: 'track' }, el('i', { class: 'z-build', style: 'width:' + pos(pol) + '%' }), el('i', { class: 'z-polish', style: 'width:' + (pos(frz) - pos(pol)) + '%' }), el('i', { class: 'z-freeze', style: 'width:' + (100 - pos(frz)) + '%' })),
     el('div', { class: 'gone', style: 'width:' + pos(s.now) + '%' }), el('div', { class: 'nowm', style: 'left:' + pos(s.now) + '%' }));
   for (const d of s.demos) if (d.at >= start) r.append(el('div', { class: 'tick' + (d.green ? '' : ' r'), style: 'left:' + pos(d.at) + '%', title: 'Demo ' + (d.green ? 'green' : 'red') + ' at ' + hm(d.at) }));
-  r.append(el('div', { class: 'mark start', style: 'left:0' }, 'started ' + hm(start)), el('div', { class: 'mark', style: 'left:' + pos(pol) + '%' }, 'polish ' + hm(pol)),
+  $('tz').textContent = 'started ' + hm(start) + ', times are local';
+  r.append(el('div', { class: 'mark', style: 'left:' + pos(pol) + '%' }, 'polish ' + hm(pol)),
     el('div', { class: 'mark', style: 'left:' + pos(frz) + '%' }, 'freeze ' + hm(frz)), el('div', { class: 'mark end', style: 'left:100%' }, 'deadline ' + hm(end)));
 }
 function renderConn(s) {   // is this live, and how old is the board it shows
@@ -335,7 +352,7 @@ function renderTeam(s) {
   if (!s.people.length) t.append(el('p', { class: 'empty' }, 'Nobody has joined the board yet. Teammates run the harness setup in their clone.'));
   const mine = (s.people.find(p => p.name === '@' + s.me) || {}).ver || '', mm = v => String(v || '0.0').split('.').slice(0, 2).join('.');
   for (const p of s.people) t.append(el('div', null, el('span', null, dot(p.stale ? '' : 'good'), el('span', { class: 'who' }, p.name), p.name === '@' + s.me ? ' (you)' : ''), el('span', { class: 'when' }, ago(p.ageMin)),
-    el('span', { class: 'sub' }, (p.tasks.length ? 'on ' + p.tasks.join(', ') : 'no task') + (p.usage ? ', usage ' + (/^[0-9.]+$/.test(p.usage) ? '$' + p.usage : p.usage) : '')
+    el('span', { class: 'sub' }, (p.tasks.length ? 'on ' + p.tasks.join(', ') : 'no task')
       + (mine && mm(p.ver) !== mm(mine) ? ', harness ' + (p.ver || 'before 5.0') + ' (yours is ' + mine + ')' : ''))));
 }
 function renderNeeds(s) {
@@ -421,6 +438,31 @@ function renderFeed(s) {
   for (const p of s.people) if (p.name !== '@' + s.me) to.append(el('option', { value: p.name }, p.name));
   if (cur) to.value = cur;
 }
+const tok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
+function renderUsage(s) {   // who has used how much; read from the board, so looking at it costs nothing
+  const u = s.usage, box = $('usage'), more = $('usageDetail'); box.textContent = ''; more.textContent = '';
+  const any = u.people.some(p => p.out > 0 || p.usd !== null);
+  $('usageTotal').textContent = !any ? '' : (u.totalUsd !== null ? '$' + u.totalUsd.toFixed(2) + (u.budget ? ' of $' + u.budget : '') + ', ' : '') + tok(u.totalOut) + ' out';
+  $('usageMore').hidden = !any;
+  if (!any) { box.append(el('p', { class: 'empty' }, 'No usage reported yet. Claude Code counts it when a turn ends; Devin and Codex do not expose theirs.')); return; }
+  const max = Math.max(1, ...u.people.map(p => p.out)), rows = el('div');
+  for (const p of u.people.slice().sort((a, b) => b.out - a.out)) {
+    const parts = [];
+    if (p.usd !== null) parts.push('$' + p.usd.toFixed(2));
+    if (p.models.length) parts.push(p.models.map(m => m.model + ' ' + tok(m.out)).join(', ') + ' out');
+    if (!parts.length) parts.push('nothing reported'); else if (!p.live) parts.push('as of ' + ago(p.ageMin));
+    rows.append(el('div', { class: 'urow' }, el('span', null, el('span', { class: 'who' }, p.name), p.name === '@' + s.me ? ' (you)' : ''),
+      el('span', { class: 'bar-t', role: 'img', 'aria-label': Math.round(p.out / max * 100) + '% of the largest' }, el('span', { class: 'bar-f', style: 'width:' + (p.out / max * 100) + '%' })),
+      el('span', { class: 'n' }, p.out ? tok(p.out) : (p.usd !== null ? '$' + p.usd.toFixed(2) : '')), el('span', { class: 'sub' }, parts.join(', '))));
+  }
+  box.append(rows);
+  if (u.nightBudget && u.noUsd.length) box.append(el('p', { class: 'note', style: 'margin-top:8px' }, 'The night budget of $' + u.nightBudget + ' cannot see ' + u.noUsd.join(', ') + ': no dollar figure comes from their status line.'));
+  const ins = u.people.filter(p => p.in !== null && p.in > 0);
+  if (u.tasks.length) more.append(el('p', { class: 'sub-h' }, 'Finished tasks that took the most'),
+    el('ul', { class: 'hist' }, ...u.tasks.map(t => el('li', null, el('span', { class: 'who' }, t.id), ' ' + t.who + ', ' + tok(t.out) + ' out, ' + tok(t.in) + ' in'))));
+  if (ins.length) more.append(el('p', { class: 'sub-h' }, 'Input tokens, cache included'), el('ul', { class: 'hist' }, ...ins.map(p => el('li', null, el('span', { class: 'who' }, p.name), ' ' + tok(p.in)))));
+  more.append(el('p', { class: 'note', style: 'margin-top:10px' }, 'Each machine adds up its own tokens when a turn ends and sends the total with board updates it already makes: no tokens, no extra pushes. Your row is read from this machine; a teammate\'s is as of their last board update.'));
+}
 function renderModes(s) {
   $('profile').textContent = 'profile ' + s.modes.profile; const m = $('modes'); m.textContent = '';
   const mode = (name, desc, ...ctl) => m.append(el('div', { class: 'mode' }, el('div', null, name, el('span', null, desc)), el('div', { class: 'ctl' }, ...ctl)));
@@ -439,7 +481,7 @@ function renderModes(s) {
   if (s.guard.length) { $('guardN').textContent = s.guard.length + ' recent'; const g = $('guard'); g.textContent = '';
     for (const x of s.guard.slice().reverse()) g.append(el('li', null, el('time', null, x.at ? hm(x.at) : ''), el('span', { class: 'verb' }, x.decision === 'deny' ? 'refused' : 'asked'), x.what)); }
 }
-function render(s) { S = s; renderTop(s); renderConn(s); const n = renderProgress(s); renderTeam(s); renderNeeds(s); const list = renderQueue(s, n); renderInspector(s, list); if (list.length) renderQueue(s, n); renderFeed(s); renderModes(s); }
+function render(s) { S = s; renderTop(s); renderConn(s); const n = renderProgress(s); renderTeam(s); renderNeeds(s); const list = renderQueue(s, n); renderInspector(s, list); if (list.length) renderQueue(s, n); renderFeed(s); renderUsage(s); renderModes(s); }
 
 // ---- controls that stay on the page between updates
 $('sync').onclick = e => hk(['sync'], { btn: e.currentTarget, doing: 'Fetching' });

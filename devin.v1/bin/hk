@@ -270,9 +270,27 @@ touch_seen(){ local t c; t=$(now); echo "$t" > "$H/.beat"
     FNR == 2 && t($2) ~ /^-+$/ { print "|---|---|---|"; next }
     t($2) == ENVIRON["HK_K"] { if (!d) print row(); d = 1; next }
     { print } END { if (!d) print row() }' "$WT/SEEN.md" > "$WT/SEEN.md.tmp" 2>/dev/null && mv "$WT/SEEN.md.tmp" "$WT/SEEN.md"
-  c=$(cat "$H/.hh/cost-total" 2>/dev/null || true)
-  case $c in ''|*[!0-9.]*) c=$(bash "$SELF" cost 2>/dev/null | awk '$1 != "no" { printf "%s out=%s ", $1, $3 }');; esac
-  [ -n "$c" ] && upsert COST.md "@$ME" "$c"; return 0; }
+  # My usage, beside the heartbeat (COST.md: | id | usage | tokens |): dollars when the status line reports them, and tokens by
+  # model (model:output:input) from the per-session totals the Stop hook already wrote (.cost/*.tsv). It costs nothing extra: no
+  # model call, no commit or push of its own (it rides on the board write that is happening anyway), and the sum is cached until
+  # a session's totals change, so most writes start no process for it at all (it used to start a second hk every time).
+  local tk= leg= tc=$H/.hh/tokens
+  if [ -s "$tc" ] && [ "$tc" -nt "$H/.cost" ]; then { IFS= read -r tk; IFS= read -r leg; } < "$tc"
+  elif [ -d "$H/.cost" ]; then
+    tk=$(cat "$H"/.cost/*.tsv 2>/dev/null | awk -F'\t' '{ k = $1; sub(/^claude-/, "", k); sub(/-[0-9].*$/, "", k); if (k == "") next; o[k] += $5; i[k] += $2 + $3 + $4 }
+      END { for (k in o) printf "%s:%d:%d\n", k, o[k], i[k] }' | sort | tr '\n' ' '); tk=${tk% }
+    leg=$(printf '%s\n' "$tk" | tr ' ' '\n' | awk -F: 'NF == 3 { n = $2; printf "%s out=%s ", $1, (n >= 1e6 ? sprintf("%.1fM", n / 1e6) : n >= 1e3 ? sprintf("%.0fk", n / 1e3) : sprintf("%d", n)) }'); leg=${leg% }
+    mkdir -p "$H/.hh" 2>/dev/null && printf '%s\n%s\n' "$tk" "$leg" > "$tc" 2>/dev/null
+  fi
+  c=$(rf "$H/.hh/cost-total"); case $c in ''|*[!0-9.]*) c=$leg;; esac   # no dollar figure: the short token summary older engines also read
+  [ -n "$c$tk" ] || return 0
+  HK_K="@$ME" HK_U=${c:--} HK_T=$tk awk -F'|' 'function t(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
+    function row() { return "| " ENVIRON["HK_K"] " | " ENVIRON["HK_U"] " |" (ENVIRON["HK_T"] != "" ? " " ENVIRON["HK_T"] " |" : "") }
+    FNR == 1 && t($2) == "id" { print (ENVIRON["HK_T"] != "" ? "| id | usage | tokens |" : $0); next }
+    FNR == 2 && t($2) ~ /^-+$/ { print (ENVIRON["HK_T"] != "" ? "|---|---|---|" : $0); next }
+    t($2) == ENVIRON["HK_K"] { if (!d) print row(); d = 1; next }
+    { print } END { if (!d) print row() }' "$WT/COST.md" > "$WT/COST.md.tmp" 2>/dev/null && mv "$WT/COST.md.tmp" "$WT/COST.md"
+  return 0; }
 ensure_layout(){ # create/upgrade state files (v2 boards gain a deps column; SEEN.md added)
   local ch=0
   [ -f "$WT/SEEN.md" ] || { printf '| id | seen | ver |\n|---|---|---|\n' > "$WT/SEEN.md"; ch=1; }
@@ -1912,8 +1930,10 @@ cost)
   if [ "${1:-}" = --team ]; then need; lock; state_pull >/dev/null 2>&1; ensure_layout; touch_seen
     [ -z "$(g status --porcelain 2>/dev/null)" ] || { g add -A && g commit -qm "active ($ME)" >/dev/null 2>&1 && publish >/dev/null 2>&1; }
     echo "TEAM USAGE (latest per person; updated whenever they use the board or commit):"
-    awk -F'|' 'NR > 2 && $2 ~ /@/ { k = $2; v = $3; gsub(/^ +| +$/, "", k); gsub(/^ +| +$/, "", v)
-      if (v ~ /^[0-9.]+$/) { printf "  %-14s $%.2f\n", k, v; t += v; n++ } else printf "  %-14s %s\n", k, v }
+    awk -F'|' 'function f(n) { return n >= 1e6 ? sprintf("%.1fM", n / 1e6) : n >= 1e3 ? sprintf("%.0fk", n / 1e3) : sprintf("%d", n) }
+      NR > 2 && $2 ~ /@/ { k = $2; v = $3; gsub(/^ +| +$/, "", k); gsub(/^ +| +$/, "", v)
+      tk = ""; m = split($4, a, " "); for (j = 1; j <= m; j++) if (split(a[j], p, ":") == 3) tk = tk (tk == "" ? "" : ", ") p[1] " " f(p[2]) " out, " f(p[3]) " in"   # tokens by model, from engines since 5.0
+      if (v ~ /^[0-9.]+$/) { printf "  %-14s $%.2f%s\n", k, v, (tk == "" ? "" : "   " tk); t += v; n++ } else printf "  %-14s %s\n", k, (tk == "" ? v : tk) }
       END { if (n) printf "  %-14s $%.2f (people whose status line reports cost)\n", "team total", t }' "$WT/COST.md" 2>/dev/null; exit 0; fi
   cat "$H"/.cost/*.tsv 2>/dev/null | awk -F'\t' '{ k = $1; sub(/^claude-/, "", k); sub(/-[0-9].*$/, "", k); i[k] += $2; w[k] += $3; c[k] += $4; o[k] += $5 }
     END { for (k in i) printf "%s %d %d %d %d\n", k, i[k], w[k], c[k], o[k] }' | sort | while read -r k i w c o; do

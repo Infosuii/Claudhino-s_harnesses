@@ -23,7 +23,7 @@ A Claude Code plugin for hackathon teams of 1-4 people, each running their own a
 - **Discord feed** (one forum post per hackathon, under each person's name), **usage log** by model and per teammate, **research** before and **postmortem lessons** after every event.
 - **A dashboard** (5.0, `hk ui`): a local page with the time left, what needs you, the whole board with buttons, the team and the feed, live; it reads the harness's own files and runs `hk`, so it costs no tokens. `hk ui --app` gives it a window of its own.
 - **Three hosts, one board** (5.0): Claude Code (this plugin), [Devin](devin.v1/) and [Codex / ChatGPT](codex.v1/) run the same engine and coordinate on the same branch; the board is also an MCP server (`hk mcp`) for any other agent. Engine versions are shown beside each teammate, and skew is said.
-- **Runs on** Linux, macOS and Windows (Git Bash). 1,257 end-to-end tests in CI on all three; setup, kickoff, pause/resume and a plugin-less session checked live in Claude Code.
+- **Runs on** Linux, macOS and Windows (Git Bash). 1,270 end-to-end tests in CI on all three; setup, kickoff, pause/resume and a plugin-less session checked live in Claude Code.
 
 **Install once per machine**, in Claude Code:
 ```

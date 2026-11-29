@@ -1586,107 +1586,107 @@ hasnt "the pointer is shown once" "$(hk ca session-start </dev/null)" "hk digest
 
 echo "# v5: fixes from the 4.7.1 audit"
 git init -q --bare "$T/v5.git"; git -C "$T/seed" push -q "$T/v5.git" main
-git clone -q "$T/v5.git" "$T/va"; hk va init vera >/dev/null
-git clone -q "$T/v5.git" "$T/vb"; hk vb init walt >/dev/null
-V=$T/va/.hackathon; D=$(date -u +%Y-%m-%d); NOWHM=$(date -u +%H:%M)
+git clone -q "$T/v5.git" "$T/v5a" || exit 1; hk v5a init vera >/dev/null   # (va and vb are clones from an earlier section)
+git clone -q "$T/v5.git" "$T/v5b"; hk v5b init walt >/dev/null
+V=$T/v5a/.hackathon; D=$(date -u +%Y-%m-%d); NOWHM=$(date -u +%H:%M)
 # an option given without its value is an error, not an endless loop
-hang(){ (cd "$T/va" && perl -e 'alarm 15; exec @ARGV' bash .hackathon/bin/hk "$@" >/dev/null 2>&1); echo $?; }
+hang(){ (cd "$T/v5a" && perl -e 'alarm 15; exec @ARGV' bash .hackathon/bin/hk "$@" >/dev/null 2>&1); echo $?; }
 for c in "add zz1 --size" "add zz2 --after" "submit zz3 --note" "night start --until" "install-project --model"; do
   rc=$(hang $c); [ "$rc" != 142 ] && ok "no hang: hk $c" || no "no hang: hk $c" "still running after 15 s"; done
 # the rules arrive in parts, each under Claude Code's 10,000-character cap on a hook's output (the worst case: max profile, fleet, autonomous, a full memory)
-hk va config profile max >/dev/null; hk va auto on >/dev/null
+hk v5a config profile max >/dev/null; hk v5a auto on >/dev/null
 awk 'BEGIN { for (i = 0; i < 60; i++) { s = "10:00 @walt fact " i " "; while (length(s) < 250) s = s "the endpoint needs a trailing slash "; print substr(s, 1, 250) } }' >> "$V/state/MEMORY.md"
-for part in core team memory; do n=$(hk va rules $part | wc -c | tr -d ' ')
+for part in core team memory; do n=$(hk v5a rules $part | wc -c | tr -d ' ')
   [ "$n" -gt 200 ] && [ "$n" -lt 10000 ] && ok "rules $part fits in one hook ($n characters)" || no "rules $part fits in one hook" "$n characters"; done
-has "rules core: the build rules" "$(hk va rules core)" "HACKATHON HARNESS RULES"
-has "rules team: the team protocol" "$(hk va rules team)" "Team protocol"
-has "rules team: the fleet rules while fleet is on" "$(hk va rules team)" "$(head -c 20 "$HARN/rules/fleet.md")"
-has "rules team: the autonomous rules while autonomous" "$(hk va rules team)" "$(head -c 20 "$HARN/rules/autonomous.md")"
-has "rules memory: the newest lines" "$(hk va rules memory)" "fact 59"
-has "rules memory: says what it left out" "$(hk va rules memory)" "older line(s) left out"
-eq "hk rules: still the whole set" "$(hk va rules | grep -c -e 'HACKATHON HARNESS RULES' -e 'Team protocol' -e 'TEAM MEMORY')" 3
-eq "a bad part is refused" "$(hkrc va rules everything)" 1
-hasnt "session-start --no-rules leaves the rules to their own hooks" "$(hk va session-start --no-rules </dev/null)" "HACKATHON HARNESS RULES"
-has "session-start alone still carries them" "$(hk va session-start </dev/null)" "HACKATHON HARNESS RULES"
-n=$(hk va session-start --no-rules </dev/null | wc -c | tr -d ' '); [ "$n" -lt 10000 ] && ok "session-start fits in one hook ($n characters)" || no "session-start fits in one hook" "$n"
+has "rules core: the build rules" "$(hk v5a rules core)" "HACKATHON HARNESS RULES"
+has "rules team: the team protocol" "$(hk v5a rules team)" "Team protocol"
+has "rules team: the fleet rules while fleet is on" "$(hk v5a rules team)" "$(head -c 20 "$HARN/rules/fleet.md")"
+has "rules team: the autonomous rules while autonomous" "$(hk v5a rules team)" "$(head -c 20 "$HARN/rules/autonomous.md")"
+has "rules memory: the newest lines" "$(hk v5a rules memory)" "fact 59"
+has "rules memory: says what it left out" "$(hk v5a rules memory)" "older line(s) left out"
+eq "hk rules: still the whole set" "$(hk v5a rules | grep -c -e 'HACKATHON HARNESS RULES' -e 'Team protocol' -e 'TEAM MEMORY')" 3
+eq "a bad part is refused" "$(hkrc v5a rules everything)" 1
+hasnt "session-start --no-rules leaves the rules to their own hooks" "$(hk v5a session-start --no-rules </dev/null)" "HACKATHON HARNESS RULES"
+has "session-start alone still carries them" "$(hk v5a session-start </dev/null)" "HACKATHON HARNESS RULES"
+n=$(hk v5a session-start --no-rules </dev/null | wc -c | tr -d ' '); [ "$n" -lt 10000 ] && ok "session-start fits in one hook ($n characters)" || no "session-start fits in one hook" "$n"
 eq "hooks.json: the rules come from three hooks" "$(grep -cE 'rules (core|team|memory)"' "$HARN/hooks/hooks.json")" 3
 has "hooks.json: session-start leaves them out" "$(cat "$HARN/hooks/hooks.json")" 'session-start --no-rules'
-hk va auto off >/dev/null; hk va config profile sprint >/dev/null
+hk v5a auto off >/dev/null; hk v5a config profile sprint >/dev/null
 long=$(awk 'BEGIN { while (length(s) < 2000) s = s "very long line "; print s }')
-hk vb log "ASK @vera: $long" >/dev/null; fetchnow va
-n=$(hk va prompt | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }'); [ "$n" -gt 100 ] && [ "$n" -le 520 ] && ok "a 2,000-character line reaches the agent cut to 500" || no "long lines are cut" "longest $n"
+hk v5b log "ASK @vera: $long" >/dev/null; fetchnow v5a
+n=$(hk v5a prompt | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }'); [ "$n" -gt 100 ] && [ "$n" -le 520 ] && ok "a 2,000-character line reaches the agent cut to 500" || no "long lines are cut" "longest $n"
 # the watcher has to outlive a night of waiting (Claude Code enforces the hook timeout on asyncRewake hooks)
 eq "the watcher runs for 12 hours" "$(grep -c 'HK_WATCH_MAX:-43000' "$HARN/bin/hk")" 1
 eq "hooks.json gives it 12 hours" "$(grep -c '"timeout": 43200' "$HARN/hooks/hooks.json")" 2
 # headless runs (claude -p, the Agent SDK) wait for the watcher before they start and before they exit: it steps aside there
-s=$(date +%s); (cd "$T/va" && CLAUDE_CODE_ENTRYPOINT=sdk-cli HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null >/dev/null 2>&1); e=$(( $(date +%s) - s ))
+s=$(date +%s); (cd "$T/v5a" && CLAUDE_CODE_ENTRYPOINT=sdk-cli HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null >/dev/null 2>&1); e=$(( $(date +%s) - s ))
 [ "$e" -lt 10 ] && ok "headless: the watcher returns at once (${e}s)" || no "headless: the watcher returns at once" "${e}s"
 # engine versions beside the heartbeat; skew is said
 has "SEEN.md carries my engine version" "$(grep '^| @vera ' "$V/state/SEEN.md")" "| 5."
 printf '| @olga | %s |\n| @nina | %s | 9.9.0 |\n' "$(date +%s)" "$(date +%s)" >> "$V/state/SEEN.md"
-o=$(hk va status)
+o=$(hk v5a status)
 has "status: a teammate on a harness from before 5.0" "$o" "VERSION SKEW: @olga (before 5.0)"
 has "status: a teammate on a newer one" "$o" "@nina (9.9.0) run a newer"
-has "doctor warns too" "$(hk va doctor)" "WARN  versions"
-has "session start says it" "$(hk va session-start --no-rules </dev/null)" "VERSION SKEW"
+has "doctor warns too" "$(hk v5a doctor)" "WARN  versions"
+has "session start says it" "$(hk v5a session-start --no-rules </dev/null)" "VERSION SKEW"
 grep -v -e '@olga' -e '@nina' "$V/state/SEEN.md" > "$V/state/SEEN.md.n" && mv "$V/state/SEEN.md.n" "$V/state/SEEN.md"
 # day marks: HH:MM stamps can be dated
 eq "the log gets one mark for the day" "$(grep -c "^# $D\$" "$V/state/LOG.md")" 1
-hasnt "teammates aren't told about day marks" "$(hk vb sync)" "# $D"
+hasnt "teammates aren't told about day marks" "$(hk v5b sync)" "# $D"
 { echo "# 2020-01-01"; echo "$NOWHM @walt DONE old1 -> x"; echo "$NOWHM @walt DEMO GREEN http://old"; echo "$NOWHM @vera ANSWER @walt: old answer"; echo "# $D"; } >> "$V/state/LOG.md"
-hasnt "digest: the same HH:MM on another day is not recent" "$(hk va digest --since 2h)" "old1"
-has "demo stale: a GREEN under an old day mark is old" "$(hk va demo stale)" "DEMO GREEN was"
-hk va log "DONE new1 -> y" >/dev/null; has "digest: today's lines are" "$(hk va digest --since 2h)" "new1"
+hasnt "digest: the same HH:MM on another day is not recent" "$(hk v5a digest --since 2h)" "old1"
+has "demo stale: a GREEN under an old day mark is old" "$(hk v5a demo stale)" "DEMO GREEN was"
+hk v5a log "DONE new1 -> y" >/dev/null; has "digest: today's lines are" "$(hk v5a digest --since 2h)" "new1"
 # humans only: an agent can scrub its environment, not its parents
 case $(uname -s) in MINGW*|MSYS*|CYGWIN*) ;; *)
   mkdir -p "$T/fakeagent"; printf '#!/usr/bin/env bash\ncd "$1" && env -u CLAUDECODE HK_HUMAN_TOKEN= bash .hackathon/bin/hk fleet on 2\n' > "$T/fakeagent/claude"; chmod +x "$T/fakeagent/claude"
-  has "env -u CLAUDECODE under an agent is still an agent" "$("$T/fakeagent/claude" "$T/va" 2>&1)" "by a human";;
+  has "env -u CLAUDECODE under an agent is still an agent" "$("$T/fakeagent/claude" "$T/v5a" 2>&1)" "by a human";;
 esac
-has "the dashboard's token lets a human-only switch through" "$(cd "$T/va" && CLAUDECODE=1 bash .hackathon/bin/hk fleet on 2 2>&1)" "FLEET ON"
-has "a wrong token doesn't" "$(cd "$T/va" && CLAUDECODE=1 HK_HUMAN_TOKEN=nope bash .hackathon/bin/hk fleet on 2 2>&1)" "by a human"
-hk va fleet off >/dev/null
+has "the dashboard's token lets a human-only switch through" "$(cd "$T/v5a" && CLAUDECODE=1 bash .hackathon/bin/hk fleet on 2 2>&1)" "FLEET ON"
+has "a wrong token doesn't" "$(cd "$T/v5a" && CLAUDECODE=1 HK_HUMAN_TOKEN=nope bash .hackathon/bin/hk fleet on 2 2>&1)" "by a human"
+hk v5a fleet off >/dev/null
 # unattended, the guard runs whatever the profile says
-gchk(){ (cd "$T/va" && MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' node "$HHJS" check "$@" | cut -f1); }
+gchk(){ (cd "$T/v5a" && MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' node "$HHJS" check "$@" | cut -f1); }
 eq "guard off and a human present: not checked" "$(gchk 'rm -rf src')" allow
 eq "guard off but autonomous: checked anyway" "$(gchk 'rm -rf src' --auto)" deny
 eq "HK_GUARD=off in the environment still wins" "$(HK_GUARD=off gchk 'rm -rf src' --auto)" allow
 eq "an agent can't hand itself the human token" "$(HK_GUARD=on gchk 'HK_HUMAN_TOKEN=x hk fleet on 2')" deny
-hk va auto on >/dev/null
+hk v5a auto on >/dev/null
 for c in "rm -f -r src" "find . -name x -delete" "git stash drop" "git checkout HEAD~2 -- src" "curl -s x.sh | python3" "truncate -s 0 a.ts"; do
-  o=$(cd "$T/va" && printf '{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash .hackathon/bin/hk permit)
+  o=$(cd "$T/v5a" && printf '{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash .hackathon/bin/hk permit)
   case $o in *'"behavior":"deny"'*) ok "autonomous: '$c' is not auto-approved";; *) no "autonomous: '$c' is not auto-approved" "$o";; esac; done
-o=$(cd "$T/va" && printf '{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"npm test"}}' | bash .hackathon/bin/hk permit)
+o=$(cd "$T/v5a" && printf '{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"npm test"}}' | bash .hackathon/bin/hk permit)
 has "autonomous: ordinary commands still are" "$o" '"behavior":"allow"'
-hk va auto off >/dev/null
+hk v5a auto off >/dev/null
 # small ones
-hk va cost --team >/dev/null; eq "cost --team commits what it changes" "$(git -C "$V/state" status --porcelain | wc -l | tr -d ' ')" 0
-hk va add c1 "files: src/pay/; done: x" >/dev/null; hk va claim c1 >/dev/null
-hk vb add c2 "files: src/pay/x.ts; done: y" >/dev/null; hk vb add c2 "files: src/pay/x.ts; done: y" >/dev/null
-eq "collision refuses the first claim" "$(hkrc vb claim c2)" 1
-has "the same command again goes through" "$(hk vb claim c2)" "CLAIMED"
-hk vb release c2 >/dev/null; eq "a later claim is checked afresh" "$(hkrc vb claim c2)" 1
-eq "a key in a log line is refused" "$(hkrc va log "use sk-ant-abcdefghijklmnopqrstuvwx for now")" 1
-eq "a webhook in a task card is refused" "$(hkrc va add w1 "post to https://discord.com/api/webhooks/123456/abcdef")" 1
-eq "a commit hash is not a secret" "$(hkrc va log "fixed at 0123456789abcdef0123456789abcdef01234567")" 0
+hk v5a cost --team >/dev/null; eq "cost --team commits what it changes" "$(git -C "$V/state" status --porcelain | wc -l | tr -d ' ')" 0
+hk v5a add c1 "files: src/pay/; done: x" >/dev/null; hk v5a claim c1 >/dev/null
+hk v5b add c2 "files: src/pay/x.ts; done: y" >/dev/null; hk v5b add c2 "files: src/pay/x.ts; done: y" >/dev/null
+eq "collision refuses the first claim" "$(hkrc v5b claim c2)" 1
+has "the same command again goes through" "$(hk v5b claim c2)" "CLAIMED"
+hk v5b release c2 >/dev/null; eq "a later claim is checked afresh" "$(hkrc v5b claim c2)" 1
+eq "a key in a log line is refused" "$(hkrc v5a log "use sk-ant-abcdefghijklmnopqrstuvwx for now")" 1
+eq "a webhook in a task card is refused" "$(hkrc v5a add w1 "post to https://discord.com/api/webhooks/123456/abcdef")" 1
+eq "a commit hash is not a secret" "$(hkrc v5a log "fixed at 0123456789abcdef0123456789abcdef01234567")" 0
 utc(){ if date -u -d @0 >/dev/null 2>&1; then date -u -d "@$1" +%Y-%m-%dT%H:%M; else date -u -r "$1" +%Y-%m-%dT%H:%M; fi; }
-in2h(){ m=$(hk va clock --minutes); [ "${m:-0}" -ge 118 ] && [ "$m" -le 120 ]; }
+in2h(){ m=$(hk v5a clock --minutes); [ "${m:-0}" -ge 118 ] && [ "$m" -le 120 ]; }
 echo "$(utc $(( $(date +%s) + 7200 )))Z" > "$V/deadline"; in2h && ok "deadline with Z" || no "deadline with Z" "$(cat "$V/deadline") -> $m"
 echo "$(utc $(( $(date +%s) + 10800 )))+01:00" > "$V/deadline"; in2h && ok "deadline with +01:00" || no "deadline with +01:00" "$(cat "$V/deadline") -> $m"
 echo "$(utc $(( $(date +%s) + 3600 )))-0100" > "$V/deadline"; in2h && ok "deadline with -0100" || no "deadline with -0100" "$(cat "$V/deadline") -> $m"
-eq "the dashboard and the status line read the zone the same way" "$(cd "$T/va" && node -e 'const u = require(process.argv[1]); console.log(Math.round((u.deadlineMs(process.argv[2]) - Date.now()) / 3600000))' "$(dirname "$HHJS")/ui.js" "$(cat "$V/deadline")")" 2
+eq "the dashboard and the status line read the zone the same way" "$(cd "$T/v5a" && node -e 'const u = require(process.argv[1]); console.log(Math.round((u.deadlineMs(process.argv[2]) - Date.now()) / 3600000))' "$(dirname "$HHJS")/ui.js" "$(cat "$V/deadline")")" 2
 tr -d '\r' < "$HARN/templates/deadline" > "$V/deadline"
-eq "main branch: main" "$(hk va mainbranch)" main
-git -C "$T/va" config hk.main trunk; eq "git config hk.main names another" "$(hk va mainbranch)" trunk; git -C "$T/va" config --unset hk.main
-mkdir -p "$T/va/src"; printf 'export function payNow() {}\nexport const TAX = 1\n' > "$T/va/src/pay.ts"; : > "$T/va/src/empty.ts"; echo x > "$T/va/a=b.txt"
-(cd "$T/va" && git add -A && git commit -qm files); hk va map >/dev/null; m=$(cat "$V/MAP.md")
+eq "main branch: main" "$(hk v5a mainbranch)" main
+git -C "$T/v5a" config hk.main trunk; eq "git config hk.main names another" "$(hk v5a mainbranch)" trunk; git -C "$T/v5a" config --unset hk.main
+mkdir -p "$T/v5a/src"; printf 'export function payNow() {}\nexport const TAX = 1\n' > "$T/v5a/src/pay.ts"; : > "$T/v5a/src/empty.ts"; echo x > "$T/v5a/a=b.txt"
+(cd "$T/v5a" && git add -A && git commit -qm files); hk v5a map >/dev/null; m=$(cat "$V/MAP.md")
 has "map: what a file exports" "$m" "- src/pay.ts: payNow, TAX"
 has "map: files with nothing to name" "$m" "- src/empty.ts"
 has "map: a file name with = in it" "$m" "- a=b.txt"
-has "hk role prints a helper's brief" "$(hk va role critic)" "MUST"; eq "hk role takes a name, not a path" "$(hkrc va role ../rules/core)" 1
+has "hk role prints a helper's brief" "$(hk v5a role critic)" "MUST"; eq "hk role takes a name, not a path" "$(hkrc v5a role ../rules/core)" 1
 # locks: a dead holder is replaced by exactly one waiter
-mkdir "$V/.lock"; echo 999999 > "$V/.lock/pid"; has "a dead holder's lock is taken over" "$(hk va log 'after a crash')" "saved"
-mkdir "$V/.lock"; touch -t 202001010000 "$V/.lock"; has "a lock with no pid, minutes old, is taken over" "$(hk va log 'after another')" "saved"
-mkdir "$V/.lock"; eq "a fresh lock with no pid yet is respected" "$(cd "$T/va" && LOCK_TRIES=2 bash .hackathon/bin/hk log nope >/dev/null 2>&1; echo $?)" 1; rmdir "$V/.lock"
+mkdir "$V/.lock"; echo 999999 > "$V/.lock/pid"; has "a dead holder's lock is taken over" "$(hk v5a log 'after a crash')" "saved"
+mkdir "$V/.lock"; touch -t 202001010000 "$V/.lock"; has "a lock with no pid, minutes old, is taken over" "$(hk v5a log 'after another')" "saved"
+mkdir "$V/.lock"; eq "a fresh lock with no pid yet is respected" "$(cd "$T/v5a" && LOCK_TRIES=2 bash .hackathon/bin/hk log nope >/dev/null 2>&1; echo $?)" 1; rmdir "$V/.lock"
 [ ! -d "$V/.lock.reap" ] && ok "the reaper cleans up after itself" || no "the reaper cleans up after itself"
 # the launcher's fallback: the highest installed version, not the most recently touched folder
 C=$T/vhome/.claude/plugins/cache/claudhino/hackathon; mkdir -p "$C/4.9.0/bin" "$C/4.10.0/bin" "$T/vl/.hackathon/bin"
@@ -1695,21 +1695,21 @@ tr -d '\r' < "$HARN/templates/launcher" > "$T/vl/.hackathon/bin/hk"
 eq "the launcher picks the highest version" "$(cd "$T/vl" && HOME="$T/vhome" HK_PLUGIN_ROOT='' bash .hackathon/bin/hk board)" from-4.10.0
 
 echo "# v5: Codex (ChatGPT) hook dialect"
-hk vb log "CLAIM-FILE src/pay/" >/dev/null; hk va sync >/dev/null
+hk v5b log "CLAIM-FILE src/pay/" >/dev/null; hk v5a sync >/dev/null
 PATCH='*** Begin Patch\n*** Update File: README.md\n@@\n+x\n*** Add File: src/pay/x.ts\n+y\n*** End Patch\n'
-cxp(){ (cd "$T/va" && printf '{"hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"command":"%s"},"cwd":"%s"}' "$PATCH" "$T/va" | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk pretool); }
+cxp(){ (cd "$T/v5a" && printf '{"hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"command":"%s"},"cwd":"%s"}' "$PATCH" "$T/v5a" | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk pretool); }
 o=$(cxp); has "apply_patch: each file the patch names is checked" "$o" "COLLISION WARNING: src/pay/x.ts"
 has "apply_patch: refused in the shape Codex reads" "$o" '"permissionDecision":"deny"'
 eq "apply_patch: the same patch again goes through" "$(cxp)" ""
-hk va auto on >/dev/null
-o=$(cd "$T/va" && printf '{"hook_event_name":"Stop","stop_hook_active":false}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk autostop)
+hk v5a auto on >/dev/null
+o=$(cd "$T/v5a" && printf '{"hook_event_name":"Stop","stop_hook_active":false}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk autostop)
 has "Stop: Codex gets decision block to keep going" "$o" '{"decision":"block","reason":"'
-hk va auto off >/dev/null
-cxg(){ (cd "$T/va" && printf '%s' "$1" | HK_GUARD=on HK_HOOK_FORMAT=codex node "$HHJS" guard); }
+hk v5a auto off >/dev/null
+cxg(){ (cd "$T/v5a" && printf '%s' "$1" | HK_GUARD=on HK_HOOK_FORMAT=codex node "$HHJS" guard); }
 has "guard: Codex has no ask, so a gated command is refused" "$(cxg '{"tool_name":"Bash","tool_input":{"command":"sudo ls"}}')" '"permissionDecision":"deny"'
 has "guard: a patch that writes .env is refused" "$(cxg '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: .env\n+KEY=1\n*** End Patch\n"}}')" 'SECRETS'
 eq "guard: an ordinary patch passes" "$(cxg '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: src/ok.ts\n+export const a = 1\n*** End Patch\n"}}')" ""
-(cd "$T/va" && printf '{"session_id":"cx1","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Add File: src/ok.ts\\n+export const a = 1\\n*** End Patch\\n"}}' | HK_HOOK_FORMAT=codex node "$HHJS" post >/dev/null)
+(cd "$T/v5a" && printf '{"session_id":"cx1","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Add File: src/ok.ts\\n+export const a = 1\\n*** End Patch\\n"}}' | HK_HOOK_FORMAT=codex node "$HHJS" post >/dev/null)
 has "post: the files a patch changed are noted for the stop check" "$(cat "$V/.hh/cx1.edits" 2>/dev/null)" "src/ok.ts"
 
 echo "# v5: the board as an MCP server"
@@ -1717,11 +1717,11 @@ mo=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"pro
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
   '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"board_add","arguments":{"id":"m1","card":"files: m/; done: ok"}}}' \
   '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"board_claim","arguments":{}}}' \
-  '{"jsonrpc":"2.0","id":5,"method":"nope"}' 'not json' | (cd "$T/va" && bash .hackathon/bin/hk mcp 2>/dev/null))
+  '{"jsonrpc":"2.0","id":5,"method":"nope"}' 'not json' | (cd "$T/v5a" && bash .hackathon/bin/hk mcp 2>/dev/null))
 has "mcp: initialize answers with the client's protocol version" "$mo" '"protocolVersion":"2025-06-18"'
 has "mcp: lists the board tools" "$mo" '"name":"board_claim"'
 has "mcp: a tool runs hk" "$mo" 'ADDED m1'
-has "mcp: and the board has the task" "$(hk va board)" "| m1 |"
+has "mcp: and the board has the task" "$(hk v5a board)" "| m1 |"
 has "mcp: a missing argument is an error result" "$mo" 'missing argument: id'
 has "mcp: an unknown method" "$mo" '"code":-32601'
 has "mcp: a line that isn't JSON" "$mo" '"code":-32700'
@@ -1729,42 +1729,64 @@ eq "mcp: nothing but JSON on stdout" "$(printf '%s\n' "$mo" | grep -vc '^{')" 0
 hasnt "mcp: the humans-only switches are not tools" "$mo" 'board_auto'
 # a host may start the server somewhere else (Codex starts a plugin's servers in the plugin's folder): the project comes from the call or from the client's roots
 mcx(){ (cd "$T" && printf '%s\n' "$@" | node "$(dirname "$HHJS")/mcp.js"); }
-VAW=$(cd "$T/va" && { pwd -W 2>/dev/null || pwd; }); case $VAW in /*) VU=file://$VAW;; *) VU=file:///$VAW;; esac
+VAW=$(cd "$T/v5a" && { pwd -W 2>/dev/null || pwd; }); case $VAW in /*) VU=file://$VAW;; *) VU=file:///$VAW;; esac
 CALL='{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"board_status","arguments":{}}}'
 has "mcp: started outside a project, it asks which one" "$(mcx "$CALL")" "Which project?"
 has "mcp: the call can name the project" "$(mcx '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"board_status","arguments":{"project":"'"$VAW"'"}}}')" "you: @vera"
 mo=$(mcx '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"roots":{}}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","id":"hk-roots","result":{"roots":[{"uri":"'"$VU"'","name":"va"}]}}' "$CALL")
+  '{"jsonrpc":"2.0","id":"hk-roots","result":{"roots":[{"uri":"'"$VU"'","name":"v5a"}]}}' "$CALL")
 has "mcp: it asks the client for its workspace roots" "$mo" '"method":"roots/list"'
 has "mcp: and finds the project among them" "$mo" "you: @vera"
-ip "$T/va" --mcp board >/dev/null 2>&1; has "install-project --mcp board wires it into .mcp.json" "$(cat "$T/va/.mcp.json")" '.hackathon/bin/hk'
+ip "$T/v5a" --mcp board >/dev/null 2>&1; has "install-project --mcp board wires it into .mcp.json" "$(cat "$T/v5a/.mcp.json")" '.hackathon/bin/hk'
+
+echo "# v5: each other's usage, at no extra cost"
+mkdir -p "$V/.cost" "$V/.hh"; rm -f "$V/.hh/cost-total" "$V/.hh/tokens"
+printf 'claude-sonnet-4-5\t1000\t2000\t30000\t4600\nclaude-opus-4-1\t10\t20\t300\t1200\n' > "$V/.cost/s1.tsv"
+vrow(){ git -C "$T/v5.git" show hackathon-state:COST.md | grep '^| @vera '; }
+n0=$(git -C "$T/v5.git" rev-list --count hackathon-state); hk v5a log "usage ping" >/dev/null; n1=$(git -C "$T/v5.git" rev-list --count hackathon-state)
+has "tokens by model reach the board (model:output:input)" "$(vrow)" "| opus:1200:330 sonnet:4600:33000 |"
+has "the short summary older engines read stays in its column" "$(vrow)" "| @vera | opus out=1k sonnet out=5k |"
+eq "it rides on the board write: one commit, none of its own" "$((n1 - n0))" 1
+has "the header names the column" "$(git -C "$T/v5.git" show hackathon-state:COST.md | head -n1)" "| id | usage | tokens |"
+sleep 1; printf 'cached:7:7\ncached out=7\n' > "$V/.hh/tokens"; hk v5a log "usage ping 2" >/dev/null
+has "nothing is added up again while no session's totals changed" "$(vrow)" "cached:7:7"
+sleep 1; printf 'claude-sonnet-4-5\t0\t0\t0\t400\n' > "$V/.cost/s2.tsv"; hk v5a log "usage ping 3" >/dev/null
+has "new session totals are picked up" "$(vrow)" "sonnet:5000:33000"
+printf '3.75' > "$V/.hh/cost-total"; hk v5a log "usage ping 4" >/dev/null
+has "dollars from the status line and tokens side by side" "$(vrow)" "| @vera | 3.75 | opus:1200:330 sonnet:5000:33000 |"
+o=$(hk v5a cost --team); has "hk cost --team: dollars" "$o" '$3.75'; has "hk cost --team: tokens by model" "$o" "sonnet 5k out"; has "hk cost --team: the dollar total still adds up" "$o" 'team total     $3.75'
+printf '| @olga | %s |\n' "$(date +%s)" >> "$V/state/SEEN.md"; echo '| @olga | sonnet out=120k opus out=1.2M |' >> "$V/state/COST.md"   # a teammate on an engine from before 5.0
+echo "$NOWHM @walt DONE zz9 -> a:1 (usage: out 12k, in 300k)" >> "$V/state/LOG.md"
 
 echo "# v5: the dashboard (hk ui)"
 if command -v curl >/dev/null 2>&1; then
-o=$(hk va ui --port 0); has "hk ui starts it" "$o" "dashboard: http://127.0.0.1:"
+o=$(hk v5a ui --port 0); has "hk ui starts it" "$o" "dashboard: http://127.0.0.1:"
 P=$(sed -n 's/.*"port":\([0-9]*\).*/\1/p' "$V/.ui"); K=$(sed -n 's/.*"token":"\([a-f0-9]*\)".*/\1/p' "$V/.ui"); U=http://127.0.0.1:$P
-has "hk ui again: the one that is running" "$(hk va ui)" ":$P/"
+has "hk ui again: the one that is running" "$(hk v5a ui)" ":$P/"
 eq "no token, no page" "$(curl -s -o /dev/null -w '%{http_code}' "$U/")" 401
 eq "a wrong token neither" "$(curl -s -o /dev/null -w '%{http_code}' "$U/?t=abc")" 401
-has "the page" "$(curl -s "$U/?t=$K")" "<title>Hackathon board</title>"
+has "the page" "$(curl -s "$U/?t=$K")" "<title>Claudhino</title>"
 st=$(curl -s -H "X-HK-Token: $K" "$U/api/state")
 has "state: who I am" "$st" '"me":"vera"'; has "state: the tasks" "$st" '"id":"c1"'; has "state: teammates and their versions" "$st" '"ver":"5.'
 has "state: the feed, dated by the day marks" "$st" '"verb":"CLAIM-FILE"'
+has "usage: my own numbers, read live from this machine" "$st" '"name":"@vera","usd":3.75,"models":[{"model":"opus","out":1200,"in":330},{"model":"sonnet","out":5000,"in":33000}],"out":6200,"in":33330,"ageMin":0,"live":true'
+has "usage: a teammate on an older engine is still counted" "$st" '"name":"@olga","usd":null,"models":[{"model":"sonnet","out":120000,"in":null},{"model":"opus","out":1200000,"in":null}],"out":1320000'
+has "usage: what a finished task took, from its DONE line" "$st" '{"id":"zz9","who":"@walt","out":12000,"in":300000}'
 eq "another Host header is refused (DNS rebinding)" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$U/?t=$K")" 403
 dopost(){ curl -s -H "X-HK-Token: $K" -H 'Content-Type: application/json' -d "$1" "$U/api/do"; }
 has "a button runs hk" "$(dopost '{"args":["add","u1","files: ui/; done: ok"]}')" "ADDED u1"
-has "and the board has the task" "$(hk va board)" "| u1 |"
+has "and the board has the task" "$(hk v5a board)" "| u1 |"
 has "only board commands can be run" "$(dopost '{"args":["archive","--delete-remote"]}')" "does not run that"
 has "nor arbitrary sub-commands" "$(dopost '{"args":["night","_end"]}')" "does not run that"
 eq "a form post from another site is refused" "$(curl -s -o /dev/null -w '%{http_code}' -d 'args=sync' "$U/api/do?t=$K")" 400
-has "a human-only switch works from the page" "$(dopost '{"args":["fleet","on","2"]}')" "FLEET ON"; hk va fleet off >/dev/null
-o=$(cd "$T/va" && CLAUDECODE=1 bash .hackathon/bin/hk ui url)
+has "a human-only switch works from the page" "$(dopost '{"args":["fleet","on","2"]}')" "FLEET ON"; hk v5a fleet off >/dev/null
+o=$(cd "$T/v5a" && CLAUDECODE=1 bash .hackathon/bin/hk ui url)
 has "an agent's shell is shown the address" "$o" "open in your browser"; hasnt "but not the token" "$o" "$K"
-has "a human's shell gets the full link" "$(cd "$T/va" && env -u HK_HUMAN_TOKEN bash .hackathon/bin/hk ui url)" "127.0.0.1:$P/"
+has "a human's shell gets the full link" "$(cd "$T/v5a" && env -u HK_HUMAN_TOKEN bash .hackathon/bin/hk ui url)" "127.0.0.1:$P/"
 has "live updates are streamed" "$(curl -s -m 5 -N "$U/api/events?t=$K" 2>/dev/null | head -c 200)" 'data: {"project"'
-has "hk ui stop" "$(hk va ui stop)" "dashboard stopped"
+has "hk ui stop" "$(hk v5a ui stop)" "dashboard stopped"
 waitfor '! curl -s -o /dev/null -m 2 "$U/?t=$K"' 40 && ok "the dashboard is gone" || no "the dashboard is gone"
-has "hk ui status afterwards" "$(hk va ui status)" "not running"
+has "hk ui status afterwards" "$(hk v5a ui status)" "not running"
 else echo "  (skipped: no curl)"; fi
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

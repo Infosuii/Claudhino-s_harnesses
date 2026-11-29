@@ -50,6 +50,40 @@ function stamped(text, me) {   // LOG/DECISIONS/MEMORY lines -> { at (ms, when a
   }
   return out;
 }
+// ---------- usage ----------
+// Each machine counts its own tokens when a turn ends (the Stop hook, from the transcripts) and sends the totals with board
+// updates it already makes (COST.md). Reading them here costs no tokens and no fetch of its own; this machine's own numbers
+// are read straight from its files, so they are current.
+const kM = (n, u) => num(n, 0) * (u === 'M' ? 1e6 : u === 'k' ? 1e3 : 1);
+function tokenCells(cell, legacy) {   // "sonnet:120000:3100000 opus:..." (5.0), else the older "sonnet out=120k opus out=1.2M"
+  const out = String(cell || '').split(/\s+/).map(x => x.split(':')).filter(p => p.length === 3 && p[0]).map(p => ({ model: p[0], out: num(p[1], 0), in: num(p[2], 0) }));
+  if (out.length) return out;
+  const re = /(\S+) out=([\d.]+)([kM]?)/g; let m; while ((m = re.exec(String(legacy || '')))) out.push({ model: m[1], out: kM(m[2], m[3]), in: null });
+  return out;
+}
+let own = { at: -1, models: [] };
+function ownTokens() {   // this clone's totals by model, re-read only when a session's file changed
+  const d = path.join(H, '.cost'); let at = 0; try { at = fs.statSync(d).mtimeMs; } catch { return []; }
+  if (at === own.at) return own.models; const by = {};
+  try { for (const f of fs.readdirSync(d)) { if (!f.endsWith('.tsv')) continue;
+    for (const l of rd(path.join(d, f)).split('\n')) { const p = l.split('\t'); if (p.length < 5) continue; const k = p[0].replace(/^claude-/, '').replace(/-[0-9].*$/, ''); if (!k) continue;
+      by[k] = by[k] || { model: k, out: 0, in: 0 }; by[k].out += num(p[4], 0); by[k].in += num(p[1], 0) + num(p[2], 0) + num(p[3], 0); } } } catch {}
+  own = { at, models: Object.values(by).sort((a, b) => (a.model < b.model ? -1 : 1)) }; return own.models;
+}
+function usage(me, people, costRows, log, cfg) {
+  const rows = {}; for (const r of costRows) if (r.id) rows[r.id] = r;
+  const list = people.map(p => { const r = rows[p.name] || {}, u = String(r.usage || '').trim();
+    let usd = /^[0-9]+(\.[0-9]+)?$/.test(u) ? Number(u) : null, models = tokenCells(r._cells && r._cells[2], u), live = false;
+    if (me && p.name === '@' + me) { const o = ownTokens(), t = first(path.join(H, '.hh', 'cost-total')); if (o.length) { models = o; live = true; } if (/^[0-9]+(\.[0-9]+)?$/.test(t)) { usd = Number(t); live = true; } }
+    const ins = models.filter(m => m.in !== null);
+    return { name: p.name, usd, models, out: models.reduce((a, m) => a + m.out, 0), in: ins.length ? ins.reduce((a, m) => a + m.in, 0) : null, ageMin: live ? 0 : p.ageMin, live }; });
+  const tasks = [];   // what each finished task took, from its DONE line
+  for (const l of log) { if (l.verb !== 'DONE') continue; const m = l.text.match(/^(\S+) -> .*\(usage: out ([\d.]+)([kM]?), in ([\d.]+)([kM]?)\)\s*$/); if (m && kM(m[2], m[3]) > 0) tasks.push({ id: m[1], who: l.who, out: kM(m[2], m[3]), in: kM(m[4], m[5]) }); }
+  const withUsd = list.filter(p => p.usd !== null);
+  return { people: list, totalOut: list.reduce((a, p) => a + p.out, 0), totalUsd: withUsd.length ? withUsd.reduce((a, p) => a + p.usd, 0) : null, noUsd: list.filter(p => p.usd === null && p.out > 0).map(p => p.name),
+    budget: num(cfg.budget_usd, 0), nightBudget: cfg.night === 'on' ? num(cfg.night_budget, 0) : 0, tasks: tasks.sort((a, b) => b.out - a.out).slice(0, 6) };
+}
+
 let startMs = null;   // when the board began (first commit on the state branch): the left end of the time ribbon
 function boardStart() {
   if (startMs !== null) return startMs;
@@ -63,7 +97,7 @@ function state() {
   const c = (k, d) => (cfg[k] && cfg[k] !== '-' ? cfg[k] : d);
   const staleS = num(c('stale_min', 45), 45) * 60;
   // people
-  const cost = {}; for (const r of table(rd(path.join(WT, 'COST.md')))) if (r.id) cost[r.id] = r.usage || '';
+  const costRows = table(rd(path.join(WT, 'COST.md'))), cost = {}; for (const r of costRows) if (r.id) cost[r.id] = r.usage || '';
   const people = table(rd(path.join(WT, 'SEEN.md'))).filter(r => /^@/.test(r.id || '')).map(r => {
     const seen = num(r.seen, 0); return { name: r.id, seen, ageMin: seen ? Math.max(0, Math.floor((nowS - seen) / 60)) : null, stale: !seen || nowS - seen > staleS, ver: (r._cells[2] || '').replace(/^-$/, ''), usage: cost[r.id] || '', tasks: [] };
   });
@@ -115,7 +149,7 @@ function state() {
     modes: { auto, autoUntil: until * 1000, solo, night: cfg.night === 'on', demoFirst: (first(path.join(H, '.demofirst')) || c('demo_first', 'on')) !== 'off', fleet: num(c('fleet', 0), 0),
       profile: c('profile', 'sprint'), paused: fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off')), guard: c('guard', 'off'), gate: c('handoff_gate', 'off') },
     pitch: ((plan.match(/^- *One-line pitch:(.*)$/m) || [])[1] || '').trim().slice(0, 200),
-    tasks, people, log: log.slice(-120), decisions: stamped(rd(path.join(WT, 'DECISIONS.md')), me).slice(-40), memory: stamped(rd(path.join(WT, 'MEMORY.md')), me).slice(-60),
+    tasks, people, usage: usage(me, people, costRows, log, cfg), log: log.slice(-120), decisions: stamped(rd(path.join(WT, 'DECISIONS.md')), me).slice(-40), memory: stamped(rd(path.join(WT, 'MEMORY.md')), me).slice(-60),
     demo: lastDemo ? { state: /^GREEN/.test(lastDemo.text) ? 'green' : 'red', t: lastDemo.t, at: lastDemo.at, text: lastDemo.text.replace(/^(GREEN|RED)\s*/, '') } : null,
     demos: demos.filter(d => d.at).map(d => ({ at: d.at, green: /^GREEN/.test(d.text) })).slice(-40),
     night, fleet, guard, offline: offAt > 0 && nowS - offAt < 120, fetchedAt: num(first(path.join(H, '.fetched')), 0) * 1000,   // when the board was last fetched from the remote
