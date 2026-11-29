@@ -5,6 +5,11 @@
 //     Catches what cost Oxford FinHack its live agent: a free-tier key that hits its rate limit (429) under a burst,
 //     and billing that isn't set up (402 / "billing" / "prepay"). The key is read from the environment, then .env.local
 //     and .env in the project; it is never printed. Costs N one-token requests.
+//   deploy [vercel|netlify|fly|render|railway]
+//     Is THIS machine able to deploy the demo: the host's CLI installed, logged in, and this folder linked to the project?
+//     Oxford FinHack's deploy task sat blocked for 46 minutes on a machine with no Vercel login or team grant. Run it on the
+//     machine of the person who deploys. Vercel is checked fully (.vercel/ is gitignored, so a link is per machine); for the
+//     other hosts it prints the two commands to confirm by hand. The host comes from the argument, else PLAN.md, else the files.
 // Exit 0: OK. 1: a problem the team must fix now (the line says what). 2: nothing to check (no key found).
 // HK_PREFLIGHT_BASE overrides every provider's API address (tests point it at a local server).
 'use strict';
@@ -62,7 +67,38 @@ async function model() {
   if (c.net || c.error) { console.log(`MODEL UNREACHABLE: ${(c.net || 0) + (c.error || 0)} of ${n} requests failed${first('net') || first('error')}. ${what}.`); return 1; }
   console.log(`MODEL OK: ${n} of ${n} requests at once answered in ${secs}s. ${what}.`); return 0;
 }
-const cmds = { model };
+const HOSTS = {
+  netlify: ['netlify status', 'netlify link'], fly: ['fly auth whoami', 'fly launch --no-deploy (or an app = line in fly.toml)'],
+  render: ['the Render dashboard: you can open the service', 'render.yaml or the service linked to this repo'], railway: ['railway whoami', 'railway link'],
+};
+function host() {
+  const a = argv[1]; if (a && !a.startsWith('-')) return a.toLowerCase();
+  let plan = ''; try { plan = fs.readFileSync(path.join(ROOT, '.hackathon', 'PLAN.md'), 'utf8'); } catch {}
+  const lines = plan.split(/\r?\n/).filter(l => /^- *(Stack|Live URL|Deploy)/i.test(l)).join(' ').toLowerCase();
+  for (const h of ['vercel', 'netlify', 'fly', 'render', 'railway']) if (new RegExp('\\b' + h + '\\b').test(lines)) return h;
+  const has = f => fs.existsSync(path.join(ROOT, f));
+  if (has('netlify.toml') || has('.netlify')) return 'netlify'; if (has('fly.toml')) return 'fly'; if (has('render.yaml')) return 'render';
+  return 'vercel';   // the default host in the rules
+}
+function run(cmd, args) {
+  const r = require('child_process').spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', timeout: 30000, windowsHide: true, shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+  return { missing: !!(r.error && r.error.code === 'ENOENT') || (process.platform === 'win32' && r.status !== 0 && /not recognized/i.test(r.stderr || '')), code: r.status, out: ((r.stdout || '') + (r.stderr || '')).trim() };
+}
+function deploy() {
+  const h = host();
+  if (h !== 'vercel') {
+    const c = HOSTS[h]; if (!c) { console.log(`DEPLOY: unknown host '${h}' (vercel, netlify, fly, render, railway)`); return 1; }
+    console.log(`DEPLOY CHECK BY HAND (${h}): on the deploying machine, confirm the login (${c[0]}) and the link (${c[1]}) now, before the first deploy is due. hk preflight checks Vercel by itself.`); return 2;
+  }
+  const w = run('vercel', ['whoami']);
+  if (w.missing) { console.log('DEPLOY CLI: the Vercel CLI isn\'t installed on this machine: npm i -g vercel, then vercel login and vercel link here, then hk preflight deploy.'); return 1; }
+  if (w.code !== 0) { console.log(`DEPLOY LOGIN: this machine isn't logged in to Vercel (${w.out.split('\n').pop().slice(0, 120)}). The person who deploys runs vercel login in their own terminal (a browser login an agent can't finish), then vercel link here, then hk preflight deploy.`); return 1; }
+  const who = w.out.split('\n').map(l => l.replace(/^[>\s]+/, '').trim()).filter(Boolean).pop() || '?';
+  let pj = null; try { pj = JSON.parse(fs.readFileSync(path.join(ROOT, '.vercel', 'project.json'), 'utf8')); } catch {}
+  if (!pj || !pj.projectId) { console.log(`DEPLOY LINK: logged in to Vercel as ${who}, but this folder isn't linked to a project: run vercel link here (choose the team that will own the demo URL; if it isn't listed, ask its owner for access now), then hk preflight deploy.`); return 1; }
+  console.log(`DEPLOY OK: logged in to Vercel as ${who}; this folder is linked to ${pj.projectName || pj.projectId}${pj.orgId ? ' (team ' + pj.orgId + ')' : ''}.`); return 0;
+}
+const cmds = { model, deploy };
 const f = cmds[argv[0]];
-if (!f) { console.log('hk preflight model [--n 20] [--provider gemini|openai|anthropic] [--model <id>]'); process.exit(1); }
+if (!f) { console.log('hk preflight model [--n 20] [--provider gemini|openai|anthropic] [--model <id>] | deploy [vercel|netlify|fly|render|railway]'); process.exit(1); }
 Promise.resolve(f()).then(rc => process.exit(rc), e => { console.log('preflight: ' + e.message); process.exit(1); });

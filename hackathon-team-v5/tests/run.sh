@@ -1888,4 +1888,22 @@ has ".env.local wins over .env" "$(cat "$T/pfseen")" "sk-local"
 o=$(pfrun ok --n 2 --provider openai); has "--provider picks among several keys" "$o" "openai gpt-4o-mini, key from OPENAI_API_KEY"; has "...and speaks its API" "$(cat "$T/pfseen")" "/v1/chat/completions Bearer sk-o"
 has "an unknown provider" "$(pfrun ok --provider bard)" "unknown provider"
 
+echo "# preflight: the person deploying is logged in and linked"
+DP=$T/dp; git init -q "$DP"; mkdir -p "$T/vstub" "$T/nodeonly"; ln -sf "$(command -v node)" "$T/nodeonly/node"
+printf '#!/usr/bin/env bash\n[ "$1" = whoami ] || exit 3\nif [ -n "${VLOGIN:-}" ]; then echo "Vercel CLI 50.0.0"; echo "> $VLOGIN"; exit 0; fi\necho "Error: No existing credentials found. Please run vercel login" >&2; exit 1\n' > "$T/vstub/vercel"; chmod +x "$T/vstub/vercel"
+pd(){ (cd "$DP" && bash "$HARN/bin/hk" preflight deploy "$@" 2>&1); echo "rc=$?"; }
+if [ -z "$WIN" ]; then
+  o=$(PATH="$T/nodeonly:/usr/bin:/bin" pd); has "no Vercel CLI: says how to install it" "$o" "DEPLOY CLI"; has "...exits 1" "$o" "rc=1"
+  o=$(PATH="$T/vstub:$PATH" pd); has "not logged in: the deployer runs vercel login" "$o" "DEPLOY LOGIN"; has "...exits 1" "$o" "rc=1"
+  o=$(VLOGIN=abhi PATH="$T/vstub:$PATH" pd); has "logged in, not linked: vercel link" "$o" "DEPLOY LINK: logged in to Vercel as abhi"; has "...exits 1" "$o" "rc=1"
+  mkdir -p "$DP/.vercel"; printf '{"projectId":"prj_1","orgId":"team_9","projectName":"frontline"}\n' > "$DP/.vercel/project.json"
+  o=$(VLOGIN=abhi PATH="$T/vstub:$PATH" pd); has "logged in and linked" "$o" "DEPLOY OK: logged in to Vercel as abhi; this folder is linked to frontline (team team_9)"; has "...exits 0" "$o" "rc=0"
+  printf '{"orgId":"team_9"}\n' > "$DP/.vercel/project.json"; has "a link without a project id is no link" "$(VLOGIN=abhi PATH="$T/vstub:$PATH" pd)" "DEPLOY LINK"
+fi
+mkdir -p "$DP/.hackathon"; printf '## Plan\n- Stack: Next.js + Netlify + Neon\n' > "$DP/.hackathon/PLAN.md"
+o=$(pd); has "the host comes from PLAN.md" "$o" "DEPLOY CHECK BY HAND (netlify)"; has "...with the two commands" "$o" "netlify link"; has "...exits 2" "$o" "rc=2"
+has "an argument wins over PLAN.md" "$(pd fly)" "(fly)"
+rm -f "$DP/.hackathon/PLAN.md"; : > "$DP/fly.toml"; has "else the files say" "$(pd)" "(fly)"
+has "an unknown host" "$(pd heroku2)" "unknown host"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

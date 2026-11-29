@@ -29,6 +29,8 @@
 #                                   removes dead locks; prints every change first; --check changes nothing; commits via the board)
 # Kickoff      preflight model [--n 20] [--provider gemini|openai|anthropic] [--model <id>]   (a burst of N one-token requests at the
 #                project's model key: rate limit, billing, key, model; the key is never printed; exit 1 = fix it now, 2 = no key)
+#              preflight deploy [vercel|netlify|fly|render|railway]   (this machine can deploy: the host's CLI, its login, the folder
+#                linked to the project; Vercel checked fully, other hosts get the commands to check by hand; exit 2 = by hand)
 # Dashboard    ui [--app] [--no-open] [--port N] | url | status | stop   (a local page: clock, board, team, feed, buttons; no tokens)
 #              mcp   (the board as an MCP server on stdio, for any agent that speaks MCP; opt-in: install-project --mcp board)
 #              role <name>   (a helper agent's brief, for hosts without plugin subagents: Codex, Devin)      mainbranch
