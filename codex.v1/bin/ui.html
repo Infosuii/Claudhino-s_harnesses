@@ -20,18 +20,30 @@
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark;
-  --design-canvas: #1F1E1D; --design-surface: #262624; --design-surface-2: #30302E;
-  --design-text: #FAF9F5; --design-text-muted: #B4B2A8; --design-text-faint: #8F8D85;
-  --design-border: #3B3A37; --design-border-control: #77756D;
-  --design-accent: #8FB6E3; --design-accent-soft: #2B3D52; --design-accent-mid: #5B82AE; --design-on-accent: #141413;
-  --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-ochre: #D0A95C; --design-focus: #8FB6E3; } }
+  --design-canvas: #11111B; --design-surface: #1E1E2E; --design-surface-2: #313244;
+  --design-text: #CDD6F4; --design-text-muted: #A6ADC8; --design-text-faint: #7F849C;
+  --design-border: #313244; --design-border-control: #585B70;
+  --design-accent: #89B4FA; --design-accent-soft: #2C3A5C; --design-accent-mid: #B4BEFE; --design-on-accent: #11111B;
+  --design-danger: #F38BA8; --design-danger-bg: #4B2A3A; --design-sand: #4D4A3A; --design-ochre: #FAB387; --design-focus: #B4BEFE; } }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --design-canvas: #1F1E1D; --design-surface: #262624; --design-surface-2: #30302E;
-  --design-text: #FAF9F5; --design-text-muted: #B4B2A8; --design-text-faint: #8F8D85;
-  --design-border: #3B3A37; --design-border-control: #77756D;
-  --design-accent: #8FB6E3; --design-accent-soft: #2B3D52; --design-accent-mid: #5B82AE; --design-on-accent: #141413;
-  --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-ochre: #D0A95C; --design-focus: #8FB6E3; }
+  --design-canvas: #11111B; --design-surface: #1E1E2E; --design-surface-2: #313244;
+  --design-text: #CDD6F4; --design-text-muted: #A6ADC8; --design-text-faint: #7F849C;
+  --design-border: #313244; --design-border-control: #585B70;
+  --design-accent: #89B4FA; --design-accent-soft: #2C3A5C; --design-accent-mid: #B4BEFE; --design-on-accent: #11111B;
+  --design-danger: #F38BA8; --design-danger-bg: #4B2A3A; --design-sand: #4D4A3A; --design-ochre: #FAB387; --design-focus: #B4BEFE; }
+
+/* Dark is Catppuccin Mocha: crust, base and surface for the layers, mauve for the name, the primary buttons and what is yours,
+   blue and lavender for progress, green for what is fine, red and peach for what needs a look, yellow for what is ready. */
+:root[data-theme="dark"] button.primary { background: #CBA6F7; border-color: #CBA6F7; color: #11111B; }
+:root[data-theme="dark"] button.primary:hover { background: #B4BEFE; border-color: #B4BEFE; }
+:root[data-theme="dark"] .bar h1 { color: #CBA6F7; }
+:root[data-theme="dark"] .dot.good { background: #A6E3A1; }
+:root[data-theme="dark"] .v-DONE .verb, :root[data-theme="dark"] .v-GREEN .verb { color: #A6E3A1; }
+:root[data-theme="dark"] .f-mine { background: #CBA6F7 !important; }
+:root[data-theme="dark"] .f-ready { background: #F9E2AF !important; }
+:root[data-theme="dark"] tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 #CBA6F7; }
+:root[data-theme="dark"] .feed li.me { border-left-color: #CBA6F7; }
 
 /* "Larp": the same page as a terminal. Greens on black with white for headings and names, one monospace face, square corners; the layout does not change. */
 :root[data-theme="larp"] {
