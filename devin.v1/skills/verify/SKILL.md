@@ -1,7 +1,7 @@
 ---
 name: verify
-description: Check the work before a handoff or push - build, types, lint, tests, secrets, diff - and report PASS/FAIL
-argument-hint: [quick|full]  (default quick)
+description: "Check the work before a handoff or push - build, types, lint, tests, secrets, diff - and report PASS/FAIL"
+argument-hint: "[quick|full]  (default quick)"
 ---
 Mode: $ARGUMENTS (empty = quick). Run each step that applies to this repo; skip steps whose tool or script doesn't exist. Use `set -o pipefail` and tail long output (`2>&1 | tail -20`); never paste whole logs.
 1. Types and lint: `npm run check` if package.json defines it, else `npx --no-install tsc --noEmit` for TypeScript; Python: `python3 -m py_compile` on changed .py files.

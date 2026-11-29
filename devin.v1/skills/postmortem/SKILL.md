@@ -1,7 +1,7 @@
 ---
 name: postmortem
-description: After the event - record what happened and save lessons that every future kickoff reads
-argument-hint: [result, judges' feedback, anything that broke]
+description: "After the event - record what happened and save lessons that every future kickoff reads"
+argument-hint: "[result, judges' feedback, anything that broke]"
 ---
 Notes: $ARGUMENTS
 1. If the notes don't cover them, ask the human at most 3 short questions: the result (placed? which prizes?), what the judges or winners said, and what cost the most time.

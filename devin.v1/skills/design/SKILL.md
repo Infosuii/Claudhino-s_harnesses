@@ -1,7 +1,7 @@
 ---
 name: design
-description: Lock the UI design before anyone builds screens (the designer agent runs on Opus; this session keeps its model), redesign it whenever you want, or check the running app against it
-argument-hint: [revise <why> | unslop [screen] | check [url]]
+description: "Lock the UI design before anyone builds screens (the designer agent runs on Opus; this session keeps its model), redesign it whenever you want, or check the running app against it"
+argument-hint: "[revise <why> | unslop [screen] | check [url]]"
 ---
 *Devin delegation: when this skill names a helper agent (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout), run it as a fresh helper session — the agent profiles live in the plugin's `agents/` folder (find the plugin root via `cat .hackathon/.plugin-root`, or installed under your Devin plugins directory). On a cloud Devin session, spawn one with `devin_session_create` (or `run_subagent`) with that profile's text plus the brief below; on Devin CLI/Desktop the plugin subagents load directly.*
 

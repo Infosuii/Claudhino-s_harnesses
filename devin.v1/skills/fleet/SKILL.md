@@ -1,7 +1,7 @@
 ---
 name: fleet
-description: Run several builders at once, each in its own git worktree (fleet mode, for teams whose usage isn't the limit)
-argument-hint: [status | sweep | <task ids to start>]
+description: "Run several builders at once, each in its own git worktree (fleet mode, for teams whose usage isn't the limit)"
+argument-hint: "[status | sweep | <task ids to start>]"
 ---
 *Devin delegation: when this skill names a helper agent (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout), run it as a fresh helper session — the agent profiles live in the plugin's `agents/` folder (find the plugin root via `cat .hackathon/.plugin-root`, or installed under your Devin plugins directory). On a cloud Devin session, spawn one with `devin_session_create` (or `run_subagent`) with that profile's text plus the brief below; on Devin CLI/Desktop the plugin subagents load directly.*
 

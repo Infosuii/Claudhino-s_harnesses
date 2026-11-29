@@ -1,6 +1,6 @@
 ---
 name: goal-check
-description: Night shift - check the Done-when list strictly, then end the shift (goal met) or add the tasks that close the gaps
+description: "Night shift - check the Done-when list strictly, then end the shift (goal met) or add the tasks that close the gaps"
 ---
 *Devin delegation: when this skill names a helper agent (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout), run it as a fresh helper session — the agent profiles live in the plugin's `agents/` folder (find the plugin root via `cat .hackathon/.plugin-root`, or installed under your Devin plugins directory). On a cloud Devin session, spawn one with `devin_session_create` (or `run_subagent`) with that profile's text plus the brief below; on Devin CLI/Desktop the plugin subagents load directly.*
 

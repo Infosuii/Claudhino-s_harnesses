@@ -1,7 +1,7 @@
 ---
 name: kickoff
-description: Ideas and a lean plan for this hackathon, thought through on Opus by the planner agent (or just the plan, when idea generation is off). You choose the idea; nothing gets built here.
-argument-hint: [extra brief, or your pick from the shortlist]
+description: "Ideas and a lean plan for this hackathon, thought through on Opus by the planner agent (or just the plan, when idea generation is off). You choose the idea; nothing gets built here."
+argument-hint: "[extra brief, or your pick from the shortlist]"
 ---
 *Devin delegation: when this skill names a helper agent (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout), run it as a fresh helper session — the agent profiles live in the plugin's `agents/` folder (find the plugin root via `cat .hackathon/.plugin-root`, or installed under your Devin plugins directory). On a cloud Devin session, spawn one with `devin_session_create` (or `run_subagent`) with that profile's text plus the brief below; on Devin CLI/Desktop the plugin subagents load directly.*
 
