@@ -418,6 +418,8 @@ function renderNeeds(s) {
   const old = s.people.filter(p => !p.stale && p.name !== '@' + s.me && mine && mm(p.ver) !== mm(mine));
   if (old.length) add(old.map(p => p.name + ' (' + (p.ver || 'before 5.0') + ')').join(', ') + (old.length > 1 ? ' run' : ' runs') + ' a different harness version than you (' + mine + '). Settings added since do nothing on the older one: update the plugin there.');
   for (const t of s.tasks) if (t.stale) add(t.id + ' is held by ' + t.owner + ', inactive since ' + ago((s.people.find(p => p.name === t.owner) || {}).ageMin) + '. Open the task to take it over if they are gone.');
+  const mine2 = s.usage.people.find(p => p.name === '@' + s.me);   // my own session has grown large: the biggest usage cost there is
+  if (mine2 && mine2.ctx && mine2.ctx.tokens > 200000 && s.now - mine2.ctx.at < 30 * 6e4) add('Your session holds ' + tok(mine2.ctx.tokens) + ' tokens and re-reads all of it on every turn. Type /compact in it now (the rules, the board and a handoff note come back).' + (s.usage.cap ? '' : ' To have every session compact by itself: hk config set context_cap=200k'), true);
   const tail = s.log.slice(-40), me = '@' + s.me;   // a question I have answered since no longer needs me
   const forMe = tail.filter((l, i) => l.forMe && ['ASK', 'NOTE', 'UNBLOCKS', 'ESCALATE'].includes(l.verb) && !(l.verb === 'ASK' && tail.slice(i + 1).some(a => a.who === me && a.verb === 'ANSWER' && a.text.startsWith(l.who))));
   for (const l of forMe.slice(-3)) add(l.who + ' ' + ({ ASK: 'asks', NOTE: 'notes', UNBLOCKS: 'unblocked you', ESCALATE: 'escalated' }[l.verb]) + ': ' + l.text.replace(new RegExp('^' + me + ':?\\s*'), ''));
@@ -514,6 +516,7 @@ function renderUsage(s) {   // who has used how much; read from the board, so lo
     const lines = windows(p).map(w => NAME[w.k][0].toUpperCase() + NAME[w.k].slice(1) + (w.k === 'budget' ? ' of $' + u.budget : '') + ': ' + w.left + '% left' + (w.again ? ' (it has reset since)' : w.resets ? ', resets ' + when(w.resets) : ''));
     if (!lines.length) lines.push('No limit reported. It comes from the Claude Code status line on a Pro or Max plan; an API key, Devin and Codex report none.');
     const used = [p.out ? tok(p.out) + ' output tokens' : '', p.usd !== null ? '$' + p.usd.toFixed(2) : ''].filter(Boolean).join(', ');
+    if (p.ctx && s.now - p.ctx.at < 2 * 36e5) lines.push('Session context: ' + tok(p.ctx.tokens) + ' tokens' + (p.ctx.tokens > 200000 ? ', re-read on every turn: time to /compact' : ''));
     if (used) lines.push('Used so far: ' + used + (p.models.length ? ' (' + p.models.map(m => m.model + ' ' + tok(m.out)).join(', ') + ')' : ''));
     lines.push(p.live ? 'This machine, now' : 'As of ' + ago(p.ageMin));
     pop.append(el('b', null, p.name + (p.name === '@' + s.me ? ' (you)' : '')), ...lines.map(l => el('span', null, l))); pop.hidden = false; };

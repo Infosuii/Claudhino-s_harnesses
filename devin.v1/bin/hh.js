@@ -62,8 +62,8 @@ const jread = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
 const sha = s => crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 12);
 const ME = () => (rd(path.join(H, '.me')).trim() || env.HK_ME || '').toLowerCase();
 // Settings: env override > the team's `hk config` (MODE.md) > default (sprint/crunch: guard and stop check off).
-const CFG_DEF = { guard: 'off', stop_check: 'off', monitor: 'on', notify: 'on', budget_usd: '0', lean: 'on', usage: 'budget', rules: 'full' };
-const CFG_ENV = { guard: 'HK_GUARD', stop_check: 'HK_STOP_CHECK', monitor: 'HK_MONITOR', notify: 'HK_NOTIFY', budget_usd: 'HK_BUDGET_USD', usage: 'HK_USAGE', rules: 'HK_RULES' };
+const CFG_DEF = { guard: 'off', stop_check: 'off', monitor: 'on', notify: 'on', budget_usd: '0', lean: 'on', usage: 'budget', rules: 'full', context_cap: 'off' };
+const CFG_ENV = { guard: 'HK_GUARD', stop_check: 'HK_STOP_CHECK', monitor: 'HK_MONITOR', notify: 'HK_NOTIFY', budget_usd: 'HK_BUDGET_USD', usage: 'HK_USAGE', rules: 'HK_RULES', context_cap: 'HK_CONTEXT_CAP' };
 function cfg(k) { const e = env[CFG_ENV[k]]; if (e !== undefined && String(e).trim() !== '') return String(e).trim(); const v = modeTable()[k]; return v && v !== '-' ? v : CFG_DEF[k]; }
 const isOn = k => !off(cfg(k));
 const paused = () => fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off'));
@@ -628,7 +628,7 @@ function toolName(input) {   // Devin tool names -> the Claude names the checks 
   return env.HK_HOOK_FORMAT === 'devin' ? (({ exec: 'Bash', powershell: 'PowerShell', edit: 'Edit', write: 'Write', MultiEdit: 'MultiEdit', multiedit: 'MultiEdit', notebook_edit: 'NotebookEdit', read: 'Read' })[t] || t) : t;
 }
 function post(input) {
-  const s = sid(input), tool = toolName(input), ti = input.tool_input || {}, msgs = [];
+  const s = sid(input), tool = toolName(input), ti = input.tool_input || {}, msgs = []; let human = '';   // human: shown to the person, not the model (Claude Code's systemMessage)
   const edited = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) ? [ti.file_path || ti.notebook_path] : tool === 'apply_patch' ? patchFiles(ti.command).map(p => p.file) : [];
   for (const e of edited) {   // the files this turn changed, for the stop check
     const fp = nativePath(e); const f = path.join(HH, s + '.edits');
@@ -664,13 +664,25 @@ function post(input) {
   // size whatever the window is (on a 1M window, 55% would first warn at ~550k tokens)
   // under max the warnings are about focus, not cost, so they start later
   const tok = ctxTokens(input), W = num(env.HK_CTX_WARN_TOK, maxUse ? 200000 : 100000), C = num(env.HK_CTX_CRIT_TOK, maxUse ? 300000 : 150000);
+  // In two real events these warnings changed nothing: one session grew to 500-700k tokens, and re-reading it was 81-86% of all
+  // usage. An agent can't run /compact, and a warning it has to pass on tends not to arrive. So: the agent is told what it can
+  // do (write the note, say one line), the human is told directly (systemMessage), and context_cap makes Claude Code compact by itself.
+  const cap = num(cfg('context_cap'), 0);
+  if (tok !== null && tok < W) { st.ctxK = 0; st.ctxH = 0; }   // compacted or cleared: start counting again
+  if (tok !== null && Math.abs(tok - (st.ctxSaved || 0)) >= 10000) { st.ctxSaved = tok; wr(path.join(HH, 'ctx'), `${tok} ${Math.floor(Date.now() / 1000)}\n`); }   // for the dashboard and the board (hk reads it with the heartbeat)
   if (mon && !comms && tok !== null && tok >= W) {
-    const b = Math.floor(tok / 25000), k = Math.round(tok / 1000);
+    const b = Math.floor(tok / 25000), k = Math.round(tok / 1000), held = cap > 0 && tok < cap * 1.15;
     if (b > (st.ctxK || 0)) {
       st.ctxK = b;
-      msgs.push(tok >= C
-        ? (maxUse ? `CONTEXT ~${k}k tokens: long sessions lose track. Finish the edit you're on, run /checkpoint, then /compact.` : `CONTEXT ~${k}k tokens, and every turn re-reads all of it: finish the edit you're on, run /checkpoint, then /compact now.`)
-        : `CONTEXT ~${k}k tokens: at your next milestone (task done and committed) run /checkpoint then /compact. Don't compact mid-edit.`);
+      msgs.push(held ? `CONTEXT ~${k}k tokens: Claude Code compacts this session by itself at ${Math.round(cap / 1000)}k. Before then, at a milestone, write the checkpoint note (/hackathon:checkpoint) so nothing is lost.`
+        : tok >= C
+        ? (maxUse ? `CONTEXT ~${k}k tokens: long sessions lose track. Finish the edit you're on, write the checkpoint note (/hackathon:checkpoint), then tell the human in one line: "/compact now".`
+          : `CONTEXT ~${k}k tokens, and every turn re-reads all of it. You can't compact yourself: finish the edit you're on, write the checkpoint note (/hackathon:checkpoint), then tell the human in one line: "Context is ~${k}k tokens: /compact now (the note, the rules and the board come back)."` +
+            (autoOn() ? ' Nobody is there to do it: give every claimed task and fix to the builder agent and read no code yourself.' : ''))
+        : `CONTEXT ~${k}k tokens: at your next milestone (task done and committed) write the checkpoint note (/hackathon:checkpoint) and tell the human "/compact now". Not mid-edit.`);
+      const hb = Math.floor(tok / 50000) + 1;   // once per further 50k tokens
+      if (tok >= C && !held && !maxUse && !autoOn() && hb > (st.ctxH || 0)) { st.ctxH = hb;
+        human = `Claudhino: this session holds ~${k}k tokens, and every turn re-reads all of it. /compact now (the rules, the board and a handoff note come back).` + (cap > 0 ? '' : ` To have every session compact by itself: hk config set context_cap=200k`); }
     }
   }
   // lean: after `hk done`, is a fresh context worth it? Measured: re-orienting costs ~25k tokens and ~10 turns, so only a big session gains.
@@ -695,7 +707,7 @@ function post(input) {
     }
   }
   saveSt(s, st);
-  if (msgs.length) out({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: msgs.join('\n') } });
+  if (msgs.length) out(Object.assign(human && !env.HK_HOOK_FORMAT ? { systemMessage: human } : {}, { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: msgs.join('\n') } }));
 }
 function spawnHk(args) {
   try { const p = cp.spawn('bash', [path.join(__dirname, 'hk'), ...args], { cwd: ROOT, env: Object.assign({}, env, { HK_ROOT: ROOT }), detached: true, stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); } catch {}

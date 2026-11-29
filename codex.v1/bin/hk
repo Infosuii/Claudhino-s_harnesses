@@ -30,7 +30,7 @@
 # Dashboard    ui [--app] [--no-open] [--port N] | url | status | stop   (a local page: clock, board, team, feed, buttons; no tokens)
 #              mcp   (the board as an MCP server on stdio, for any agent that speaks MCP; opt-in: install-project --mcp board)
 #              role <name>   (a helper agent's brief, for hosts without plugin subagents: Codex, Devin)      mainbranch
-# Info         status | clock [--minutes] | cost [--team] | lesson "<text>" | lessons [n] | playbook
+# Info         status | clock [--minutes] | cost [--team|--tasks|--why] | lesson "<text>" | lessons [n] | playbook
 #              lessons --candidates          (auto-captured candidates: released/reopened tasks, flail guard, over budget; local, max 50)
 #              lesson --accept <n>           (promote candidate n into the real lessons; nothing is saved without it)
 #              archive [--delete-remote]   (after the event; deleting the remote branch: humans only)
@@ -283,7 +283,8 @@ touch_seen(){ local t c; t=$(now); echo "$t" > "$H/.beat"
     mkdir -p "$H/.hh" 2>/dev/null && printf '%s\n%s\n' "$tk" "$leg" > "$tc" 2>/dev/null
   fi
   c=$(rf "$H/.hh/cost-total"); case $c in ''|*[!0-9.]*) c=$leg;; esac   # no dollar figure: the short token summary older engines also read
-  local lm; lm=$(rf "$H/.hh/limits")   # what is left of my plan's limits, as the status line last saw it (window:used %:reset)
+  local lm cx; lm=$(rf "$H/.hh/limits")   # what is left of my plan's limits, as the status line last saw it (window:used %:reset)
+  cx=$(rf "$H/.hh/ctx"); case $cx in [0-9]*" "[0-9]*) lm="${lm:+$lm }ctx:${cx%% *}:${cx##* }";; esac   # and how big my session's context is now (tokens:when)
   [ -n "$c$tk$lm" ] || return 0
   HK_K="@$ME" HK_U=${c:--} HK_T=$tk HK_L=$lm awk -F'|' 'function t(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
     function row(   T, L) { T = ENVIRON["HK_T"]; L = ENVIRON["HK_L"]
@@ -324,7 +325,7 @@ auto_stuck:3:HK_AUTO_STUCK polish_at:240:HK_POLISH_AT freeze_at:60:HK_FREEZE_AT 
 fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUARD stop_check:off:HK_STOP_CHECK
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
-usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET"
+usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -341,6 +342,7 @@ cfg_ok(){ # key value -> valid?
     budget_action) case $2 in off|warn|release) return 0;; esac;;
     lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
+    context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
     auto_budget) dur "$2" >/dev/null && return 0;;
     wake_cap|wake_settle|auto_stuck|demo_stale_min|polish_at|freeze_at|stale_min|fetch_every|watch_every|night_wake_cap) case $2 in ''|*[!0-9]*) ;; *) return 0;; esac;;
     review_rounds|goal_rounds) case $2 in ''|0|*[!0-9]*) ;; *) return 0;; esac;;
@@ -363,6 +365,16 @@ apply_lean(){ # make this clone's .claude/settings.local.json match lean + lean_
   mkdir -p "$H/.hh" || return 0; if [ "$want" = on ]; then mkdir -p "$ROOT/.claude" || return 0; fi   # .hh is gitignored: the manifest of keys we added lives there
   node "$PLUGIN/templates/merge-json.js" "$ROOT/.claude/settings.local.json" - "lean=$want" "manifest=$H/.hh/lean-added.json" >/dev/null 2>&1 \
     && echo "$want" > "$H/.lean-applied"; return 0; }
+# ---- context cap: the biggest usage lever there is. Every turn re-reads the whole conversation, and on a 1M-token window nothing
+# stops it growing: in two real events one session reached 500-700k tokens and re-reading it was 81-86% of all usage (hk cost --why).
+# context_cap=200000 has Claude Code compact there by itself (its autoCompactWindow setting); the harness carries the rules, the
+# board and a handoff note across. Opt-in like lean_settings, and yours only: .claude/settings.local.json, where you set none yourself.
+apply_cap(){
+  local want; want=$(cfg context_cap); [ "$(rf "$H/.cap-applied")" = "$want" ] && return 0
+  command -v node >/dev/null 2>&1 || return 0
+  mkdir -p "$H/.hh" || return 0; if [ "$want" != off ]; then mkdir -p "$ROOT/.claude" || return 0; fi
+  node "$PLUGIN/templates/merge-json.js" "$ROOT/.claude/settings.local.json" - "cap=$want" "manifest=$H/.hh/cap-added.json" >/dev/null 2>&1 \
+    && echo "$want" > "$H/.cap-applied"; return 0; }
 USAGE_AWK='function num(k,   r) { if (match($0, "\"" k "\":[0-9]+")) { r = substr($0, RSTART, RLENGTH); sub(/.*:/, "", r); return r + 0 } return 0 }
     { if (T != "" && match($0, /"timestamp":"[^"]*"/) && substr($0, RSTART + 13, 19) > T) next   # T: only what happened up to then (UTC, to the second)
       m = "?"; if (match($0, /"model":"[^"]*"/)) { m = substr($0, RSTART + 9, RLENGTH - 10) }
@@ -1796,6 +1808,7 @@ config)
     set|profile)
       if [ "$sub" = profile ]; then cfg_ok profile "${1:-}" || die "usage: hk config profile sprint|crunch|careful|max|comms"; kvs=$(profile_kv "$1"); what="profile $1"
       else [ $# -gt 0 ] || die "usage: hk config set key=value [key=value ...]"; kvs=$*; what=$*; fi
+      nk=; for kv in $kvs; do case $kv in context_cap=*[kK]) v=${kv#*=}; v=${v%[kK]}; case $v in ''|*[!0-9]*) ;; *) kv="context_cap=$((v * 1000))";; esac;; esac; nk="$nk $kv"; done; kvs=${nk# }   # context_cap=200k -> 200000
       for kv in $kvs; do k=${kv%%=*}; v=${kv#*=}
         cfg_def "$k" >/dev/null || die "hk: unknown setting '$k' (see hk config show)"
         cfg_ok "$k" "$v" || die "hk: bad value for $k: '$v'"; done
@@ -1806,6 +1819,10 @@ config)
         echo "lean: $(cfg lean), lean_settings: $(cfg lean_settings) (Claude Code settings follow from your next session)"
         [ "$(cfg lean_settings)" = on ] && [ "$(cfg lean)" = on ] && echo "  .claude/settings.local.json (gitignored, yours only) gets, where you haven't set them: bashOutputMaxChars=10000, effortLevel=high, env MAX_MCP_OUTPUT_TOKENS=8000, env CLAUDE_CODE_SUBAGENT_MODEL=haiku (unnamed subagents only). Undo: hk config set lean_settings=off";;
       esac
+      case " $kvs " in *" context_cap="*) apply_cap
+        if [ "$(cfg context_cap)" = off ]; then echo "context_cap: off. Sessions grow to the model's window again (the window the harness wrote is removed from your .claude/settings.local.json)."
+        else echo "context_cap: $(cfg context_cap) tokens. From your next session Claude Code compacts there by itself; the rules, the board and a handoff note come back after it."
+          echo "  Written as autoCompactWindow to .claude/settings.local.json (gitignored, yours only) unless you set one yourself; teammates' clones follow at their next session. This session: /autocompact $(( $(cfg context_cap) / 1000 ))k"; fi;; esac
       exit $rc ;;
     *) die "usage: hk config show | get <key> | set k=v ... | profile sprint|crunch|careful|max|comms" ;;
   esac ;;
@@ -1826,7 +1843,7 @@ session-start) # SessionStart hook: where the plugin lives, rules, clock, team n
   [ "$(cat "$H/.plugin-root" 2>/dev/null)" = "$PLUGIN" ] || printf '%s\n' "$PLUGIN" > "$H/.plugin-root"
   rm -f "${H:?}/.off"   # we're running, so the plugin is enabled again
   [ -f "$H/.paused" ] && exit 0
-  apply_lean
+  apply_lean; apply_cap
   norules=0; [ "${1:-}" = --no-rules ] && norules=1   # hooks.json: the rules arrive through their own hooks (hk rules core|team|memory), each under the 10,000-character cap
   src=""; [ -t 0 ] || src=$(tmo 2 cat | tr '\n' ' ' | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')
   case $src in startup|clear) rm -f "$H/.warned" "$H/.collide-ok";; esac   # a new session: the once-only refusals (collision, config protection) apply again
@@ -1929,6 +1946,10 @@ map|_map) # .hackathon/MAP.md: one line per tracked file with the names it defin
   [ "$CMD" = map ] && echo "wrote .hackathon/MAP.md ($(($(wc -l < "$out") - 1)) lines)"; exit 0 ;;
 
 cost)
+  if [ "${1:-}" = --why ]; then   # where this clone's usage went and what would cut it: read from Claude Code's session logs, no model call
+    command -v node >/dev/null 2>&1 || die "hk: hk cost --why needs Node.js"
+    d=$(tx_dir) || { echo "No Claude Code sessions recorded for this project yet (Devin and Codex keep no usage log the harness can read)."; exit 0; }
+    node "$PLUGIN/templates/usage-why.js" "$d" "$(cfg context_cap)"; exit $?; fi
   if [ "${1:-}" = --tasks ]; then [ -f "$WT/LOG.md" ] || die "hk: no board yet"
     echo "USAGE PER TASK (from DONE lines; claim to done, all of that person's sessions):"
     grep ' DONE .*(usage: ' "$WT/LOG.md" | sed 's/^/  /'; exit 0; fi

@@ -576,7 +576,7 @@ has "loop warning on the 4th identical call" "$(hj h1 post "$B")" "LOOP WARNING"
 eq "not repeated on the 5th" "$(hj h1 post "$B")" ""
 rd(){ (cd "$T/h1" && printf '{"session_id":"%s","transcript_path":"%s","tool_name":"Read","tool_input":{"file_path":"%s"}}' "$1" "$2" "$3" | node "$HARN/bin/hh.js" post 2>&1); }   # a Read hook call; never write \" JSON inside "$( )": macOS bash 3.2 brace-expands it
 TR="$T/h1/transcript.jsonl"; printf '{"type":"user"}\n{"message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":119990,"cache_creation_input_tokens":0,"output_tokens":5}}}\n' > "$TR"
-o=$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}"); has "context 120k tokens warns" "$o" "CONTEXT ~120k tokens"; has "advice: checkpoint at milestone" "$o" "/checkpoint"
+o=$(hj h1 post "{\"session_id\":\"s2\",\"transcript_path\":\"$TR\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"a\"}}"); has "context 120k tokens warns" "$o" "CONTEXT ~120k tokens"; has "advice: checkpoint at milestone" "$o" "write the checkpoint note"
 eq "same bucket stays quiet" "$(rd s2 "$TR" b)" ""
 printf '{"message":{"model":"x","usage":{"input_tokens":150000}}}\n' >> "$TR"
 has "context 150k tokens is critical" "$(rd s2 "$TR" c)" "/compact now"
@@ -1739,6 +1739,49 @@ has "mcp: it asks the client for its workspace roots" "$mo" '"method":"roots/lis
 has "mcp: and finds the project among them" "$mo" "you: @vera"
 ip "$T/v5a" --mcp board >/dev/null 2>&1; has "install-project --mcp board wires it into .mcp.json" "$(cat "$T/v5a/.mcp.json")" '.hackathon/bin/hk'
 
+echo "# v5: holding the context (context_cap, hk cost --why)"
+# A warning the agent has to pass on tends not to arrive: the human is told directly, and context_cap ends it for good.
+pc(){ (cd "$T/v5a" && printf '{"session_id":"%s","transcript_path":"%s","tool_name":"Read","tool_input":{"file_path":"a"}}' "$1" "$2" | node "$HARN/bin/hh.js" post 2>&1); }
+ctxfile(){ printf '{"message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":%s}}}\n' "$(($2 - 10))" > "$T/ctx-$1.jsonl"; }
+ctxfile 300 300000; ctxfile 190 190000; ctxfile 40 40000
+o=$(pc c1 "$T/ctx-300.jsonl")
+has "a large context: the agent is told what it can do itself" "$o" 'tell the human in one line'
+has "and the human is told directly" "$o" '"systemMessage":"Claudhino: this session holds ~300k tokens'
+has "with the command that ends it" "$o" 'hk config set context_cap=200k'
+eq "the size is kept for the dashboard and the board" "$(cut -d' ' -f1 "$V/.hh/ctx")" 300000
+hasnt "other hosts get no systemMessage" "$(cd "$T/v5a" && printf '{"session_id":"c2","transcript_path":"%s","tool_name":"read","tool_input":{}}' "$T/ctx-300.jsonl" | HK_HOOK_FORMAT=devin node "$HARN/bin/hh.js" post 2>&1)" "systemMessage"
+eq "a small context says nothing" "$(pc c1 "$T/ctx-40.jsonl")" ""
+has "after a compaction the warnings start again" "$(pc c1 "$T/ctx-300.jsonl")" "CONTEXT ~300k"
+hk v5a log "context ping" >/dev/null
+has "the session's size travels with the heartbeat" "$(git -C "$T/v5.git" show hackathon-state:COST.md | grep '^| @vera ')" "ctx:300000:"
+has "a cap under Claude Code's minimum is refused" "$(hk v5a config set context_cap=50000 2>&1)" "bad value"
+has "so is nonsense" "$(hk v5a config set context_cap=lots 2>&1)" "bad value"
+o=$(hk v5a config set context_cap=200k); has "config set says what it does" "$o" "compacts there by itself"
+eq "context_cap=200k is kept as tokens" "$(hk v5a config get context_cap)" 200000
+SL="$T/v5a/.claude/settings.local.json"; acw(){ node -p 'const s = require(process.argv[1]); "autoCompactWindow" in s ? s.autoCompactWindow : "unset"' "$1"; }
+eq "it is Claude Code's auto-compact window, in your own settings file" "$(acw "$SL")" 200000
+o=$(pc c3 "$T/ctx-190.jsonl"); has "under the cap: Claude Code compacts by itself" "$o" "compacts this session by itself at 200k"; hasnt "and the human isn't told to" "$o" "systemMessage"
+o=$(pc c4 "$T/ctx-300.jsonl"); has "a session that outgrew the cap before it was set: the human is told" "$o" "systemMessage"; hasnt "without the hint to set one" "$o" "hk config set context_cap"
+hk v5b sync >/dev/null; (cd "$T/v5b" && bash .hackathon/bin/hk session-start </dev/null >/dev/null 2>&1)
+eq "a teammate's clone follows at their next session" "$(acw "$T/v5b/.claude/settings.local.json")" 200000
+hk v5a config set context_cap=off >/dev/null; [ ! -e "$SL" ] && ok "off takes it out again (and leaves no empty file)" || no "off takes it out again" "$(cat "$SL")"
+printf '{"effortLevel": "high"}\n' > "$SL"; hk v5a config set context_cap=200k >/dev/null; hk v5a config set context_cap=off >/dev/null
+eq "off keeps the rest of your file" "$(cat "$SL" | tr -d ' \n')" '{"effortLevel":"high"}'
+printf '{"autoCompactWindow": 500000}\n' > "$SL"; hk v5a config set context_cap=150000 >/dev/null; eq "a window you set yourself stays" "$(acw "$SL")" 500000
+hk v5a config set context_cap=off >/dev/null; eq "and off leaves it alone too" "$(acw "$SL")" 500000; rm -f "$SL" "$V/.hh/ctx"
+# hk cost --why: where the usage went, from Claude Code's own logs
+CC5="$T/ccfg5"; TD5="$CC5/projects/$(printf '%s' "$(cd "$T/v5a" && pwd -P)" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$TD5"
+node -e 'const o = []; for (let i = 0; i < 80; i++) o.push(JSON.stringify({ type: "assistant", timestamp: "2026-01-01T00:" + String(i % 60).padStart(2, "0") + ":00.000Z", message: { id: "msg_" + i, model: "claude-opus-5-5", usage: { input_tokens: 5, cache_creation_input_tokens: 4000, cache_read_input_tokens: 150000 + i * 4000, output_tokens: 300 }, content: [{ type: "tool_use", id: "tu_" + i, name: "Read", input: {} }] } })); console.log(o.join("\n"))' > "$TD5/sess.jsonl"
+why(){ (cd "$T/v5a" && CLAUDE_CONFIG_DIR="$CC5" bash .hackathon/bin/hk cost --why 2>&1); }
+o=$(why); has "why: most of it was re-reading the conversation" "$o" "% re-reading the conversation on every turn"
+has "why: how large the context got" "$o" "largest 470k"
+has "why: holding the context comes first" "$o" "1. Hold the context."
+has "why: with the command" "$o" "hk config set context_cap=200k"
+has "why: the saving is a replay with the compactions charged" "$o" "Replayed with a compaction at 200k tokens (3 of them, each one charged)"
+has "why: the main session's model" "$o" "Model: the main session ran on Opus for 100%"
+has "why: one tool call a turn" "$o" "Batching: 100% of turns came one tool call at a time"
+has "why: outside a recorded project it says so" "$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$T/nowhere" bash .hackathon/bin/hk cost --why 2>&1)" "No Claude Code sessions recorded"
+
 echo "# v5: each other's usage, at no extra cost"
 mkdir -p "$V/.cost" "$V/.hh"; rm -f "$V/.hh/cost-total" "$V/.hh/tokens"
 printf 'claude-sonnet-4-5\t1000\t2000\t30000\t4600\nclaude-opus-4-1\t10\t20\t300\t1200\n' > "$V/.cost/s1.tsv"
@@ -1773,7 +1816,10 @@ has "hk ui again: the one that is running" "$(hk v5a ui)" ":$P/"
 eq "no token, no page" "$(curl -s -o /dev/null -w '%{http_code}' "$U/")" 401
 eq "a wrong token neither" "$(curl -s -o /dev/null -w '%{http_code}' "$U/?t=abc")" 401
 has "the page" "$(curl -s "$U/?t=$K")" "<title>Claudhino</title>"
-st=$(curl -s -H "X-HK-Token: $K" "$U/api/state")
+printf '260000 %s\n' "$(date +%s)" > "$V/.hh/ctx"
+st=$(curl -s -H "X-HK-Token: $K" "$U/api/state"); rm -f "$V/.hh/ctx"
+has "usage: how big my session is" "$st" '"ctx":{"tokens":260000,'
+
 has "state: who I am" "$st" '"me":"vera"'; has "state: the tasks" "$st" '"id":"c1"'; has "state: teammates and their versions" "$st" '"ver":"5.'
 has "state: the feed, dated by the day marks" "$st" '"verb":"CLAIM-FILE"'
 has "usage: my own numbers, read live from this machine" "$st" '"name":"@vera","usd":3.75,"models":[{"model":"opus","out":1200,"in":330},{"model":"sonnet","out":5000,"in":33000}],"out":6200,"in":33330,"ageMin":0,"live":true'
