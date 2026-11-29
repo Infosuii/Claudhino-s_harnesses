@@ -12,7 +12,7 @@
   --design-text: #141413; --design-text-muted: #5E5D59; --design-text-faint: #7F7E77;
   --design-border: #E1DED3; --design-border-control: #8F8D83;
   --design-accent: #2B5C92; --design-accent-soft: #D5E1EF; --design-accent-mid: #7FA3CC; --design-on-accent: #FAF9F5;
-  --design-danger: #B0502D; --design-danger-bg: #F2DBCF; --design-sand: #E7D9C1;
+  --design-danger: #B0502D; --design-danger-bg: #F2DBCF; --design-sand: #E7D9C1; --design-ochre: #B58B3D;
   --design-focus: #2B5C92;
   --design-font-display: "Tiempos Headline", "Tiempos Text", "Anthropic Serif", "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --design-font-body: "Styrene B", "Styrene A", "Anthropic Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
@@ -24,14 +24,14 @@
   --design-text: #FAF9F5; --design-text-muted: #B4B2A8; --design-text-faint: #8F8D85;
   --design-border: #3B3A37; --design-border-control: #77756D;
   --design-accent: #8FB6E3; --design-accent-soft: #2B3D52; --design-accent-mid: #5B82AE; --design-on-accent: #141413;
-  --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-focus: #8FB6E3; } }
+  --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-ochre: #D0A95C; --design-focus: #8FB6E3; } }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --design-canvas: #1F1E1D; --design-surface: #262624; --design-surface-2: #30302E;
   --design-text: #FAF9F5; --design-text-muted: #B4B2A8; --design-text-faint: #8F8D85;
   --design-border: #3B3A37; --design-border-control: #77756D;
   --design-accent: #8FB6E3; --design-accent-soft: #2B3D52; --design-accent-mid: #5B82AE; --design-on-accent: #141413;
-  --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-focus: #8FB6E3; }
+  --design-danger: #E48D6C; --design-danger-bg: #4A2E24; --design-sand: #4B4334; --design-ochre: #D0A95C; --design-focus: #8FB6E3; }
 
 * { box-sizing: border-box; }
 html { background: var(--design-canvas); color: var(--design-text); font: 14px/1.45 var(--design-font-body); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
@@ -110,6 +110,21 @@ input, select { background: var(--design-surface); border: 1px solid var(--desig
 .urow .bar-f { display: block; height: 100%; border-radius: 2px; background: var(--design-accent); }
 .urow .n { text-align: right; }
 .urow .sub { grid-column: 1 / -1; color: var(--design-text-muted); font-size: 13px; }
+.ringwrap { position: relative; display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 14px; align-items: center; }
+.ring { width: 124px; height: 124px; overflow: visible; }
+.ring-bg { fill: none; stroke: var(--design-surface-2); stroke-width: 13; }
+.seg { fill: none; stroke-width: 13; cursor: pointer; transition: stroke-width .12s ease-out; outline: none; }
+.seg:hover, .seg.on { stroke-width: 20; }
+.seg:focus-visible { stroke-width: 20; }
+.ring-n { font: 400 20px var(--design-font-display); fill: var(--design-text); }
+.ring-l { font: 10px var(--design-font-body); fill: var(--design-text-muted); }
+.legend { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.legend li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px; align-items: baseline; padding: 4px 6px; border-radius: 4px; cursor: default; }
+.legend li.on { background: var(--design-surface-2); }
+.legend .sw { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.pop { position: absolute; left: 0; right: 0; top: 100%; margin-top: 8px; z-index: 2;   /* pops out under the ring, the width of the card */ background: var(--design-surface); border: 1px solid var(--design-border-control); border-radius: 8px; padding: 10px 12px; font-size: 13px; box-shadow: 0 8px 22px rgba(20, 20, 19, .12); pointer-events: none; }
+.pop b { display: block; margin-bottom: 3px; } .pop span { display: block; color: var(--design-text-muted); }
+@media (prefers-reduced-motion: reduce) { .seg { transition: none; } }
 details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--design-border); }
 summary { cursor: pointer; color: var(--design-text-muted); font-size: 13px; }
 .needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -263,7 +278,8 @@ const T = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) for (const k in props) { if (k === 'class') e.className = props[k]; else if (k === 'on') for (const ev in props.on) e.addEventListener(ev, props.on[ev]); else if (props[k] !== undefined && props[k] !== false) e.setAttribute(k, props[k]); }
   for (const k of kids) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
-let S = null, tab = 'log', flt = 'all', sel = '', hoId = '', busy = false, live = false;
+let S = null, tab = 'log', flt = 'all', sel = '', hoId = '', busy = false, live = false, hoverUsage = '';
+const svg = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
 const dur = m => m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
 const ago = m => m === null ? 'never' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + ' d ago';
@@ -445,17 +461,36 @@ function renderUsage(s) {   // who has used how much; read from the board, so lo
   $('usageTotal').textContent = !any ? '' : (u.totalUsd !== null ? '$' + u.totalUsd.toFixed(2) + (u.budget ? ' of $' + u.budget : '') + ', ' : '') + tok(u.totalOut) + ' out';
   $('usageMore').hidden = !any;
   if (!any) { box.append(el('p', { class: 'empty' }, 'No usage reported yet. Claude Code counts it when a turn ends; Devin and Codex do not expose theirs.')); return; }
-  const max = Math.max(1, ...u.people.map(p => p.out)), rows = el('div');
-  for (const p of u.people.slice().sort((a, b) => b.out - a.out)) {
-    const parts = [];
-    if (p.usd !== null) parts.push('$' + p.usd.toFixed(2));
-    if (p.models.length) parts.push(p.models.map(m => m.model + ' ' + tok(m.out)).join(', ') + ' out');
-    if (!parts.length) parts.push('nothing reported'); else if (!p.live) parts.push('as of ' + ago(p.ageMin));
-    rows.append(el('div', { class: 'urow' }, el('span', null, el('span', { class: 'who' }, p.name), p.name === '@' + s.me ? ' (you)' : ''),
-      el('span', { class: 'bar-t', role: 'img', 'aria-label': Math.round(p.out / max * 100) + '% of the largest' }, el('span', { class: 'bar-f', style: 'width:' + (p.out / max * 100) + '%' })),
-      el('span', { class: 'n' }, p.out ? tok(p.out) : (p.usd !== null ? '$' + p.usd.toFixed(2) : '')), el('span', { class: 'sub' }, parts.join(', '))));
-  }
-  box.append(rows);
+  // a ring: each teammate's share of the team's usage; hover or focus a part (or its name) for that person's numbers
+  const RING = ['var(--design-accent)', 'var(--design-danger)', 'var(--design-accent-mid)', 'var(--design-ochre)', 'var(--design-text-muted)', 'var(--design-sand)'];
+  const byTok = u.totalOut > 0, val = p => byTok ? p.out : (p.usd || 0), total = u.people.reduce((a, p) => a + val(p), 0) || 1;
+  const ppl = u.people.slice().sort((a, b) => val(b) - val(a)), shown = ppl.filter(p => val(p) > 0), gap = shown.length > 1 ? 2 : 0;
+  const pct = p => Math.round(val(p) / total * 100) + '%';
+  const R = 42, C = 2 * Math.PI * R, ring = svg('svg', { viewBox: '0 0 120 120', class: 'ring', role: 'group', 'aria-label': 'Share of the team\'s usage' });
+  ring.append(svg('circle', { cx: 60, cy: 60, r: R, class: 'ring-bg' }));
+  const pop = el('div', { class: 'pop', role: 'tooltip', hidden: '' }), legend = el('ul', { class: 'legend' }), marks = {};
+  const hide = () => { pop.hidden = true; hoverUsage = ''; for (const k in marks) for (const m of marks[k]) m.classList.remove('on'); };
+  const show = p => { hide(); hoverUsage = p.name; pop.textContent = ''; for (const m of marks[p.name] || []) m.classList.add('on');
+    const lines = [];
+    if (p.out) lines.push(tok(p.out) + ' output tokens, ' + pct(p) + ' of the team'); else if (p.usd === null) lines.push('Nothing reported yet');
+    if (p.usd !== null) lines.push('$' + p.usd.toFixed(2) + (p.out ? '' : ', ' + pct(p) + ' of the team'));
+    if (p.models.length) lines.push(p.models.map(m => m.model + ' ' + tok(m.out)).join(', '));
+    if (p.in !== null && p.in > 0) lines.push(tok(p.in) + ' input tokens, cache included');
+    if (p.out || p.usd !== null) lines.push(p.live ? 'This machine, now' : 'As of ' + ago(p.ageMin));
+    pop.append(el('b', null, p.name + (p.name === '@' + s.me ? ' (you)' : '')), ...lines.map(l => el('span', null, l))); pop.hidden = false; };
+  const hover = (node, p) => { (marks[p.name] = marks[p.name] || []).push(node); node.addEventListener('mouseenter', () => show(p)); node.addEventListener('mouseleave', hide); node.addEventListener('focus', () => show(p)); node.addEventListener('blur', hide); };
+  let off = 0;
+  shown.forEach((p, i) => { const len = val(p) / total * C, vis = Math.max(0.5, len - gap); p.colour = RING[i % RING.length];
+    const seg = svg('circle', { cx: 60, cy: 60, r: R, class: 'seg', stroke: p.colour, 'stroke-dasharray': vis + ' ' + (C - vis), 'stroke-dashoffset': -off, transform: 'rotate(-90 60 60)', tabindex: 0,
+      'aria-label': p.name + ', ' + (byTok ? tok(p.out) + ' output tokens, ' : '') + (p.usd !== null ? '$' + p.usd.toFixed(2) + ', ' : '') + pct(p) + ' of the team' });
+    hover(seg, p); ring.append(seg); off += len; });
+  const mid = svg('text', { x: 60, y: 59, 'text-anchor': 'middle', class: 'ring-n' }); mid.textContent = byTok ? tok(u.totalOut) : '$' + (u.totalUsd || 0).toFixed(2);
+  const sub = svg('text', { x: 60, y: 74, 'text-anchor': 'middle', class: 'ring-l' }); sub.textContent = byTok ? 'tokens out' : 'spent';
+  ring.append(mid, sub);
+  for (const p of ppl) { const li = el('li', null, el('span', { class: 'sw', style: 'background:' + (p.colour || 'var(--design-border)') }), el('span', null, el('span', { class: 'who' }, p.name), p.name === '@' + s.me ? ' (you)' : ''), el('span', { class: 'n' }, val(p) > 0 ? pct(p) : ''));
+    hover(li, p); legend.append(li); }
+  box.append(el('div', { class: 'ringwrap' }, ring, legend, pop));
+  if (hoverUsage) { const p = ppl.find(x => x.name === hoverUsage); if (p) show(p); else hoverUsage = ''; }   // the page redraws under the pointer: keep the popout up
   if (u.nightBudget && u.noUsd.length) box.append(el('p', { class: 'note', style: 'margin-top:8px' }, 'The night budget of $' + u.nightBudget + ' cannot see ' + u.noUsd.join(', ') + ': no dollar figure comes from their status line.'));
   const ins = u.people.filter(p => p.in !== null && p.in > 0);
   if (u.tasks.length) more.append(el('p', { class: 'sub-h' }, 'Finished tasks that took the most'),
