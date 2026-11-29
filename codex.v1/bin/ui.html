@@ -68,6 +68,10 @@ input, select { background: var(--design-surface); border: 1px solid var(--desig
 /* top bar: the project in the display face, the connection and the few global actions */
 .bar { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
 .bar h1 { font: 500 26px/1.15 var(--design-font-display); letter-spacing: -0.01em; }
+.brand { all: unset; cursor: pointer; } .brand:focus-visible { outline: 2px solid var(--design-focus); outline-offset: 3px; }
+dialog { background: var(--design-surface); color: var(--design-text); border: 1px solid var(--design-border-control); border-radius: var(--design-radius-panel); padding: 16px 18px; width: min(420px, calc(100% - 32px)); }
+dialog::backdrop { background: rgba(20, 20, 19, .4); }
+dialog h2 { font: 600 13px/1.3 var(--design-font-body); margin-bottom: 12px; }
 .bar .pitch { color: var(--design-text-muted); flex: 1 1 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .pitch b { color: var(--design-text); font-weight: 600; margin-right: 6px; }
 .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
@@ -199,7 +203,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospac
 </head>
 <body class="phase-none">
 <header class="bar">
-  <h1>Claudhino</h1>
+  <h1><button id="brand" class="brand" title="Settings">Claudhino</button></h1>
   <p class="pitch"><b id="project"></b> <span id="pitch"></span></p>
   <div class="tools">
     <span class="conn" id="conn" role="status"></span>
@@ -287,6 +291,11 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospac
     <ul class="hist" id="guard"></ul>
   </section>
 </main>
+<dialog id="settings" aria-labelledby="h-settings">
+  <h2 id="h-settings">Settings</h2>
+  <div class="mode"><div>Larp mode<span>The dashboard as a terminal: greens on black, one monospace face.</span></div><div class="ctl"><button id="larp" aria-pressed="false">Turn on</button></div></div>
+  <div class="acts" style="justify-content:flex-end;margin-bottom:0"><button id="settingsClose" class="primary">Done</button></div>
+</dialog>
 <div id="said" hidden role="status"></div>
 
 <script>
@@ -553,14 +562,20 @@ $('say').onsubmit = async e => { e.preventDefault(); const k = $('sayKind').valu
   const r = await hk(a, { btn: e.submitter, doing: 'Posting' }); if (r && r.code !== 1) $('sayText').value = ''; };
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; for (const x of document.querySelectorAll('[data-tab]')) x.setAttribute('aria-pressed', String(x === b)); if (S) renderFeed(S); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('handoff').hidden) { $('handoff').hidden = true; hoId = ''; } else if (!$('add').hidden) $('add').hidden = true; } });
-// three looks for the same page: light, dark, and "larp" (a terminal: green on black, monospace). The button names the next one.
-const THEMES = ['light', 'dark', 'larp'];
-const theme = () => { const t = document.documentElement.dataset.theme; return THEMES.includes(t) ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; };
-const nextTheme = () => THEMES[(THEMES.indexOf(theme()) + 1) % THEMES.length];
-const themeBtn = () => { const n = nextTheme(); $('theme').textContent = n[0].toUpperCase() + n.slice(1); $('theme').setAttribute('aria-label', 'Switch to the ' + n + ' look'); };
-try { const t = localStorage.getItem('hk-theme'); if (THEMES.includes(t)) document.documentElement.dataset.theme = t; } catch (e) {}
-$('theme').onclick = () => { const t = nextTheme(); document.documentElement.dataset.theme = t; try { localStorage.setItem('hk-theme', t); } catch (e) {} themeBtn(); };
-themeBtn(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeBtn);
+// Two looks, switched from the top bar: light and dark. A third, "larp" (the page as a terminal), is switched on and off in the
+// settings, which open when you click the name.
+const stored = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const base = () => { const t = stored('hk-theme'); return t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; };
+const larpOn = () => stored('hk-larp') === '1';
+const applyTheme = () => { document.documentElement.dataset.theme = larpOn() ? 'larp' : base();
+  const other = base() === 'dark' ? 'Light' : 'Dark'; $('theme').textContent = other; $('theme').setAttribute('aria-label', 'Switch to the ' + other.toLowerCase() + ' look');
+  $('larp').textContent = larpOn() ? 'Turn off' : 'Turn on'; $('larp').setAttribute('aria-pressed', String(larpOn())); };
+$('theme').onclick = () => { save('hk-theme', base() === 'dark' ? 'light' : 'dark'); save('hk-larp', '0'); applyTheme(); };   // it always changes what you see: larp steps aside
+$('larp').onclick = () => { save('hk-larp', larpOn() ? '0' : '1'); applyTheme(); };
+$('brand').onclick = () => $('settings').showModal();
+$('settingsClose').onclick = () => $('settings').close();
+applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
 if (!T) said('This page needs the link that hk ui opens. Run hk ui in your terminal.', 'bad');
 else { const es = new EventSource('/api/events?t=' + encodeURIComponent(T));
