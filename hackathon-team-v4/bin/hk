@@ -370,11 +370,11 @@ apply_lean(){ # make this clone's .claude/settings.local.json match lean + lean_
 # context_cap=200000 has Claude Code compact there by itself (its autoCompactWindow setting); the harness carries the rules, the
 # board and a handoff note across. Opt-in like lean_settings, and yours only: .claude/settings.local.json, where you set none yourself.
 apply_cap(){
-  local want; want=$(cfg context_cap); [ "$(rf "$H/.cap-applied")" = "$want" ] && return 0
+  local want; want=$(cfg context_cap); [ "$(rf "$H/.hh/cap-applied")" = "$want" ] && return 0
   command -v node >/dev/null 2>&1 || return 0
   mkdir -p "$H/.hh" || return 0; if [ "$want" != off ]; then mkdir -p "$ROOT/.claude" || return 0; fi
   node "$PLUGIN/templates/merge-json.js" "$ROOT/.claude/settings.local.json" - "cap=$want" "manifest=$H/.hh/cap-added.json" >/dev/null 2>&1 \
-    && echo "$want" > "$H/.cap-applied"; return 0; }
+    && echo "$want" > "$H/.hh/cap-applied"; return 0; }
 USAGE_AWK='function num(k,   r) { if (match($0, "\"" k "\":[0-9]+")) { r = substr($0, RSTART, RLENGTH); sub(/.*:/, "", r); return r + 0 } return 0 }
     { if (T != "" && match($0, /"timestamp":"[^"]*"/) && substr($0, RSTART + 13, 19) > T) next   # T: only what happened up to then (UTC, to the second)
       m = "?"; if (match($0, /"model":"[^"]*"/)) { m = substr($0, RSTART + 9, RLENGTH - 10) }
