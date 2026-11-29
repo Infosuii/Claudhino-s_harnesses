@@ -7,4 +7,5 @@ Mode: $ARGUMENTS (empty = quick). Run each step that applies to this repo; skip 
 2. full only: `npm run build` (or the stack's build); tests if a test script exists (`npm test -- --run` / `pytest -q`).
 3. Secrets: `git diff HEAD | grep -nE '(AKIA|ghp_|github_pat_|sk-(ant-)?[A-Za-z0-9_-]{20}|sk_live_|xox[bp]-|BEGIN [A-Z ]*PRIVATE KEY|discord(app)?\.com/api/webhooks)'` must print nothing; `git status --porcelain` must not list .env files.
 4. Diff review: `git diff --stat HEAD` and skim the diff for leftovers (debug prints, commented-out blocks, TODOs on the demo path, new `FAKE:` markers that need a pitch note).
-5. Report in at most 8 lines: one PASS/FAIL line per step with the first error (file:line), then the verdict. On FAIL fix only what's in your files; build errors you can't fix in 2 tries go to `/hackathon:build-fix`.
+5. Record the verdict: `hk verify-mark pass` when every step passed, else `hk verify-mark fail` (the handoff gate reads it; run it after the final commit, since a new commit or edit needs a new mark).
+6. Report in at most 8 lines: one PASS/FAIL line per step with the first error (file:line), then the verdict. On FAIL fix only what's in your files; build errors you can't fix in 2 tries go to `/hackathon:build-fix`.

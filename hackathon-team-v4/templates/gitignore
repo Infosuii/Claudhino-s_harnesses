@@ -4,6 +4,7 @@
 .hackathon/.seen
 .hackathon/.ucur
 .hackathon/.fetched
+.hackathon/.gitcfg
 .hackathon/.lock/
 .hackathon/.cur.lock/
 .hackathon/.beat
@@ -24,6 +25,9 @@
 .hackathon/.flail/
 .hackathon/.lean-applied
 .hackathon/fleet/
+.hackathon/.verified
+.hackathon/.design-checked
+.hackathon/.design-alarm
 .hackathon/MAP.md
 .hackathon/dev.log
 .hackathon/dev.pid

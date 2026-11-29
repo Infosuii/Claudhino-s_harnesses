@@ -1306,4 +1306,279 @@ hk f1 config profile comms >/dev/null; has "comms keeps the team memory" "$(hk f
 has "team rules teach hk remember" "$(cat "$HARN/rules/team.md")" "hk remember"
 has "the builder remembers gotchas" "$(cat "$HARN/agents/builder.md")" "hk remember"
 has "postmortem reads the memory" "$(cat "$HARN/commands/postmortem.md")" "hk memory"
+echo "# v4.4: prompt hook, task size routing, token budgets"
+has "hooks wire one prompt hook" "$(cat "$HARN/hooks/hooks.json")" 'hk\" prompt'
+hasnt "clock and peek are no longer separate prompt hooks" "$(cat "$HARN/hooks/hooks.json")" 'hk\" peek'
+eq "prompt silent when nothing is new" "$(hk carol prompt)" ""
+has "add --size records the size" "$(hk alice add sz1 x/ --size h)" "ADDED sz1 (size h)"
+has "size shows the model" "$(hk alice size sz1)" "deep agent"
+has "size can be changed" "$(hk alice size sz1 s)" "SIZE sz1 s"
+has "size s routes to haiku" "$(hk alice size sz1)" "haiku"
+eq "bad size refused" "$(hkrc alice size sz1 xl)" 1
+eq "add --size bad refused" "$(hkrc alice add sz2 y/ --size big)" 1
+eq "size on unknown task refused" "$(hkrc alice size nope s)" 1
+has "claim prints the route" "$(hk alice claim sz1)" "ROUTE: size s -> haiku"
+hk alice add sz3 z/ >/dev/null; hasnt "no size: no route line" "$(hk alice claim sz3)" "ROUTE:"
+hk alice config set route=off >/dev/null; hk alice add sz4 w/ --size m >/dev/null; hasnt "route=off: no route line" "$(hk alice claim sz4)" "ROUTE:"
+hk alice config set route=on >/dev/null
+has "TASKMETA.md travels on the board branch" "$(git -C "$T/remote.git" show hackathon-state:TASKMETA.md)" "sz1"
+has "budget accepts k suffix" "$(hk alice budget sz1 200k)" "BUDGET sz1 200000"
+has "budget reads back" "$(hk alice budget sz1)" "200k"
+eq "bad budget refused" "$(hkrc alice budget sz1 lots)" 1
+mkdir -p "$T/alice/.hackathon/.cost"; echo "1000 5000" > "$T/alice/.hackathon/.cost/claim-sz1.snap"
+hk alice budget sz1 1 >/dev/null; hk alice budget sz1 off >/dev/null
+has "budget off" "$(hk alice budget sz1)" "no budget"
+# over-budget warning: budget below what the transcripts show since the claim
+hk alice budget sz1 100 >/dev/null
+rm -f "$T/alice/.hackathon/.budget-warn" "$T/alice/.hackathon/.cost/budget-warned-sz1"
+printf 'claude-sonnet-5\t10\t0\t0\t5000\n' > "$T/alice/.hackathon/.cost/s0.tsv"; : > "$T/tp.jsonl"
+printf '{"transcript_path":"%s"}' "$T/tp.jsonl" | hk alice _cost >/dev/null
+has "over budget: the Stop hook queues a warning" "$(cat "$T/alice/.hackathon/.budget-warn" 2>/dev/null)" "BUDGET: sz1 has used 4k output tokens, over its 100 budget"
+printf '{"transcript_path":"%s"}' "$T/tp.jsonl" | hk alice _cost >/dev/null; eq "warned once per task" "$(grep -c 'sz1' "$T/alice/.hackathon/.budget-warn")" 1
+hk alice prompt >/dev/null; rm -f "$T/alice/.hackathon/.cost/s0.tsv" "$T/alice/.hackathon/.cost/tp.tsv"
+printf '%s\n' "BUDGET: sz1 test warning" > "$T/alice/.hackathon/.budget-warn"
+has "prompt delivers a budget warning" "$(hk alice prompt)" "BUDGET: sz1 test warning"
+eq "budget warning delivered once" "$(hk alice prompt)" ""
+
+echo "# learning: lesson candidates, budget_action"
+CF="$T/alice/.hackathon/.lesson-candidates"; rm -f "$CF"
+hk alice add lc1 x/ >/dev/null; hk alice claim lc1 >/dev/null; hk alice release lc1 >/dev/null
+has "release records a candidate" "$(cat "$CF" 2>/dev/null)" "Task lc1 was claimed and then released"
+hk alice claim lc1 >/dev/null; hk alice release lc1 >/dev/null; eq "candidates are deduped" "$(grep -c lc1 "$CF")" 1
+hk alice claim lc1 >/dev/null; hk alice done lc1 >/dev/null
+has "reopen refuses a task that is not done" "$(hk alice reopen sz3)" "not done"
+has "reopen works" "$(hk alice reopen lc1)" "REOPENED lc1"
+has "reopen records a candidate" "$(cat "$CF")" "lc1 was marked done and had to be reopened"
+has "reopen puts the task back to todo" "$(remote_board | grep lc1)" "todo"
+rm -f "$T/alice/.hackathon/.flail/"*
+fj='{"session_id":"sl","tool_name":"Bash","tool_input":{"command":"make lcfail"}}'
+printf '%s' "$fj" | hk alice flail >/dev/null; printf '%s' "$fj" | hk alice flail >/dev/null
+has "flail guard records a candidate" "$(cat "$CF")" "flail guard fired"
+o=$(hk alice lessons --candidates); has "lessons --candidates lists numbered" "$o" "1. "; has "candidates list says nothing saved yet" "$o" "nothing is saved"
+LF="$T/xdg/hackathon-harness/LESSONS.md"; before=$(wc -l < "$LF" 2>/dev/null || echo 0)
+eq "listing candidates saves no lessons" "$(wc -l < "$LF" 2>/dev/null || echo 0)" "$before"
+eq "accept needs a number" "$(hkrc alice lesson --accept x)" 1
+eq "accept out of range refused" "$(hkrc alice lesson --accept 99)" 1
+n0=$(wc -l < "$CF" | tr -d ' '); want=$(sed -n 1p "$CF")
+has "accept saves the lesson" "$(hk alice lesson --accept 1)" "lesson saved"
+has "accepted candidate is now a lesson" "$(tail -n 1 "$LF")" "$want"
+eq "accepted candidate leaves the list" "$(wc -l < "$CF" | tr -d ' ')" "$((n0 - 1))"
+i=0; while [ $i -lt 60 ]; do echo "filler $i" >> "$CF"; i=$((i+1)); done
+hk alice claim lc1 >/dev/null; hk alice release lc1 >/dev/null
+eq "candidates capped at 50" "$(wc -l < "$CF" | tr -d ' ')" 50
+has "newest candidate kept after cap" "$(tail -n 1 "$CF")" "lc1"
+has "postmortem reads the candidates" "$(cat "$HARN/commands/postmortem.md")" "hk lessons --candidates"
+# budget_action
+eq "budget_action defaults to warn" "$(hk alice config get budget_action)" "warn"
+eq "budget_action bad value refused" "$(hkrc alice config set budget_action=auto)" 1
+has "budget_action release accepted" "$(hk alice config set budget_action=release)" "budget_action"
+bover(){ hk alice claim lc2 >/dev/null 2>&1; echo "1000 5000" > "$T/alice/.hackathon/.cost/claim-lc2.snap"
+  hk alice budget lc2 100 >/dev/null; rm -f "$T/alice/.hackathon/.budget-warn" "$T/alice/.hackathon/.cost/budget-warned-lc2"
+  printf 'claude-sonnet-5\t10\t0\t0\t5000\n' > "$T/alice/.hackathon/.cost/s0.tsv"
+  printf '{"transcript_path":"%s"}' "$T/tp.jsonl" | hk alice _cost >/dev/null; sleep 2; }
+hk alice add lc2 y/ >/dev/null
+D2="$T/alice/.hackathon/deadline"; cp "$D2" "$T/deadline.bak" 2>/dev/null
+echo "YYYY-MM-DDTHH:MM" > "$D2"; bover
+w=$(cat "$T/alice/.hackathon/.budget-warn"); has "over budget still warns" "$w" "BUDGET: lc2"; hasnt "no deadline: no cut hint" "$w" "run /hackathon:cut"
+has "over budget records a candidate" "$(cat "$CF")" "lc2 went over its"
+has "release mode logs BUDGET-OVER on the board" "$(remote_log)" "BUDGET-OVER lc2"
+eq "release mode never releases the task" "$(remote_board | grep lc2 | grep -c todo)" 0
+fmt2 $(( $(date +%s) + 3600 )) > "$D2"; bover; has "deadline within polish_at: cut hint" "$(cat "$T/alice/.hackathon/.budget-warn")" "run /hackathon:cut"
+fmt2 $(( $(date +%s) + 20*3600 )) > "$D2"; bover; hasnt "deadline far away: no cut hint" "$(cat "$T/alice/.hackathon/.budget-warn")" "run /hackathon:cut"
+hk alice config set budget_action=off >/dev/null; n=$(remote_log | grep -c "BUDGET-OVER"); bover
+eq "budget_action=off: no warning" "$(cat "$T/alice/.hackathon/.budget-warn" 2>/dev/null)" ""
+eq "budget_action=off: nothing logged" "$(remote_log | grep -c "BUDGET-OVER")" "$n"
+hk alice config set budget_action=warn >/dev/null; n=$(remote_log | grep -c "BUDGET-OVER"); bover
+has "warn mode warns" "$(cat "$T/alice/.hackathon/.budget-warn")" "BUDGET: lc2"; eq "warn mode logs nothing on the board" "$(remote_log | grep -c "BUDGET-OVER")" "$n"
+rm -f "$T/alice/.hackathon/.cost/s0.tsv"; [ -f "$T/deadline.bak" ] && cp "$T/deadline.bak" "$D2"
+echo "# quality gates: handoff gate, demo regression, design drift"
+git init -q --bare "$T/qg.git"; git -C "$T/seed" push -q "$T/qg.git" main
+git clone -q "$T/qg.git" "$T/qg"; hk qg init gina >/dev/null
+fmtu(){ if date -u -d @0 >/dev/null 2>&1; then date -u -d "@$1" +%H:%M; else date -u -r "$1" +%H:%M; fi; }
+qgc(){ (cd "$T/qg" && echo "$1" >> gate.txt && git add gate.txt && git commit -qm "$1"); }
+hk qg add g1 api/ >/dev/null; hk qg add g2 api/ >/dev/null; hk qg add g3 api/ >/dev/null; hk qg claim g1 >/dev/null; hk qg claim g2 >/dev/null; hk qg claim g3 >/dev/null
+eq "handoff_gate defaults off" "$(hk qg config get handoff_gate)" off
+eq "gate off: done needs no verify" "$(hkrc qg done g1 a:1)" 0
+hk qg config set handoff_gate=on >/dev/null
+eq "bad handoff_gate value refused" "$(hkrc qg config set handoff_gate=maybe)" 1
+has "gate on: done refused without a stamp" "$(hk qg done g2 a:1)" "GATE: g2 not marked done"
+hasnt "refused done changes nothing" "$(remote_board 2>/dev/null; git -C "$T/qg.git" show hackathon-state:BOARD.md)" "| g2 | @gina | done"
+eq "refusal exits 1" "$(hkrc qg done g2 a:1)" 1
+eq "verify-mark needs pass|fail" "$(hkrc qg verify-mark maybe)" 1
+has "verify-mark pass" "$(hk qg verify-mark pass)" "verify pass recorded"
+eq "gate on + pass: done allowed" "$(hkrc qg done g2 a:1)" 0
+has "done recorded with its ref" "$(git -C "$T/qg.git" show hackathon-state:BOARD.md)" "| g2 | @gina | done | - | a:1 |"
+qgc one; has "new commit invalidates the pass" "$(hk qg done g3 a:1)" "HEAD moved"
+hk qg verify-mark fail >/dev/null; has "a FAIL stamp refuses" "$(hk qg done g3 a:1)" "FAILED"
+hk qg verify-mark pass >/dev/null; echo more >> "$T/qg/gate.txt"; has "edits after the pass refuse" "$(hk qg done g3 a:1)" "files changed since"
+git -C "$T/qg" checkout -q gate.txt; eq "back to the verified tree: allowed again" "$(hkrc qg done g3 a:1)" 0
+hk qg add g4 api/ >/dev/null; hk qg claim g4 >/dev/null; qgc two
+has "--no-gate skips with a log line" "$(hk qg done g4 b:2 --no-gate; git -C "$T/qg.git" show hackathon-state:LOG.md)" "GATE-SKIPPED g4"
+has "--no-gate still marks done, ref kept" "$(git -C "$T/qg.git" show hackathon-state:BOARD.md)" "| g4 | @gina | done | - | b:2 |"
+hk qg add g5 api/ >/dev/null; hk qg claim g5 >/dev/null; hk qg verify-mark pass >/dev/null
+hasnt "verified: --no-gate logs nothing extra" "$(hk qg done g5 --no-gate; git -C "$T/qg.git" show hackathon-state:LOG.md | grep -c 'GATE-SKIPPED g5')" "1"
+hk qg config profile careful >/dev/null; eq "profile careful turns the gate on" "$(hk qg config get handoff_gate)" on
+hk qg config profile crunch >/dev/null; eq "profile crunch turns it off" "$(hk qg config get handoff_gate)" off
+hk qg config profile sprint >/dev/null
+[ -f "$T/qg/.hackathon/.verified" ] && ok "stamp is a local file" || no "stamp is a local file"
+has "stamp is gitignored" "$(cat "$T/qg/.gitignore")" ".hackathon/.verified"
+
+echo "# quality gates: demo regression"
+qp(){ hk qg prompt | grep -v "^HACKATHON:"; }; Q=$T/qg/.hackathon; NOWE=$(date +%s)
+eq "no deadline: prompt stays quiet about the demo" "$(qp)" ""
+has "demo stale with no demo logged" "$(hk qg demo stale)" "no DEMO GREEN logged"
+eq "demo stale exits 1 when stale" "$(hkrc qg demo stale)" 1
+fmt $(( NOWE + 7200 )) > "$Q/deadline"
+has "polish phase, no demo yet: prompt nags" "$(qp)" "no DEMO GREEN logged"
+hk qg demo green http://x >/dev/null
+eq "fresh GREEN: quiet in the prompt" "$(qp)" ""; eq "fresh GREEN: demo stale exits 0" "$(hkrc qg demo stale)" 0
+eq "fresh GREEN: status has no demo line" "$(hk qg status | grep -c '^DEMO')" 0
+printf '%s @gina DEMO GREEN http://old\n' "$(fmtu $(( NOWE - 3*3600 )))" >> "$T/qg/.hackathon/state/LOG.md"
+o=$(qp); has "old GREEN: prompt warns with the age" "$o" "DEMO GREEN was 18"; has "limit shown" "$o" "limit 120m"
+has "old GREEN: status shows it" "$(hk qg status)" "DEMO GREEN was 18"
+hk qg config set demo_stale_min=240 >/dev/null; eq "demo_stale_min raises the limit" "$(qp)" ""
+hk qg config set demo_stale_min=120 >/dev/null
+fmt $(( NOWE + 20*3600 )) > "$Q/deadline"; eq "outside the polish phase: quiet" "$(qp)" ""; has "...but demo stale still answers" "$(hk qg demo stale)" "DEMO GREEN was"
+fmt $(( NOWE + 7200 )) > "$Q/deadline"
+# a GREEN committed more than a day ago: the HH:MM stamp alone would call it recent
+sed -i.bak '$d' "$T/qg/.hackathon/state/LOG.md" && rm -f "$T/qg/.hackathon/state/LOG.md.bak"
+printf '%s @gina DEMO GREEN http://ancient\n' "$(date -u +%H:%M)" >> "$T/qg/.hackathon/state/LOG.md"
+( cd "$T/qg/.hackathon/state" && git add -A && GIT_AUTHOR_DATE="$(( NOWE - 30*3600 )) +0000" GIT_COMMITTER_DATE="$(( NOWE - 30*3600 )) +0000" git commit -qm "old demo" )
+has "day-old GREEN with a fresh-looking stamp is stale" "$(qp)" "DEMO GREEN was 18"
+hk qg demo red "step 2 checkout 500" >/dev/null
+o=$(qp); has "RED: prompt says so" "$o" "DEMO RED (step 2 checkout 500)"; has "RED: status says so" "$(hk qg status)" "DEMO RED"
+hk qg demo green http://x >/dev/null; eq "GREEN again clears it" "$(qp)" ""
+echo "YYYY-MM-DDTHH:MM" > "$Q/deadline"
+
+echo "# quality gates: design drift"
+eq "no DESIGN.md: silent" "$(hk qg prompt)" ""
+printf '# Design\nStatus: LOCKED\nDirection: calm\n' > "$Q/DESIGN.md"
+has "locked, never checked: one nudge" "$(hk qg prompt)" "hasn't been checked"
+eq "...at most once an hour" "$(hk qg prompt)" ""
+has "design-mark records" "$(hk qg design-mark)" "design check recorded"
+eq "checked: quiet" "$(hk qg prompt)" ""
+echo "Palette: warm" >> "$Q/DESIGN.md"
+has "DESIGN.md changed after the check: drift line" "$(hk qg prompt)" "DESIGN DRIFT"
+eq "drift line throttled to once an hour" "$(hk qg prompt)" ""
+echo $(( $(date +%s) - 3700 )) > "$Q/.design-alarm"; has "after an hour it is said again" "$(hk qg prompt)" "DESIGN DRIFT"
+hk qg design-mark >/dev/null; eq "design-mark silences it and re-arms" "$(hk qg prompt)" ""
+echo "Type: serif" >> "$Q/DESIGN.md"; has "re-armed: next change alarms at once" "$(hk qg prompt)" "DESIGN DRIFT"
+rm -f "$Q/DESIGN.md"; eq "design-mark without DESIGN.md refused" "$(hkrc qg design-mark)" 1
+hk qg pause >/dev/null; echo "Status: LOCKED" > "$Q/DESIGN.md"; rm -f "$Q/.design-alarm"; eq "paused: silent" "$(hk qg prompt)" ""; hk qg resume >/dev/null
+echo "# doctor, repair and the offline queue"
+RS=$T/relseed; git init -q "$RS"; cd "$RS" || exit 1; printf 'x\n' > a.txt
+HK_ROOT="$RS" bash "$HARN/bin/hk" install-project --mcp none >/dev/null 2>&1; git add -A; git commit -qm init
+git init -q --bare "$T/rel.git"; git remote add origin "$T/rel.git"; git push -q -u origin main
+git clone -q "$T/rel.git" "$T/rel1"; git clone -q "$T/rel.git" "$T/rel2"
+o=$(hk rel1 doctor); rc=$?
+has "doctor before init: state line" "$o" "not set up yet"; has "doctor before init: git ok" "$o" "ok    git"; eq "doctor before init exits 0" "$rc" 0
+has "doctor reports awk" "$o" "board parsing works"; has "doctor reports bash" "$o" "ok    bash"
+printf 'not a date\n' > "$T/rel1/.hackathon/deadline"; has "doctor warns on a bad deadline" "$(hk rel1 doctor)" "WARN  deadline"
+printf '2099-01-01T10:00\n' > "$T/rel1/.hackathon/deadline"; has "doctor reads a good deadline" "$(hk rel1 doctor)" "ok    deadline"
+hk rel1 init rel1 >/dev/null; hk rel2 init rel2 >/dev/null
+o=$(hk rel1 doctor); has "doctor after init: state healthy" "$o" "checkout healthy"; has "doctor: everything pushed" "$o" "everything pushed"
+dp=$(bash -c 'echo $$')   # a pid that has already exited
+mkdir "$T/rel1/.hackathon/.cur.lock"; echo "$dp" > "$T/rel1/.hackathon/.cur.lock/pid"; echo "$dp" > "$T/rel1/.hackathon/.watch.pid"
+o=$(hk rel1 doctor); rc=$?
+has "doctor flags a dead lock with the fix" "$o" "WARN  lock .cur.lock"; has "doctor flags dead watch.pid" "$o" "WARN  watch.pid"; has "doctor names the fix" "$o" "Fix: hk repair"; eq "doctor WARN exits 0" "$rc" 0
+o=$(hk rel1 repair --check); has "repair --check lists the dead lock" "$o" "dead lock"; [ -d "$T/rel1/.hackathon/.cur.lock" ] && ok "repair --check changed nothing" || no "repair --check changed nothing"
+o=$(hk rel1 repair); has "repair removes dead locks" "$o" "dead lock"
+[ ! -e "$T/rel1/.hackathon/.cur.lock" ] && [ ! -e "$T/rel1/.hackathon/.watch.pid" ] && ok "dead lock and watch.pid gone" || no "dead lock and watch.pid gone"
+mv "$T/rel1/.hackathon/state" "$T/rel1/.hackathon/state.away"; o=$(hk rel1 doctor); rc=$?
+has "doctor FAILs on a missing state checkout" "$o" "FAIL  state"; eq "doctor FAIL exits 1" "$rc" 1; mv "$T/rel1/.hackathon/state.away" "$T/rel1/.hackathon/state"
+hk rel1 add r1 - >/dev/null; hk rel1 add r2 - >/dev/null; hk rel1 add r3 - >/dev/null
+W=$T/rel1/.hackathon/state
+printf '| r4 | - |\n| r5 | - | todo | - | x | extra |\n| r2 | @zed | doing | - | dup |\n' >> "$W/BOARD.md"
+printf '| r1 | 100 |\n| r1 | 200 |\n| r9 |\n' >> "$W/SEEN.md"
+o=$(hk rel1 repair --check); has "repair --check reports a short row" "$o" 'id "r4" had 2 columns'; has "repair --check reports a long row" "$o" 'id "r5" had 6 columns'
+has "repair --check reports duplicates" "$o" 'duplicate id "r2"'; has "repair reports SEEN.md too" "$o" "SEEN.md:"
+cp "$W/BOARD.md" "$T/board.before"; hk rel1 repair --check >/dev/null; cmp -s "$W/BOARD.md" "$T/board.before" && ok "repair --check leaves files alone" || no "repair --check leaves files alone"
+o=$(hk rel1 repair); rc=$?; has "repair commits via save" "$o" "REPAIRED"; eq "repair rc" "$rc" 0
+b=$(cat "$W/BOARD.md"); has "short row padded" "$b" "| r4 | - | - | - | - |"; hasnt "duplicate dropped (earlier row gone)" "$b" "| r2 | - | todo"
+has "duplicate keeps the last" "$b" "| r2 | @zed | doing | - | dup |"
+eq "no row has the wrong column count" "$(awk -F'|' 'NR>2 && NF!=7 {c++} END{print c+0}' "$W/BOARD.md")" 0
+eq "SEEN duplicate keeps the last" "$(grep -c '^| r1 |' "$W/SEEN.md")" 1; has "SEEN keeps 200" "$(cat "$W/SEEN.md")" "| r1 | 200 |"
+has "repair reached the remote" "$(git -C "$T/rel.git" show hackathon-state:BOARD.md)" "| r4 | - | - | - | - |"
+has "second repair finds nothing" "$(hk rel1 repair)" "nothing to repair"
+has "repair is on the log" "$(cat "$W/LOG.md")" "REPAIR"
+# offline queue: claim refused, log/note/done/add queue, sync pushes
+hk rel1 sync >/dev/null; hk rel1 claim r1 >/dev/null
+mv "$T/rel.git" "$T/rel.off"
+o=$(hk rel2 claim r3); rc=$?; has "offline claim refused" "$o" "OFFLINE"; eq "offline claim rc 1" "$rc" 1
+hasnt "offline claim not applied" "$(cat "$T/rel2/.hackathon/state/BOARD.md")" "| r3 | @rel2"
+o=$(hk rel1 log "queued line one"); rc=$?; has "offline log says queued" "$o" "queued"; eq "offline log rc 2" "$rc" 2
+o=$(hk rel1 note "@rel2 queued note"); has "offline note says queued" "$o" "queued"
+o=$(hk rel1 add r6 -); has "offline add says queued" "$o" "queued"
+o=$(hk rel1 "done" r1 x.txt:1); has "offline done says queued" "$o" "queued"; has "queued count shown" "$o" "waiting"
+has "doctor counts the unpushed commits" "$(hk rel1 doctor)" "not pushed yet"
+has "offline sync reports the queue" "$(hk rel1 sync)" "queued board update"
+eq "queued commits are local" "$(git -C "$T/rel1/.hackathon/state" log --oneline | grep -c 'queued\|log (\|note (\|add r6\|done r1')" 4
+mv "$T/rel.off" "$T/rel.git"
+has "sync pushes the queue" "$(hk rel1 sync)" "pushed pending"
+has "queued log reached the remote" "$(git -C "$T/rel.git" show hackathon-state:LOG.md)" "queued line one"
+has "queued done reached the remote" "$(git -C "$T/rel.git" show hackathon-state:BOARD.md)" "| r1 | @rel1 | done |"
+has "queued add reached the remote" "$(git -C "$T/rel.git" show hackathon-state:BOARD.md)" "| r6 |"
+has "doctor: queue drained" "$(hk rel1 doctor)" "everything pushed"
+# a queued edit goes out by itself on the next background fetch
+mv "$T/rel.git" "$T/rel.off"; hk rel1 log "queued line two" >/dev/null; mv "$T/rel.off" "$T/rel.git"
+rm -f "$T/rel1/.hackathon/.offline"   # the 45s offline back-off would otherwise skip the fetch
+hk rel1 _bgfetch; has "background fetch pushes the queue" "$(git -C "$T/rel.git" show hackathon-state:LOG.md)" "queued line two"
+echo "# coordination: file overlap warnings, hk next, hk digest"
+git init -q "$T/seed7"; cd "$T/seed7" || exit 1; HK_ROOT="$T/seed7" bash "$HARN/bin/hk" install-project >/dev/null 2>&1
+git add -A; git commit -qm init; git init -q --bare "$T/r7.git"; git remote add origin "$T/r7.git"; git push -q -u origin main
+git clone -q "$T/r7.git" "$T/ca"; git clone -q "$T/r7.git" "$T/cb"; hk ca init cara >/dev/null; hk cb init cole >/dev/null
+hk ca add c1 "files: src/api/, lib/util.ts; done: x" >/dev/null
+hk ca add c2 "files: src/api/users.ts; done: y" --size h >/dev/null
+hk ca add c3 "files: web/; done: z" --size s >/dev/null
+hk ca add c4 "files: lib/util.ts; done: w" --after c1 >/dev/null
+hk ca add c5 "files: docs; done: v" >/dev/null
+hk ca add c6 "no card here" >/dev/null
+hk ca claim c1 >/dev/null; hk cb sync >/dev/null
+o=$(hk cb claim c2); rc=$?
+eq "collision=refuse: claim of an overlapping task refused" "$rc" 1
+has "refusal names the other task and owner" "$o" "c1 (@cara)"
+has "refusal says nothing changed" "$o" "Nothing changed"
+eq "refused claim left the task free" "$(hk cb board | grep -c 'c2.*@cole')" 0
+has "same claim again goes through" "$(hk cb claim c2)" "CLAIMED c2"
+hk cb release c2 >/dev/null
+hk cb config set collision=warn >/dev/null
+o=$(hk cb claim c2); has "collision=warn: claim warns" "$o" "COLLISION WARNING"; has "collision=warn: claim still made" "$o" "CLAIMED c2"
+hk cb release c2 >/dev/null
+hk cb config set collision=off >/dev/null; hasnt "collision=off: no warning" "$(hk cb claim c2)" "COLLISION"
+hk cb release c2 >/dev/null; hk cb config set collision=refuse >/dev/null
+eq "same dir, different files: no overlap" "$(hk cb claim c3 | grep -c COLLISION)" 0
+hk cb release c3 >/dev/null
+eq "own doing tasks don't collide with me" "$(hk ca add c7 'files: src/api/x.ts' >/dev/null 2>&1; hk ca claim c7 | grep -c COLLISION)" 0
+o=$(hk cb add c8 "files: src/api/new.ts; done: q"); has "add refuses an overlapping card" "$o" "COLLISION"
+has "add again goes through" "$(hk cb add c8 'files: src/api/new.ts; done: q')" "ADDED c8"
+hk ca release c7 >/dev/null
+o=$(hk cb next); has "next picks the smallest unblocked task" "$o" "hk claim c3"
+has "next shows the size" "$o" "[size s]"
+hk cb claim c3 >/dev/null
+o=$(hk cb next); hasnt "next skips tasks overlapping a doing task" "$o" "hk claim c2"
+hasnt "next skips tasks waiting on deps" "$o" "hk claim c4"
+has "next: with c1 doing, the best left is c5" "$o" "hk claim c5"
+has "next notes a task you already hold" "$o" "already hold c3"
+hk cb claim c5 >/dev/null; hk cb claim c6 >/dev/null
+o=$(hk cb next); has "nothing claimable says so" "$o" "NOTHING CLAIMABLE"
+has "nothing claimable names the blocked tasks" "$o" "c4 waits for c1"
+has "nothing claimable names the overlaps" "$o" "overlaps c1 (@cara)"
+hk ca done c1 x:1 >/dev/null; hk cb sync >/dev/null
+has "dep done: next offers c4 (--me)" "$(hk cb next --me)" "hk claim c4"
+o=$(hk ca digest --since 24h); has "digest counts done" "$o" "done 1"; has "digest counts claimed" "$o" "claimed "
+has "digest lists the lines" "$o" "DONE c1"
+hk ca decide "use sqlite" >/dev/null
+o=$(hk ca digest --since 30m); has "digest counts decisions" "$o" "decisions 1"; has "digest lists decisions" "$o" "use sqlite"
+has "digest accepts HH:MM" "$(hk ca digest --since 00:00)" "DIGEST since 00:00"
+eq "bad --since refused" "$(hkrc ca digest --since soon)" 1
+i=0; while [ $i -lt 30 ]; do hk ca decide "d$i" >/dev/null; i=$((i+1)); done
+o=$(hk ca digest --since 1h); [ "$(printf '%s\n' "$o" | wc -l | tr -d ' ')" -le 16 ] && ok "digest is capped" || no "digest is capped" "$(printf '%s\n' "$o" | wc -l) lines"
+has "digest says how many earlier ones are left out" "$o" "earlier:"
+hk ca digest >/dev/null; has "digest without --since: since the last one" "$(hk ca digest)" "your last digest"
+# session-start pointer: only after 30+ minutes without looking
+touch "$T/ca/.hackathon/.seen"; hasnt "session-start quiet when you looked recently" "$(hk ca session-start </dev/null)" "hk digest"
+touch -t 202001010000 "$T/ca/.hackathon/.seen"; has "session-start points at hk digest after a long gap" "$(hk ca session-start </dev/null)" "hk digest"
+hasnt "the pointer is shown once" "$(hk ca session-start </dev/null)" "hk digest"
+
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
