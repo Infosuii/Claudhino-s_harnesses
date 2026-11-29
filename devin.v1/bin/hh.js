@@ -513,8 +513,7 @@ function analyse(src, ctx, depth, F) {
 }
 function guardFindings(input) {
   const F = [], ti = input.tool_input || {};
-  let tool = String(input.tool_name || '');
-  if (env.HK_HOOK_FORMAT === 'devin') tool = ({ exec: 'Bash', powershell: 'PowerShell', edit: 'Edit', write: 'Write', MultiEdit: 'MultiEdit', multiedit: 'MultiEdit', notebook_edit: 'NotebookEdit', read: 'Read' })[tool] || tool;   // Devin tool names
+  let tool = toolName(input);
   const cwd = nativePath(input.cwd) || ROOT;
   if (tool === 'Bash' || tool === 'PowerShell') {
     analyse(String(ti.command || ''), { cwd, background: ti.run_in_background === true, stateCwd: STATE_RE.test(rel(cwd)) }, 0, F);
@@ -598,8 +597,12 @@ function ctxTokens(input) {   // tokens in the context right now (the last assis
   return null;
 }
 function costTotal() { const c = jread(path.join(HH, 'cost.json'), {}); return Object.values(c).reduce((a, x) => a + (Number(x.cost) || 0), 0); }
+function toolName(input) {   // Devin tool names -> the Claude names the checks use
+  const t = String(input.tool_name || '');
+  return env.HK_HOOK_FORMAT === 'devin' ? (({ exec: 'Bash', powershell: 'PowerShell', edit: 'Edit', write: 'Write', MultiEdit: 'MultiEdit', multiedit: 'MultiEdit', notebook_edit: 'NotebookEdit', read: 'Read' })[t] || t) : t;
+}
 function post(input) {
-  const s = sid(input), tool = String(input.tool_name || ''), ti = input.tool_input || {}, msgs = [];
+  const s = sid(input), tool = toolName(input), ti = input.tool_input || {}, msgs = [];
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) {
     const fp = nativePath(ti.file_path || ti.notebook_path); const f = path.join(HH, s + '.edits');
     if (fp && !rd(f).split('\n').includes(fp)) { try { fs.mkdirSync(HH, { recursive: true }); fs.appendFileSync(f, fp + '\n'); } catch {} }
