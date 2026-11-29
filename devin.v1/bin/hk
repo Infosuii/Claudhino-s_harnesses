@@ -172,9 +172,9 @@ curunlock(){ unlock "$CUR"; }
 inited(){ [ -n "$ME" ] && [ -e "$WT/.git" ]; }
 need(){ inited || die "hk: not set up in this clone. In Claude Code run /hackathon:setup (or: hk init <yourname>)."; }
 valid_id(){ printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' && [ "$1" != id ] || die "hk: bad task id '$1' (letters, digits, . _ -)"; }
-UNI_SED=""; for b in '\342\200\213' '\342\200\214' '\342\200\215' '\342\200\216' '\342\200\217' '\342\200\252' '\342\200\253' \
-  '\342\200\254' '\342\200\255' '\342\200\256' '\342\201\240' '\342\201\241' '\342\201\242' '\342\201\243' '\342\201\244' \
-  '\342\201\246' '\342\201\247' '\342\201\250' '\342\201\251' '\357\273\277'; do UNI_SED="$UNI_SED -e s/$(printf "$b")//g"; done
+UNI_SED=""; for b in $'\342\200\213' $'\342\200\214' $'\342\200\215' $'\342\200\216' $'\342\200\217' $'\342\200\252' $'\342\200\253' \
+  $'\342\200\254' $'\342\200\255' $'\342\200\256' $'\342\201\240' $'\342\201\241' $'\342\201\242' $'\342\201\243' $'\342\201\244' \
+  $'\342\201\246' $'\342\201\247' $'\342\201\250' $'\342\201\251' $'\357\273\277'; do UNI_SED="$UNI_SED -e s/$b//g"; done   # the bytes are written as literals: a $(printf) here was 20 forks at every start of hk, hooks included
 clean(){ LC_ALL=C sed $UNI_SED; }   # zero-width and bidi-control characters: invisible to humans, read by models
 oneline(){ printf '%s' "$*" | tr '\r\n\t' '   ' | clean; }
 cell(){ oneline "$*" | tr '|' '/'; }
@@ -1074,7 +1074,9 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
 pretool) # before a tool runs: autonomous no-questions rule, team rules, config protection, collision guard
   inited || exit 0
   slurp   # hook JSON on stdin; never block on an open pipe
-  tool=$(printf '%s' "$input" | tr '\n' ' ' | sed -n 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+  # this runs before every tool call: the tool's name and file come out of the hook JSON with bash's own matching (it was four processes each)
+  re_tool='"tool_name"[[:space:]]*:[[:space:]]*"([^"]*)"'; re_file='"file_path"[[:space:]]*:[[:space:]]*"([^"]*)"'
+  tool=; [[ $input =~ $re_tool ]] && tool=${BASH_REMATCH[1]}
   [ "$DEVIN" = 1 ] && [ "$tool" = exec ] && tool=Bash   # Devin's shell tool
   deny(){ r=$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
     [ "$DEVIN" = 1 ] && { printf '{"decision":"block","reason":"%s"}\n' "$r"; exit 0; }
@@ -1087,9 +1089,10 @@ pretool) # before a tool runs: autonomous no-questions rule, team rules, config 
   pre_one(){ # the checks for one tool call (Codex: once for each file an apply_patch names, in $PF)
   rel=""; warnmsg=
   if [ "$tool" != Bash ]; then
-    f=${PF:-$(printf '%s' "$input" | tr '\n' ' ' | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)}
-    f=$(printf '%s' "$f" | sed -e 's#\\\\#/#g' -e 's#\\#/#g')   # JSON-escaped and plain backslashes -> /
-    f=$(printf '%s' "$f" | sed -e 's#\([^/]\)//*#\1/#g')   # a//b -> a/b (macOS TMPDIR ends in /), keeping a leading // (UNC)
+    f=$PF; [ -n "$f" ] || { [[ $input =~ $re_file ]] && f=${BASH_REMATCH[1]}; }
+    case $f in *\\*|*//*)   # only odd paths pay for the clean-up
+      f=$(printf '%s' "$f" | sed -e 's#\\\\#/#g' -e 's#\\#/#g')   # JSON-escaped and plain backslashes -> /
+      f=$(printf '%s' "$f" | sed -e 's#\([^/]\)//*#\1/#g');; esac   # a//b -> a/b (macOS TMPDIR ends in /), keeping a leading // (UNC)
     case $f in [A-Za-z]:/*)   # Windows drive path -> /c/... like Git Bash's pwd
       if command -v cygpath >/dev/null 2>&1; then f=$(cygpath -u "$f")
       else f="/$(printf '%s' "${f%%:*}" | tr 'A-Z' 'a-z')${f#?:}"; fi;; esac
@@ -1123,12 +1126,13 @@ pretool) # before a tool runs: autonomous no-questions rule, team rules, config 
     esac
   fi
   coll=$(cfg collision); [ "$coll" = off ] && exit 0
+  who=; case "$(<"$WT/LOG.md")" in *" CLAIM-FILE "*)   # nobody has claimed a file: nothing to look up
   who=$(log_ages "$WT/LOG.md" | awk -v me="@$ME" -v rel="$rel" '
     function under(a, b) { sub(/\/+$/, "", b); return b != "" && (a == b || index(a, b "/") == 1) }   # whole path components: src/a does not cover src/app.ts
     $4 == "CLAIM-FILE" && $3 != me && (under(rel, $5) || under($5, rel)) && $1 <= 180 { w = "claimed by " $3 " at " $2 }
-    END { if (w) print w }')
-  [ -n "$who" ] || who=$(owners | awk -v me="@$ME" -v rel="$rel" 'function under(a, b) { sub(/\/+$/, "", b); return b != "" && (a == b || index(a, b "/") == 1) }
-    $2 != me && under(rel, $1) { print "is in " $2 "'"'"'s directory " $1; exit }')
+    END { if (w) print w }');; esac
+  [ -n "$who" ] || case "$(<"$H/PLAN.md")" in *[Oo]wners*) who=$(owners | awk -v me="@$ME" -v rel="$rel" 'function under(a, b) { sub(/\/+$/, "", b); return b != "" && (a == b || index(a, b "/") == 1) }
+    $2 != me && under(rel, $1) { print "is in " $2 "'"'"'s directory " $1; exit }');; esac
   [ -n "$who" ] || exit 0
   once "col:$rel|$who" || exit 0   # overridden once for this claim; a newer CLAIM-FILE (or a new session) asks again
   msg="COLLISION WARNING: $rel $who. Unless the human told you to, don't edit it: pick another file or log \"ASK @owner: ...\" first. (If the human did say so, retry: it will go through.)"
