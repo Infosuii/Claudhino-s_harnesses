@@ -270,7 +270,7 @@ touch_seen(){ local t c; t=$(now); echo "$t" > "$H/.beat"
     FNR == 2 && t($2) ~ /^-+$/ { print "|---|---|---|"; next }
     t($2) == ENVIRON["HK_K"] { if (!d) print row(); d = 1; next }
     { print } END { if (!d) print row() }' "$WT/SEEN.md" > "$WT/SEEN.md.tmp" 2>/dev/null && mv "$WT/SEEN.md.tmp" "$WT/SEEN.md"
-  # My usage, beside the heartbeat (COST.md: | id | usage | tokens |): dollars when the status line reports them, and tokens by
+  # My usage, beside the heartbeat (COST.md: | id | usage | tokens | limits |): dollars when the status line reports them, and tokens by
   # model (model:output:input) from the per-session totals the Stop hook already wrote (.cost/*.tsv). It costs nothing extra: no
   # model call, no commit or push of its own (it rides on the board write that is happening anyway), and the sum is cached until
   # a session's totals change, so most writes start no process for it at all (it used to start a second hk every time).
@@ -283,11 +283,13 @@ touch_seen(){ local t c; t=$(now); echo "$t" > "$H/.beat"
     mkdir -p "$H/.hh" 2>/dev/null && printf '%s\n%s\n' "$tk" "$leg" > "$tc" 2>/dev/null
   fi
   c=$(rf "$H/.hh/cost-total"); case $c in ''|*[!0-9.]*) c=$leg;; esac   # no dollar figure: the short token summary older engines also read
-  [ -n "$c$tk" ] || return 0
-  HK_K="@$ME" HK_U=${c:--} HK_T=$tk awk -F'|' 'function t(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
-    function row() { return "| " ENVIRON["HK_K"] " | " ENVIRON["HK_U"] " |" (ENVIRON["HK_T"] != "" ? " " ENVIRON["HK_T"] " |" : "") }
-    FNR == 1 && t($2) == "id" { print (ENVIRON["HK_T"] != "" ? "| id | usage | tokens |" : $0); next }
-    FNR == 2 && t($2) ~ /^-+$/ { print (ENVIRON["HK_T"] != "" ? "|---|---|---|" : $0); next }
+  local lm; lm=$(rf "$H/.hh/limits")   # what is left of my plan's limits, as the status line last saw it (window:used %:reset)
+  [ -n "$c$tk$lm" ] || return 0
+  HK_K="@$ME" HK_U=${c:--} HK_T=$tk HK_L=$lm awk -F'|' 'function t(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }
+    function row(   T, L) { T = ENVIRON["HK_T"]; L = ENVIRON["HK_L"]
+      return "| " ENVIRON["HK_K"] " | " ENVIRON["HK_U"] " |" (L != "" ? " " (T != "" ? T : "-") " | " L " |" : T != "" ? " " T " |" : "") }
+    FNR == 1 && t($2) == "id" { print (ENVIRON["HK_L"] != "" || t($5) == "limits" ? "| id | usage | tokens | limits |" : ENVIRON["HK_T"] != "" ? "| id | usage | tokens |" : $0); next }
+    FNR == 2 && t($2) ~ /^-+$/ { print (ENVIRON["HK_L"] != "" || NF > 5 ? "|---|---|---|---|" : ENVIRON["HK_T"] != "" ? "|---|---|---|" : $0); next }
     t($2) == ENVIRON["HK_K"] { if (!d) print row(); d = 1; next }
     { print } END { if (!d) print row() }' "$WT/COST.md" > "$WT/COST.md.tmp" 2>/dev/null && mv "$WT/COST.md.tmp" "$WT/COST.md"
   return 0; }

@@ -61,6 +61,7 @@ function tokenCells(cell, legacy) {   // "sonnet:120000:3100000 opus:..." (5.0),
   const re = /(\S+) out=([\d.]+)([kM]?)/g; let m; while ((m = re.exec(String(legacy || '')))) out.push({ model: m[1], out: kM(m[2], m[3]), in: null });
   return out;
 }
+const limitCells = c => String(c || '').split(/\s+/).map(x => x.split(':')).filter(p => p.length === 3 && /^(5h|7d|spend)$/.test(p[0])).map(p => ({ k: p[0], used: num(p[1], 0), resets: num(p[2], 0) * 1000 }));
 let own = { at: -1, models: [] };
 function ownTokens() {   // this clone's totals by model, re-read only when a session's file changed
   const d = path.join(H, '.cost'); let at = 0; try { at = fs.statSync(d).mtimeMs; } catch { return []; }
@@ -73,10 +74,10 @@ function ownTokens() {   // this clone's totals by model, re-read only when a se
 function usage(me, people, costRows, log, cfg) {
   const rows = {}; for (const r of costRows) if (r.id) rows[r.id] = r;
   const list = people.map(p => { const r = rows[p.name] || {}, u = String(r.usage || '').trim();
-    let usd = /^[0-9]+(\.[0-9]+)?$/.test(u) ? Number(u) : null, models = tokenCells(r._cells && r._cells[2], u), live = false;
-    if (me && p.name === '@' + me) { const o = ownTokens(), t = first(path.join(H, '.hh', 'cost-total')); if (o.length) { models = o; live = true; } if (/^[0-9]+(\.[0-9]+)?$/.test(t)) { usd = Number(t); live = true; } }
+    let usd = /^[0-9]+(\.[0-9]+)?$/.test(u) ? Number(u) : null, models = tokenCells(r._cells && r._cells[2], u), live = false, limits = limitCells(r._cells && r._cells[3]);
+    if (me && p.name === '@' + me) { const o = ownTokens(), t = first(path.join(H, '.hh', 'cost-total')), l = limitCells(first(path.join(H, '.hh', 'limits'))); if (l.length) { limits = l; live = true; } if (o.length) { models = o; live = true; } if (/^[0-9]+(\.[0-9]+)?$/.test(t)) { usd = Number(t); live = true; } }
     const ins = models.filter(m => m.in !== null);
-    return { name: p.name, usd, models, out: models.reduce((a, m) => a + m.out, 0), in: ins.length ? ins.reduce((a, m) => a + m.in, 0) : null, ageMin: live ? 0 : p.ageMin, live }; });
+    return { name: p.name, usd, models, out: models.reduce((a, m) => a + m.out, 0), in: ins.length ? ins.reduce((a, m) => a + m.in, 0) : null, ageMin: live ? 0 : p.ageMin, live, limits }; });
   const tasks = [];   // what each finished task took, from its DONE line
   for (const l of log) { if (l.verb !== 'DONE') continue; const m = l.text.match(/^(\S+) -> .*\(usage: out ([\d.]+)([kM]?), in ([\d.]+)([kM]?)\)\s*$/); if (m && kM(m[2], m[3]) > 0) tasks.push({ id: m[1], who: l.who, out: kM(m[2], m[3]), in: kM(m[4], m[5]) }); }
   const withUsd = list.filter(p => p.usd !== null);

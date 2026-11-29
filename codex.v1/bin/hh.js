@@ -832,6 +832,14 @@ function statusline(input) {
     const b = num(cfg('budget_usd'), 0);
     parts.push(`$${cost.toFixed(2)}${tot > cost + 0.005 ? ` (all $${tot.toFixed(2)})` : ''}${b ? `/$${b}` : ''}`);
   }
+  // how much of the plan's limits is used (Pro, Max and Ultra plans report it; an API key does not): kept for the team's
+  // usage view as "window:used %:reset epoch", and sent with board writes that happen anyway
+  const rl = input.rate_limits, lim = [];
+  if (rl && typeof rl === 'object') for (const [k, key] of [['five_hour', '5h'], ['seven_day', '7d'], ['spend_limit', 'spend']]) {
+    const w = rl[k]; if (w && typeof w.used_percentage === 'number') lim.push(`${key}:${Math.round(w.used_percentage * 10) / 10}:${Math.round(Number(w.resets_at) || 0)}`); }
+  if (lim.length) { const f = path.join(HH, 'limits'); if (rd(f).trim() !== lim.join(' ')) wr(f, lim.join(' ') + '\n');
+    const tight = lim.map(x => x.split(':')).sort((a, b) => b[1] - a[1])[0], left = Math.max(0, Math.round(100 - tight[1]));
+    parts.push((left < 15 ? '\x1b[31m' : left < 40 ? '\x1b[33m' : '') + `${tight[0]} ${left}% left` + (left < 40 ? '\x1b[0m' : '')); }
   if (pct !== null || Number.isFinite(cost)) wr(path.join(HH, s + '.stat'), JSON.stringify({ pct, cost, t: Date.now() }));
   process.stdout.write(parts.join(' │ ') + '\n');
 }

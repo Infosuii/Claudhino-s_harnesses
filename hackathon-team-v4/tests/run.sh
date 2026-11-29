@@ -1755,6 +1755,13 @@ has "new session totals are picked up" "$(vrow)" "sonnet:5000:33000"
 printf '3.75' > "$V/.hh/cost-total"; hk v5a log "usage ping 4" >/dev/null
 has "dollars from the status line and tokens side by side" "$(vrow)" "| @vera | 3.75 | opus:1200:330 sonnet:5000:33000 |"
 o=$(hk v5a cost --team); has "hk cost --team: dollars" "$o" '$3.75'; has "hk cost --team: tokens by model" "$o" "sonnet 5k out"; has "hk cost --team: the dollar total still adds up" "$o" 'team total     $3.75'
+# what is left of each person's plan: Claude Code tells the status line, the status line keeps it, the next board write carries it
+(cd "$T/v5a" && printf '%s' '{"session_id":"lim1","rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},"seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}' | node "$HHJS" statusline) > "$T/sl.out"
+has "the status line says what is left of the plan" "$(cat "$T/sl.out")" "7d 59% left"
+eq "and keeps it for the team's usage view" "$(cat "$V/.hh/limits")" "5h:23.5:1738425600 7d:41.2:1738857600"
+hk v5a log "usage ping 5" >/dev/null
+has "what is left travels with the board write, in its own column" "$(vrow)" "| opus:1200:330 sonnet:5000:33000 | 5h:23.5:1738425600 7d:41.2:1738857600 |"
+has "the header names that column too" "$(git -C "$T/v5.git" show hackathon-state:COST.md | head -n1)" "| id | usage | tokens | limits |"
 printf '| @olga | %s |\n' "$(date +%s)" >> "$V/state/SEEN.md"; echo '| @olga | sonnet out=120k opus out=1.2M |' >> "$V/state/COST.md"   # a teammate on an engine from before 5.0
 echo "$NOWHM @walt DONE zz9 -> a:1 (usage: out 12k, in 300k)" >> "$V/state/LOG.md"
 
@@ -1770,6 +1777,7 @@ st=$(curl -s -H "X-HK-Token: $K" "$U/api/state")
 has "state: who I am" "$st" '"me":"vera"'; has "state: the tasks" "$st" '"id":"c1"'; has "state: teammates and their versions" "$st" '"ver":"5.'
 has "state: the feed, dated by the day marks" "$st" '"verb":"CLAIM-FILE"'
 has "usage: my own numbers, read live from this machine" "$st" '"name":"@vera","usd":3.75,"models":[{"model":"opus","out":1200,"in":330},{"model":"sonnet","out":5000,"in":33000}],"out":6200,"in":33330,"ageMin":0,"live":true'
+has "usage: what is left of my plan" "$st" '"limits":[{"k":"5h","used":23.5,"resets":1738425600000},{"k":"7d","used":41.2,"resets":1738857600000}]'
 has "usage: a teammate on an older engine is still counted" "$st" '"name":"@olga","usd":null,"models":[{"model":"sonnet","out":120000,"in":null},{"model":"opus","out":1200000,"in":null}],"out":1320000'
 has "usage: what a finished task took, from its DONE line" "$st" '{"id":"zz9","who":"@walt","out":12000,"in":300000}'
 eq "another Host header is refused (DNS rebinding)" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$U/?t=$K")" 403
