@@ -1,0 +1,20 @@
+{
+  "name": "claudhino",
+  "interface": {
+    "displayName": "Claudhino's harnesses"
+  },
+  "plugins": [
+    {
+      "name": "hackathon",
+      "source": {
+        "source": "local",
+        "path": "./codex.v1"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

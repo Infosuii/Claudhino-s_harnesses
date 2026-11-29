@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+// ui.js - the dashboard for the hackathon harness (hk ui): one local page with the clock, the team board, the feed
+// and buttons for the board commands. One file, no dependencies, Node >= 16.
+//
+// It reads the harness's files in .hackathon/ (the same ones hk and the agents use) and runs `hk` for every change,
+// so there is one engine and no second copy of the state. It costs no tokens.
+//
+//   node ui.js --root <project> --hk <path to bin/hk> [--port N]
+//
+// Safety: it listens on 127.0.0.1 only, every request needs the token in .hackathon/.ui (the URL hk ui opens carries it),
+// the Host header must be local (no DNS rebinding), and only the hk commands in ALLOW can be run, with their arguments
+// passed as an argument list (never through a shell).
+'use strict';
+const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), cp = require('child_process'), crypto = require('crypto');
+
+const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : ''; };
+const ROOT = path.resolve(opt('--root') || process.env.HK_ROOT || process.cwd());
+const HK = opt('--hk') || path.join(__dirname, 'hk');
+const H = path.join(ROOT, '.hackathon'), WT = path.join(H, 'state'), UIF = path.join(H, '.ui');
+const GCONF = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'hackathon-harness');
+const TOKEN = crypto.randomBytes(18).toString('hex');
+const rd = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+const first = f => rd(f).split('\n')[0].replace(/\r/g, '').trim();
+const num = (v, d) => { const x = Number(v); return Number.isFinite(x) && String(v).trim() !== '' ? x : d; };
+
+// ---------- reading the harness's files ----------
+function table(md) {   // a markdown table -> one object per row, keyed by the header cells
+  const lines = md.split('\n').map(l => l.trim()).filter(l => l.startsWith('|'));
+  if (lines.length < 2) return [];
+  const cells = l => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  const head = cells(lines[0]);
+  return lines.slice(1).filter(l => !/^\|[\s:|-]+\|?$/.test(l)).map(l => { const c = cells(l), r = {}; head.forEach((h, i) => { r[h] = c[i] === undefined ? '' : c[i]; }); r._cells = c; return r; });
+}
+function deadlineMs(d) {   // local time, or with a zone (Z, +01:00, -0500); mirrors hk clock_min and hh.js
+  const m = String(d || '').trim().match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::\d\d)?\s*(Z|[+-]\d\d:?\d\d)?$/i); if (!m) return null;
+  if (!m[6]) return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+  const z = /^z$/i.test(m[6]) ? 0 : (m[6][0] === '-' ? -1 : 1) * (+m[6].slice(1, 3) * 60 + +m[6].slice(-2));
+  return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) - z * 60000;
+}
+function stamped(text, me) {   // LOG/DECISIONS/MEMORY lines -> { at (ms, when a day mark dates it), t, who, verb, text }
+  const out = []; let day = null;
+  for (const raw of text.split('\n')) {
+    const l = raw.replace(/\r$/, ''); if (!l.trim()) continue;
+    const d = l.match(/^# (\d{4})-(\d\d)-(\d\d)$/); if (d) { day = [+d[1], d[2] - 1, +d[3]]; continue; }
+    const m = l.match(/^(\d\d):(\d\d) (@[^\s]+) ?(\S*) ?(.*)$/); if (!m) continue;
+    const at = day ? Date.UTC(day[0], day[1], day[2], +m[1], +m[2]) : null;
+    const body = (m[4] + ' ' + m[5]).trim();
+    out.push({ at, t: m[1] + ':' + m[2], who: m[3], verb: m[4], text: m[5], body,
+      forMe: !!me && m[3] !== '@' + me && new RegExp('(^|[\\s(])@' + me.replace(/[^\w-]/g, '') + '([\\s:,.;)]|$)').test(body) });
+  }
+  return out;
+}
+let startMs = null;   // when the board began (first commit on the state branch): the left end of the time ribbon
+function boardStart() {
+  if (startMs !== null) return startMs;
+  try { const o = cp.execFileSync('git', ['-C', WT, 'log', '--reverse', '--format=%ct'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true });
+    const t = Number(o.split('\n')[0]); if (t > 0) startMs = t * 1000; } catch {}
+  return startMs;
+}
+function state() {
+  const me = first(path.join(H, '.me')).toLowerCase(), nowMs = Date.now(), nowS = Math.floor(nowMs / 1000);
+  const cfg = {}; for (const r of table(rd(path.join(WT, 'MODE.md')))) if (r.id) cfg[r.id] = r.value || '';
+  const c = (k, d) => (cfg[k] && cfg[k] !== '-' ? cfg[k] : d);
+  const staleS = num(c('stale_min', 45), 45) * 60;
+  // people
+  const cost = {}; for (const r of table(rd(path.join(WT, 'COST.md')))) if (r.id) cost[r.id] = r.usage || '';
+  const people = table(rd(path.join(WT, 'SEEN.md'))).filter(r => /^@/.test(r.id || '')).map(r => {
+    const seen = num(r.seen, 0); return { name: r.id, seen, ageMin: seen ? Math.max(0, Math.floor((nowS - seen) / 60)) : null, stale: !seen || nowS - seen > staleS, ver: (r._cells[2] || '').replace(/^-$/, ''), usage: cost[r.id] || '', tasks: [] };
+  });
+  const person = {}; for (const p of people) person[p.name] = p;
+  // tasks
+  const meta = {}; for (const r of table(rd(path.join(WT, 'TASKMETA.md')))) if (r.id) meta[r.id] = r;
+  const rev = {}; for (const r of table(rd(path.join(WT, 'REVIEWS.md')))) if (r.id) rev[r.id] = r;
+  const rows = table(rd(path.join(WT, 'BOARD.md'))).filter(r => r.id), st = {};
+  for (const r of rows) st[r.id] = r.status;
+  const tasks = rows.map(r => {
+    const deps = (r.deps || '').split(',').map(d => d.trim()).filter(d => d && d !== '-');
+    const waiting = deps.filter(d => st[d] !== 'done'), owner = r.owner || '-', status = r.status || 'todo', m = meta[r.id] || {}, rv = rev[r.id];
+    if (person[owner] && status !== 'done') person[owner].tasks.push(r.id);
+    return { id: r.id, owner, status, deps, waiting, ref: r.ref || '', size: m.size && m.size !== '-' ? m.size : '', budget: m.budget && m.budget !== '-' ? m.budget : '',
+      ready: status === 'todo' && owner === '-' && !waiting.length, mine: !!me && owner === '@' + me,
+      stale: status === 'doing' && !!person[owner] && person[owner].stale,
+      review: rv ? { state: rv.state, round: rv.round, reviewer: rv.reviewer, ref: rv.ref } : null };
+  });
+  // clock
+  const dl = deadlineMs(first(path.join(H, 'deadline'))), mins = dl === null ? null : Math.floor((dl - nowMs) / 60000);
+  const polishAt = num(c('polish_at', 240), 240), freezeAt = num(c('freeze_at', 60), 60);
+  const phase = mins === null ? 'none' : mins <= 0 ? 'over' : mins <= freezeAt ? 'freeze' : mins <= polishAt ? 'polish' : 'build';
+  // modes (mirrors hk eff_auto / hh.js autoOn)
+  const loc = first(path.join(H, '.auto')).split(/\s+/), solo = c('solo', '');
+  let auto = false, until = 0;
+  if (!(mins !== null && mins <= 0)) {
+    if (solo) { if (solo === '@' + me && loc[0] !== 'off') { auto = true; until = num(cfg.solo_until, 0); } }
+    else if (loc[0]) { if (loc[0] === 'on') { auto = true; until = num(loc[1], 0); } }
+    else if (cfg.auto === 'on') { auto = true; until = num(cfg.auto_until, 0); }
+    if (until && nowS >= until) auto = false;
+  }
+  const log = stamped(rd(path.join(WT, 'LOG.md')), me);
+  const demos = log.filter(l => l.verb === 'DEMO' && /^(GREEN|RED)\b/.test(l.text));
+  const lastDemo = demos[demos.length - 1];
+  // night shift
+  let night = null;
+  if (cfg.night === 'on' || fs.existsSync(path.join(WT, 'MORNING.md'))) {
+    const nm = rd(path.join(WT, 'NIGHT.md')), sec = h => { const o = []; let on = false; for (const l of nm.split('\n')) { if (/^##[^#]/.test(l)) { on = l.replace(/^##\s*/, '').toLowerCase().startsWith(h); continue; } if (on && l.trim()) o.push(l.trim()); } return o; };
+    night = { on: cfg.night === 'on', until: num(cfg.night_until, 0) * 1000, goal: (sec('goal')[0] || '').slice(0, 200), doneWhen: sec('done when').filter(l => /^[-*]/.test(l)).slice(0, 20),
+      goalRound: num(cfg.night_goal_round, 0), goalRounds: num(c('goal_rounds', 3), 3), budget: num(cfg.night_budget, 0), report: rd(path.join(WT, 'MORNING.md')).slice(0, 20000) };
+  }
+  let fleet = []; try { fleet = fs.readdirSync(path.join(H, 'fleet'), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.') && fs.existsSync(path.join(H, 'fleet', d.name, '.git'))).map(d => d.name); } catch {}
+  const guard = rd(path.join(H, '.hh', 'guard.log')).split('\n').filter(Boolean).slice(-8).map(l => { const p = l.split('\t'); return { at: Date.parse(p[0]) || null, decision: p[1] || '', ids: p[2] || '', what: (p[3] || '').slice(0, 160) }; });
+  const offAt = num(first(path.join(H, '.offline')), 0);
+  const plan = rd(path.join(H, 'PLAN.md'));
+  return {
+    project: path.basename(ROOT), root: ROOT, me, now: nowMs, setUp: !!me && fs.existsSync(path.join(WT, 'BOARD.md')),
+    clock: { deadline: dl, minsLeft: mins, phase, polishAt, freezeAt, start: boardStart() },
+    modes: { auto, autoUntil: until * 1000, solo, night: cfg.night === 'on', demoFirst: (first(path.join(H, '.demofirst')) || c('demo_first', 'on')) !== 'off', fleet: num(c('fleet', 0), 0),
+      profile: c('profile', 'sprint'), paused: fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off')), guard: c('guard', 'off'), gate: c('handoff_gate', 'off') },
+    pitch: ((plan.match(/^- *One-line pitch:(.*)$/m) || [])[1] || '').trim().slice(0, 200),
+    tasks, people, log: log.slice(-120), decisions: stamped(rd(path.join(WT, 'DECISIONS.md')), me).slice(-40), memory: stamped(rd(path.join(WT, 'MEMORY.md')), me).slice(-60),
+    demo: lastDemo ? { state: /^GREEN/.test(lastDemo.text) ? 'green' : 'red', t: lastDemo.t, at: lastDemo.at, text: lastDemo.text.replace(/^(GREEN|RED)\s*/, '') } : null,
+    demos: demos.filter(d => d.at).map(d => ({ at: d.at, green: /^GREEN/.test(d.text) })).slice(-40),
+    night, fleet, guard, offline: offAt > 0 && nowS - offAt < 120, fetchedAt: num(first(path.join(H, '.fetched')), 0) * 1000,   // when the board was last fetched from the remote
+  };
+}
+
+// ---------- running hk ----------
+// what the page may run: the board commands, and the mode switches a human makes (the page is the human)
+const ALLOW = { sync: 1, claim: 1, release: 1, done: 1, reopen: 1, add: 1, size: 1, budget: 1, log: 1, note: 1, decide: 1, remember: 1, forget: 1, demo: 1, next: 1, digest: 1,
+  doctor: 1, status: 1, auto: 1, solo: 1, night: ['stop', 'status', 'report', 'start'], fleet: ['on', 'off', 'status', 'sweep'], config: ['show', 'get', 'set', 'profile'], 'demo-first': 1, pause: 1, resume: 1, repair: ['--check'] };
+function humanToken() {   // hk accepts HK_HUMAN_TOKEN for its humans-only switches: made once per machine, readable by you only
+  const f = path.join(GCONF, 'human-token'); let t = first(f);
+  if (!t) { t = crypto.randomBytes(18).toString('hex'); try { fs.mkdirSync(GCONF, { recursive: true, mode: 0o700 }); fs.writeFileSync(f, t + '\n', { mode: 0o600 }); } catch { return ''; } }
+  return t;
+}
+function runHk(args, cb) {
+  const env = Object.assign({}, process.env, { HK_ROOT: ROOT, HK_HUMAN_TOKEN: humanToken() });
+  delete env.CLAUDECODE; delete env.CLAUDE_PROJECT_DIR;
+  let out = '', done = false; const fin = (code) => { if (done) return; done = true; cb({ code, out: out.slice(0, 20000) }); };
+  let p; try { p = cp.spawn('bash', [HK, ...args], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { return cb({ code: 1, out: String(e.message) }); }
+  const t = setTimeout(() => { try { p.kill(); } catch {} out += '\n(hk took over 90 seconds and was stopped)'; fin(1); }, 90000);
+  p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
+  p.on('error', e => { clearTimeout(t); out += String(e.message); fin(1); });
+  p.on('close', code => { clearTimeout(t); fin(code === null ? 1 : code); });
+}
+function allowed(args) {
+  if (!Array.isArray(args) || !args.length || args.length > 14) return false;
+  if (args.some(a => typeof a !== 'string' || a.length > 4000 || a.includes('\u0000'))) return false;
+  const rule = ALLOW[args[0]]; if (!rule) return false;
+  return rule === 1 || rule.includes(args[1] || '');
+}
+
+// ---------- live updates ----------
+const clients = new Set(); let lastSent = '', timer = null;
+function push(force) {
+  let s; try { s = JSON.stringify(state()); } catch { return; }
+  const sig = s.replace(/"now":\d+/, '');
+  if (!force && sig === lastSent) return; lastSent = sig;
+  for (const r of clients) { try { r.write('data: ' + s + '\n\n'); } catch {} }
+}
+const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; push(false); }, 150); };
+function watchAll() { for (const d of [H, WT, path.join(H, '.hh')]) { try { fs.watch(d, { persistent: false }, soon).on('error', () => {}); } catch {} } }
+let lastFetch = 0;
+function tick() {   // every 3 s: catch changes a file watcher missed; keep the board fresh while someone is looking
+  if (first(UIF) && !rd(UIF).includes('"pid":' + process.pid + ',')) process.exit(0);   // replaced or stopped (hk ui stop)
+  if (!fs.existsSync(H)) process.exit(0);
+  if (!clients.size) { if (Date.now() - idleSince > 12 * 3600e3) process.exit(0); return; }
+  idleSince = Date.now(); push(false);
+  const fe = rd(path.join(WT, 'MODE.md')).match(/\|\s*fetch_every\s*\|\s*(\d+)/), every = Math.max(5, num(fe ? fe[1] : 20, 20)) * 1000;
+  const fetched = num(first(path.join(H, '.fetched')), 0) * 1000;   // the agents' hooks fetch too: one fetch per interval for the whole clone
+  if (Date.now() - Math.max(fetched, lastFetch) >= every && fs.existsSync(path.join(WT, '.git'))) {
+    lastFetch = Date.now(); try { fs.writeFileSync(path.join(H, '.fetched'), String(Math.floor(lastFetch / 1000)) + '\n'); } catch {}
+    try { const p = cp.spawn('bash', [HK, '_bgfetch'], { cwd: ROOT, env: Object.assign({}, process.env, { HK_ROOT: ROOT }), stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); } catch {}
+  }
+}
+let idleSince = Date.now();
+
+// ---------- http ----------
+const PAGE = path.join(__dirname, 'ui.html');
+const send = (res, code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(body); };
+const eq = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const server = http.createServer((req, res) => {
+  const host = String(req.headers.host || '').replace(/:\d+$/, '');
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) return send(res, 403, 'text/plain', 'local only');
+  const u = new URL(req.url, 'http://127.0.0.1');
+  if (u.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
+  const tok = req.headers['x-hk-token'] || u.searchParams.get('t');
+  if (!eq(tok, TOKEN)) return send(res, 401, 'text/plain', 'This page needs the link that `hk ui` opens (it carries a token). Run `hk ui` in your terminal.');
+  if (req.method === 'GET' && u.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', rd(PAGE));
+  if (req.method === 'GET' && u.pathname === '/api/state') return send(res, 200, 'application/json', JSON.stringify(state()));
+  if (req.method === 'GET' && u.pathname === '/api/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.write('retry: 2000\n\ndata: ' + JSON.stringify(state()) + '\n\n'); clients.add(res); idleSince = Date.now();
+    req.on('close', () => clients.delete(res)); return;
+  }
+  if (req.method === 'POST' && u.pathname === '/api/do') {
+    if (!/^application\/json/.test(String(req.headers['content-type'] || '')) || !req.headers['x-hk-token']) return send(res, 400, 'text/plain', 'bad request');
+    let body = ''; req.on('data', d => { body += d; if (body.length > 1e5) req.destroy(); });
+    req.on('end', () => {
+      let a; try { a = JSON.parse(body).args; } catch { return send(res, 400, 'text/plain', 'bad json'); }
+      if (!allowed(a)) return send(res, 400, 'application/json', JSON.stringify({ code: 1, out: 'The dashboard does not run that command.' }));
+      runHk(a, r => { send(res, 200, 'application/json', JSON.stringify(r)); push(true); });
+    });
+    return;
+  }
+  send(res, 404, 'text/plain', 'not found');
+});
+server.on('error', e => {
+  if (e.code === 'EADDRINUSE' && !server.retried) { server.retried = true; return server.listen(0, '127.0.0.1'); }   // the usual port is taken (another project's dashboard): any free one
+  process.stderr.write('hk ui: ' + e.message + '\n'); process.exit(1);
+});
+server.on('listening', () => {
+  const port = server.address().port;
+  try { fs.writeFileSync(UIF, JSON.stringify({ pid: process.pid, port, token: TOKEN, started: Math.floor(Date.now() / 1000) }) + '\n', { mode: 0o600 }); } catch (e) { process.stderr.write('hk ui: ' + e.message + '\n'); process.exit(1); }
+  watchAll(); setInterval(tick, 3000);
+});
+if (require.main === module) {
+  if (!fs.existsSync(H)) { process.stderr.write('hk ui: no .hackathon folder in ' + ROOT + '\n'); process.exit(1); }
+  server.listen(num(opt('--port'), 4747), '127.0.0.1');
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { try { if (rd(UIF).includes('"pid":' + process.pid + ',')) fs.unlinkSync(UIF); } catch {} process.exit(0); });
+}
+module.exports = { state, allowed, table, stamped, deadlineMs };

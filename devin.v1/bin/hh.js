@@ -97,10 +97,15 @@ function modeTable() {
   }
   return t;
 }
+function deadlineMs(d) {   // local time, or with a zone (Z, +01:00, -0500) when the team is spread over time zones; mirrors hk clock_min
+  const m = String(d || '').trim().match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::\d\d)?\s*(Z|[+-]\d\d:?\d\d)?$/i); if (!m) return null;
+  if (!m[6]) return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+  const z = /^z$/i.test(m[6]) ? 0 : (m[6][0] === '-' ? -1 : 1) * (+m[6].slice(1, 3) * 60 + +m[6].slice(-2));
+  return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) - z * 60000;
+}
 function minsLeft() {
-  const d = rd(path.join(H, 'deadline')).split('\n')[0].replace(/\r/g, '').trim();
-  const m = d.match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/); if (!m) return null;
-  return Math.floor((new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime() - Date.now()) / 60000);
+  const t = deadlineMs(rd(path.join(H, 'deadline')).split('\n')[0].replace(/\r/g, ''));
+  return t === null ? null : Math.floor((t - Date.now()) / 60000);
 }
 function autoOn() {
   if (env.HK_TEST_AUTO) return env.HK_TEST_AUTO === '1';
@@ -275,13 +280,13 @@ const SECRET_BASE = /^(\.env(\.(?!example$|sample$|template$|defaults$|dist$|sch
 function isSecret(tok) {
   const t = slash(String(tok || '')).replace(/^["']|["']$/g, '');
   if (!t || t.length > 300) return false;
-  if (/(^|\/)\.ssh\/|\.aws\/credentials|\.config\/gcloud\/|hackathon-harness\/discord|\.hackathon\/\.discord/.test(t)) return true;
+  if (/(^|\/)\.ssh\/|\.aws\/credentials|\.config\/gcloud\/|hackathon-harness\/(discord|human-token)|\.hackathon\/\.(discord|ui)$/.test(t)) return true;
   const b = t.split('/').pop();
   if (/\.pub$/.test(b)) return false;
   return SECRET_BASE.test(b) || (/[*?]/.test(b) && SECRET_BASE.test(b.replace(/[*?]+/g, '') + 'local'));
 }
-const STATE_RE = /^\.hackathon\/(state(\/|$)|\.me$|\.auto$|\.demofirst$|\.discord$|\.seen$|\.ucur$|\.lock|\.cur\.lock|\.fetch\.lock|\.wakes$|\.warned$|\.hh(\/|$)|\.paused$|\.off$|\.plugin-root$|\.cost(\/|$)|\.autofp$|\.offline$)/;
-const STATE_RAW = /\.hackathon\/state(\/|$)|hackathon-harness\/(LESSONS\.md|discord)/;
+const STATE_RE = /^\.hackathon\/(state(\/|$)|\.me$|\.auto$|\.demofirst$|\.discord$|\.seen$|\.ucur$|\.lock|\.cur\.lock|\.fetch\.lock|\.wakes$|\.warned$|\.hh(\/|$)|\.paused$|\.off$|\.plugin-root$|\.cost(\/|$)|\.autofp$|\.offline$|\.ui$)/;
+const STATE_RAW = /\.hackathon\/state(\/|$)|hackathon-harness\/(LESSONS\.md|discord|human-token)/;
 const HARNESS_RE = /^(\.claude\/(settings(\.local)?\.json|hooks(\/|$)|agents\/|commands\/)|\.githooks(\/|$)|\.hackathon\/(bin|rules)(\/|$)|\.mcp\.json$|\.github\/workflows\/|CLAUDE\.md$|AGENTS\.md$)/;
 const LINT_RE = /(^|\/)(\.eslintrc(\.\w+)?|eslint\.config\.[cm]?[jt]s|\.prettierrc(\.\w+)?|prettier\.config\.[cm]?js|\.?biome\.jsonc?|\.?ruff\.toml|\.stylelintrc(\.\w+)?|stylelint\.config\.[cm]?[jt]s|\.markdownlint\.\w+|\.flake8|mypy\.ini|\.pylintrc|pyrightconfig\.json|\.golangci\.ya?ml|clippy\.toml|\.rubocop\.yml)$/;
 const SAFE_DEL = /^(node_modules|\.next|dist|build|out|\.turbo|\.cache|coverage|__pycache__|\.pytest_cache|\.parcel-cache|\.svelte-kit|\.nuxt|\.output|\.vercel|target|\.expo|\.angular|tmp|\.tmp|\.mypy_cache|\.ruff_cache|storybook-static|\.vite|\.wrangler|\.playwright-mcp|playwright-report|test-results|venv|\.venv)$/;
@@ -515,8 +520,14 @@ function guardFindings(input) {
   const F = [], ti = input.tool_input || {};
   let tool = toolName(input);
   const cwd = nativePath(input.cwd) || ROOT;
+  if (tool === 'apply_patch') {   // Codex edits files through one patch: judge each file it names as an edit of that file
+    const seen = new Set(), all = [];
+    for (const pf of patchFiles(ti.command)) for (const f of guardFindings({ tool_name: 'Edit', cwd: input.cwd, tool_input: { file_path: pf.file, new_string: pf.added } })) if (!seen.has(f[2])) { seen.add(f[2]); all.push(f); }
+    return all;
+  }
   if (tool === 'Bash' || tool === 'PowerShell') {
     analyse(String(ti.command || ''), { cwd, background: ti.run_in_background === true, stateCwd: STATE_RE.test(rel(cwd)) }, 0, F);
+    if (/HK_HUMAN_TOKEN/.test(String(ti.command || ''))) F.push(['human-only', 'deny', 'HUMAN ONLY: HK_HUMAN_TOKEN is how the dashboard shows that a human clicked. An agent never sets it.']);
   } else if (/^(Edit|Write|MultiEdit|NotebookEdit|Read)$/.test(tool)) {
     const fp = nativePath(ti.file_path || ti.notebook_path || ti.path || ''); const r = rel(fp, cwd), b = path.basename(slash(fp));
     if (tool === 'Read') { if (isSecret(fp)) F.push(['secrets', 'deny', `SECRETS: ${b} holds credentials. Read .env.example for variable names, or ask your human.`]); }
@@ -544,7 +555,10 @@ function guardFindings(input) {
   return F.filter(([id, , msg]) => !offIds.includes(id) && !seen.has(msg) && seen.add(msg));
 }
 function guardDecision(input) {
-  if (!isOn('guard')) return null;
+  // Unattended, the guard runs whatever the profile says: autonomous agents approve their own permission prompts, so this is
+  // the only check left (hk night start always turned it on; hk auto on and hk solo did not). HK_GUARD=off in the environment still wins.
+  const forced = autoOn() && !(env.HK_GUARD !== undefined && off(env.HK_GUARD));
+  if (!isOn('guard') && !forced) return null;
   const F = guardFindings(input); if (!F.length) return null;
   const unattended = autoOn() || ['bypassPermissions', 'dontAsk', 'auto'].includes(input.permission_mode);
   const decision = F.some(f => f[1] === 'deny') || unattended ? 'deny' : 'ask';
@@ -553,9 +567,21 @@ function guardDecision(input) {
   else if (decision === 'ask') reason += ' (hackathon guard: needs your human\'s OK)';
   return { decision, reason, ids: [...new Set(F.map(f => f[0]))] };
 }
+function patchFiles(cmd) {   // an apply_patch call -> the files it names and the text it adds to each
+  const out = []; let cur = null;
+  for (const l of String(cmd || '').split('\n')) {
+    const m = l.match(/^\*\*\* (Update|Add|Delete) File: (.+?)\s*$/);
+    if (m) { cur = { file: m[2], added: '' }; out.push(cur); continue; }
+    if (cur && l[0] === '+') cur.added += l.slice(1) + '\n';
+  }
+  return out;
+}
 function guard(input) {
   const d = guardDecision(input); if (!d) return;
-  const what = input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : `${input.tool_name} ${((input.tool_input || {}).file_path) || ''}`;
+  const what = input.tool_name === 'Bash' ? String((input.tool_input || {}).command || '') : input.tool_name === 'apply_patch' ? 'apply_patch ' + patchFiles((input.tool_input || {}).command).map(p => p.file).join(' ') : `${input.tool_name} ${((input.tool_input || {}).file_path) || ''}`;
+  if (env.HK_HOOK_FORMAT === 'codex' && d.decision === 'ask') {   // Codex ignores a hook's "ask" (and runs the tool): refuse instead
+    d.decision = 'deny'; d.reason = d.reason.replace(/ \(hackathon guard: needs your human's OK\)$/, '') + ` Nothing can ask your human from here, so it is refused: they do it in their own terminal, or switch this check off for the session with HK_GUARD_OFF=${d.ids.join(',')}.`;
+  }
   try { fs.mkdirSync(HH, { recursive: true }); fs.appendFileSync(path.join(HH, 'guard.log'), `${new Date().toISOString()}\t${d.decision}\t${d.ids.join(',')}\t${what.replace(/\s+/g, ' ').slice(0, 200)}\n`); } catch {}
   if (env.HK_HOOK_FORMAT === 'devin') {
     if (d.decision === 'deny') out({ decision: 'block', reason: d.reason });
@@ -603,8 +629,9 @@ function toolName(input) {   // Devin tool names -> the Claude names the checks 
 }
 function post(input) {
   const s = sid(input), tool = toolName(input), ti = input.tool_input || {}, msgs = [];
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) {
-    const fp = nativePath(ti.file_path || ti.notebook_path); const f = path.join(HH, s + '.edits');
+  const edited = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) ? [ti.file_path || ti.notebook_path] : tool === 'apply_patch' ? patchFiles(ti.command).map(p => p.file) : [];
+  for (const e of edited) {   // the files this turn changed, for the stop check
+    const fp = nativePath(e); const f = path.join(HH, s + '.edits');
     if (fp && !rd(f).split('\n').includes(fp)) { try { fs.mkdirSync(HH, { recursive: true }); fs.appendFileSync(f, fp + '\n'); } catch {} }
   }
   if (input.agent_id) return;   // subagent: leave warnings to the main agent
@@ -878,5 +905,5 @@ try {
   }
 } catch (e) {
   // a hook must never take the session down; the guard fails closed for Bash only when it can't parse at all
-  if (cmd === 'guard' && isOn('guard') && env.HK_HOOK_FORMAT !== 'devin') out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `hackathon guard error (${String(e && e.message).slice(0, 80)}): needs your human's OK` } });
+  if (cmd === 'guard' && isOn('guard') && !env.HK_HOOK_FORMAT) out({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `hackathon guard error (${String(e && e.message).slice(0, 80)}): needs your human's OK` } });
 }

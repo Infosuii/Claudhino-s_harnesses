@@ -8,7 +8,7 @@
     {
       "name": "hackathon",
       "source": "./hackathon-team-v4",
-      "description": "Hackathon team harness (v4): setup interview, Opus kickoff, a designer that locks the UI first, team board with live events, autonomous/solo modes, a max profile and fleet mode for unlimited plans (parallel builders in worktrees), comms-only mode, a night shift where agents build and critique each other toward a goal, pause/off per project."
+      "description": "Hackathon team harness (v5): setup interview, Opus kickoff, a designer that locks the UI first, team board with live events shared with teammates on Devin and Codex, a local dashboard (hk ui), autonomous/solo modes, max profile and fleet mode, comms-only mode, a night shift where agents build and critique each other toward a goal, pause/off per project."
     },
     {
       "name": "hackathon-panel",

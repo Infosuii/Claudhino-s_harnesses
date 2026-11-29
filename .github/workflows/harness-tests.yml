@@ -63,3 +63,7 @@ jobs:
         run: bash devin.v1/tests/run.sh
       - name: devin.v1 mixed-team stress test (4 Devin + 4 Claude agents)
         run: bash devin.v1/tests/stress.sh
+
+      - name: codex.v1 (Codex / ChatGPT plugin) checks, and that devin.v1 and codex.v1 match hackathon-team-v4
+        if: runner.os != 'Windows'
+        run: bash codex.v1/tests/run.sh

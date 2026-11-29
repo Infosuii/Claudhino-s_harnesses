@@ -47,3 +47,8 @@ dist/
 .hackathon/rev/
 # reference code (blueprints, example repos): clone it here, never commit it into the project
 .hackathon/ref/
+.hackathon/.lock.reap/
+.hackathon/.cur.lock.reap/
+.hackathon/.fetch.lock.reap/
+.hackathon/.ui
+.hackathon/.ui.log

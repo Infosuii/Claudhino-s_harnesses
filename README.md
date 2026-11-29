@@ -21,7 +21,9 @@ A Claude Code plugin for hackathon teams of 1-4 people, each running their own a
 - **Cheap to run** (4.4): the main session stays on Sonnet and never switches model; Opus thinking runs in fresh-context agents (`planner`, `designer`, `judge`, `deep`); unattended runs hand every build to a fresh `builder` agent so the orchestrator's context stays small; context warnings by size, batched idle wake-ups.
 - **Unlimited usage** (4.6): a **max** profile drops every money-only cap and keeps safety and coordination; **fleet** mode lets each person's agent run several builders at once, each in its own git worktree, reviewed by a fresh critic before it merges (`hk fleet`, `/hackathon:fleet`); a **comms** profile keeps only the board and live events for teams with their own workflow; **team memory** (`hk remember`) shares what one agent learned with every agent on every machine.
 - **Discord feed** (one forum post per hackathon, under each person's name), **usage log** by model and per teammate, **research** before and **postmortem lessons** after every event.
-- **Runs on** Linux, macOS and Windows (Git Bash). 948 end-to-end tests in CI on all three; setup, kickoff, pause/resume and a plugin-less session checked live in Claude Code.
+- **A dashboard** (5.0, `hk ui`): a local page with the time left, what needs you, the whole board with buttons, the team and the feed, live; it reads the harness's own files and runs `hk`, so it costs no tokens. `hk ui --app` gives it a window of its own.
+- **Three hosts, one board** (5.0): Claude Code (this plugin), [Devin](devin.v1/) and [Codex / ChatGPT](codex.v1/) run the same engine and coordinate on the same branch; the board is also an MCP server (`hk mcp`) for any other agent. Engine versions are shown beside each teammate, and skew is said.
+- **Runs on** Linux, macOS and Windows (Git Bash). 1,257 end-to-end tests in CI on all three; setup, kickoff, pause/resume and a plugin-less session checked live in Claude Code.
 
 **Install once per machine**, in Claude Code:
 ```
@@ -31,7 +33,9 @@ A Claude Code plugin for hackathon teams of 1-4 people, each running their own a
 ```
 **Devin teammates?** [`devin.v1`](devin.v1/) is the same harness packaged as a Devin plugin: `/hackathon-devin:setup` and the same commands as Devin skills, the same board and events — Devin sessions and Claude Code sessions coordinate on the one `hackathon-state` branch, so a team mixing 4 Devins and 4 Claudes shares claims, DONE/ASK events, decisions and team memory.
 
-**Rather click than type?** [`hackathon-panel`](hackathon-panel/) adds a panel beside the chat: time left and phase, modes, the whole team's board and feed, and buttons for the next step (kickoff, claim, build, hand off, demo check, ship). It reads the board every 5 seconds and costs no tokens; only its slash-command buttons start a model turn. `/hackathon-panel` opens it.
+**Codex (ChatGPT) teammates?** [`codex.v1`](codex.v1/): `codex plugin marketplace add CriticalRegion/Claudhino-s_harnesses`, install **Hackathon team harness**, trust its hooks (`/hooks`), then ask for the `setup` skill. Same board, same events; what differs is in its README (not yet run in a live Codex session).
+
+**Rather click than type?** `hk ui` in your terminal opens the dashboard in your browser (any host). [`hackathon-panel`](hackathon-panel/) adds a panel beside the chat: time left and phase, modes, the whole team's board and feed, and buttons for the next step (kickoff, claim, build, hand off, demo check, ship). It reads the board every 5 seconds and costs no tokens; only its slash-command buttons start a model turn. `/hackathon-panel` opens it.
 **Every hackathon**, in your project: `/hackathon:setup`, then `/hackathon:kickoff`. Teammates install the plugin and run `/hackathon:setup` (it only asks their name and Discord).
 
 **Set up in one paste** (for a teammate's agent, or if you'd rather not type the commands):

@@ -19,7 +19,7 @@ bash "$HK" "$@" < "$in" > "$tmp" 2>/dev/null
 rc=$?
 # hk and the bundled rules print Claude Code's /hackathon: command names; this plugin's
 # skills are /hackathon-devin:<name>. Safe to rewrite inside JSON strings too.
-sed -i 's|/hackathon:|/hackathon-devin:|g' "$tmp"
+sed 's|/hackathon:|/hackathon-devin:|g' "$tmp" > "$tmp.n" && mv "$tmp.n" "$tmp"   # not sed -i: BSD sed (macOS) reads its next argument as a backup suffix
 plain=$(mktemp) || plain=
 while IFS= read -r line; do
   case $line in '{'*) printf '%s\n' "$line";; *) [ -n "$plain" ] && printf '%s\n' "$line" >> "$plain";; esac

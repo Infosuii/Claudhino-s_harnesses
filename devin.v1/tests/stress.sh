@@ -24,7 +24,8 @@ bad=0; for a in d2 d3 d4 c1 c2 c3 c4; do [ -f "$T/$a/.hackathon/state/BOARD.md" 
 echo "# claim race: $N_TASKS tasks x 8 agents at once"
 for i in $(seq 1 $N_TASKS); do hk d1 add t$i "files: f$i; done: x" >/dev/null; done
 for a in $AG; do hk $a sync >/dev/null 2>&1; done
-for a in $AG; do ( for i in $(seq 1 $N_TASKS | shuf); do hk $a claim t$i 2>&1 | head -1; done > "$T/claims.$a" ) & done; wait
+shuffle(){ if command -v shuf >/dev/null 2>&1; then shuf; else awk -v s="$RANDOM" 'BEGIN { srand(s) } { print rand() "\t" $0 }' | sort -n | cut -f2-; fi; }   # macOS has no shuf
+for a in $AG; do ( for i in $(seq 1 $N_TASKS | shuffle); do hk $a claim t$i 2>&1 | head -1; done > "$T/claims.$a" ) & done; wait
 b=$(rboard); dup=0; unowned=0
 for i in $(seq 1 $N_TASKS); do
   w=$(cat "$T"/claims.* | grep -cE "^(CLAIMED|TOOK-OVER) t$i( |$|:)")
@@ -80,7 +81,7 @@ case $o in *permissionDecision*deny*COLLISION*) ok "claude edit blocked on devin
 
 echo "# concurrent done"
 for a in $AG; do ( for i in $(seq 1 $N_TASKS); do grep -qE "^CLAIMED t$i( |$|:)" "$T/claims.$a" && hk $a done t$i "f$i:1" >/dev/null 2>&1; done ) & done; wait
-b=$(rboard); nd=$(for i in $(seq 1 $N_TASKS); do printf '%s\n' "$b" | grep -E "^\| t$i \|" | grep -qi done || echo x; done | wc -l)
+b=$(rboard); nd=$(for i in $(seq 1 $N_TASKS); do printf '%s\n' "$b" | grep -E "^\| t$i \|" | grep -qi done || echo x; done | wc -l | tr -d ' ')   # BSD wc pads its count
 [ "$nd" = 0 ] && ok "all $N_TASKS tasks done on remote" || no "done" "$nd not done"
 st=0; for a in $AG; do [ -d "$T/$a/.hackathon/.lock" ] && st=$((st+1)); done
 [ $st = 0 ] && ok "no stale locks" || no "stale locks" $st

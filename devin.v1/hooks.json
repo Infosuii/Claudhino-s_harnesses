@@ -26,12 +26,7 @@
         {
           "type": "command",
           "timeout": 10,
-          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" UserPromptSubmit clock --quiet-unless-late"
-        },
-        {
-          "type": "command",
-          "timeout": 10,
-          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" UserPromptSubmit peek"
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" UserPromptSubmit prompt"
         },
         {
           "type": "command",

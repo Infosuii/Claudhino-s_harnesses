@@ -4,6 +4,7 @@
 .hackathon/.seen
 .hackathon/.ucur
 .hackathon/.fetched
+.hackathon/.gitcfg
 .hackathon/.lock/
 .hackathon/.cur.lock/
 .hackathon/.beat
@@ -24,6 +25,9 @@
 .hackathon/.flail/
 .hackathon/.lean-applied
 .hackathon/fleet/
+.hackathon/.verified
+.hackathon/.design-checked
+.hackathon/.design-alarm
 .hackathon/MAP.md
 .hackathon/dev.log
 .hackathon/dev.pid
@@ -43,3 +47,8 @@ dist/
 .hackathon/rev/
 # reference code (blueprints, example repos): clone it here, never commit it into the project
 .hackathon/ref/
+.hackathon/.lock.reap/
+.hackathon/.cur.lock.reap/
+.hackathon/.fetch.lock.reap/
+.hackathon/.ui
+.hackathon/.ui.log

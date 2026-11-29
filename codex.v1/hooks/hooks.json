@@ -1,0 +1,137 @@
+{
+  "description": "Hackathon team harness: rules and team events in, safety guard and collision checks on tool calls. Every command runs bin/hk or bin/hh.js from this plugin.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" session-start --no-rules",
+            "timeout": 60,
+            "statusMessage": "Syncing the team board",
+            "additionalContextLimit": 5000
+          },
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" rules core",
+            "timeout": 20,
+            "additionalContextLimit": 5000
+          },
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" rules team",
+            "timeout": 20,
+            "additionalContextLimit": 5000
+          },
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" rules memory",
+            "timeout": 20,
+            "additionalContextLimit": 5000
+          },
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hhw\" start",
+            "timeout": 15,
+            "additionalContextLimit": 5000
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" prompt",
+            "timeout": 10,
+            "additionalContextLimit": 5000
+          },
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hhw\" prompt",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" pretool",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|apply_patch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hhw\" guard",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" permit",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" posttool",
+            "timeout": 10,
+            "additionalContextLimit": 5000
+          },
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hhw\" post",
+            "timeout": 15,
+            "additionalContextLimit": 5000
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hhw\" stop",
+            "timeout": 120
+          },
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hk\" autostop",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HK_HOOK_FORMAT=codex bash \"${PLUGIN_ROOT}/bin/hhw\" precompact",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
