@@ -1451,7 +1451,22 @@ has "day-old GREEN with a fresh-looking stamp is stale" "$(qp)" "DEMO GREEN was 
 hk qg demo red "step 2 checkout 500" >/dev/null
 o=$(qp); has "RED: prompt says so" "$o" "DEMO RED (step 2 checkout 500)"; has "RED: status says so" "$(hk qg status)" "DEMO RED"
 hk qg demo green http://x >/dev/null; eq "GREEN again clears it" "$(qp)" ""
-echo "YYYY-MM-DDTHH:MM" > "$Q/deadline"
+
+echo "# feature stop: after freeze_at only fixes for a RED demo are claimed"
+hk qg add fs1 "files: web/; do: new feature" >/dev/null; hk qg add fix-pay "files: api/pay; do: fix step 2" >/dev/null
+eq "before the stop: features claimable" "$(hk qg claim fs1 >/dev/null; hk qg release fs1 >/dev/null; echo ok)" ok
+fmt $(( NOWE + 30*60 + 90 )) > "$Q/deadline"
+o=$(hk qg claim fs1); has "after the stop: a feature claim is refused" "$o" "FEATURE STOP: fs1 not claimed"; has "...and says what is allowed" "$o" "hk add fix-"
+eq "refusal exits 1" "$(hkrc qg claim fs1)" 1
+hasnt "refused claim changes nothing" "$(git -C "$T/qg.git" show hackathon-state:BOARD.md)" "| fs1 | @gina"
+has "demo GREEN: a fix task is refused too" "$(hk qg claim fix-pay)" "the demo isn't RED"
+hk qg demo red "step 2 pay 500" >/dev/null
+has "demo RED: the fix is claimed" "$(hk qg claim fix-pay)" "CLAIMED fix-pay"
+has "demo RED: still no features" "$(hk qg claim fs1)" "FEATURE STOP"
+hk qg config set freeze_at=0 >/dev/null; has "freeze_at=0 turns the stop off" "$(hk qg claim fs1)" "CLAIMED fs1"
+hk qg config set freeze_at=60 >/dev/null; hk qg demo green http://x >/dev/null
+echo "YYYY-MM-DDTHH:MM" > "$Q/deadline"; hk qg add fs2 web/ >/dev/null; has "no deadline: no stop" "$(hk qg claim fs2)" "CLAIMED fs2"
+for t in fs1 fix-pay fs2; do hk qg done $t a:1 --no-gate >/dev/null; done
 
 echo "# quality gates: design drift"
 eq "no DESIGN.md: silent" "$(hk qg prompt)" ""

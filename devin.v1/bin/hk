@@ -414,7 +414,7 @@ clock_line(){ # $1: "" (session start), --quiet-unless-late (every prompt)
   p=$(cfg polish_at); f=$(cfg freeze_at)
   [ "${1:-}" = --quiet-unless-late ] && [ "$m" -gt "$p" ] && return 0
   if   [ "$m" -le 0 ];    then echo "HACKATHON: DEADLINE PASSED. Only submit."
-  elif [ "$m" -le "$f" ]; then echo "HACKATHON: ${m}m left. FEATURE FREEZE. Only demo-path bugs, README, demo video, submission."
+  elif [ "$m" -le "$f" ]; then echo "HACKATHON: ${m}m left. FEATURE FREEZE. Only demo-path bugs, README, demo video, submission. Claims: fix-* tasks for a RED demo only."
   elif [ "$m" -le "$p" ]; then echo "HACKATHON: $((m/60))h$((m%60))m left. Finish what you're building, then polish. Cut anything off the demo path."
   else echo "HACKATHON: $((m/60))h$((m%60))m left."; fi; }
 late(){ local m; m=$(mins_left); [ -n "$m" ] && [ "$m" -le "$(cfg polish_at)" ]; }
@@ -430,6 +430,12 @@ gate_why(){ # why `done` must be refused (handoff_gate on and no fresh verify pa
   [ "$sha" = "$head" ] || { echo "HEAD moved to $(short "$head") since the last verify ($(short "$sha"))"; return 0; }
   [ "$st" = pass ] || { echo "the last verify FAILED at HEAD $(short "$head")"; return 0; }
   [ "$fp" = "$(tree_fp)" ] || echo "files changed since the verify pass at HEAD $(short "$head")"; }
+demo_last(){ grep -E '^[0-9][0-9]:[0-9][0-9] @[^ ]+ DEMO (GREEN|RED)' "$WT/LOG.md" 2>/dev/null | tail -n1 | awk '{ print $4 }'; }   # GREEN, RED or nothing
+stop_why(){ # $1 = task id: why the feature stop refuses this claim, or nothing. After freeze_at only fix-* tasks for a RED demo.
+  local m f; m=$(mins_left); [ -n "$m" ] || return 0; f=$(cfg freeze_at); [ "$m" -le "$f" ] || return 0
+  case $1 in fix-*) [ "$(demo_last)" = RED ] && return 0
+    echo "${m}m left: past the feature stop (freeze_at=${f}m) and the demo isn't RED. Run /hackathon:demo-check; a fix task can be claimed only while the last demo check is RED"; return 0;; esac
+  echo "${m}m left: past the feature stop (freeze_at=${f}m). Only fixes for a failed demo check are claimed now: when /hackathon:demo-check logs DEMO RED, hk add fix-<what> \"files: ...; do: fix <failing step>\" and claim that"; }
 hhmm_min(){ # "HH:MM" -> minutes since midnight (base 10: 08/09 aren't octal)
   local h=${1%%:*} m=${1#*:}; echo $(( 10#${h:-0} * 60 + 10#${m:-0} )); }
 demo_alert(){ # $1 = force: a line when the demo needs a look (last demo RED, or no GREEN for demo_stale_min); quiet otherwise.
@@ -1259,6 +1265,7 @@ claim)
     owner=$(get "$id" owner); status=$(get "$id" status)
     [ "$owner" = "@$ME" ] && { echo "ALREADY YOURS: $id"; exit 0; }
     [ "$status" = "done" ] && die "ALREADY DONE: $id"
+    sw=$(stop_why "$id"); [ -n "$sw" ] && die "FEATURE STOP: $id not claimed: $sw."
     ev="CLAIMED $id"
     if [ "$owner" != "-" ] && [ -n "$owner" ]; then
       if [ "$(mode_get solo)" = "@$ME" ]; then ev="TOOK-OVER $id from $owner (solo)"

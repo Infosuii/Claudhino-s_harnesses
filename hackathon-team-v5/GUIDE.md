@@ -80,7 +80,7 @@ All team settings live on the board (`MODE.md`), so every teammate's agent follo
 | stale_min | 45 | 30 | 60 | 45 | 45 | Minutes before a claim shows STALE |
 | handoff_gate | off | off | on | off | off | `hk done` refuses unless the current commit has a PASS from `/hackathon:verify` (it runs `hk verify-mark pass`); `hk done <id> --no-gate` skips once and logs `GATE-SKIPPED` |
 | demo_stale_min | 120 | 120 | 120 | 120 | 120 | In the polish phase (deadline set), `hk status` and every prompt warn when the last `DEMO GREEN` is older than this many minutes or the last demo is RED (`hk demo stale` asks directly; LOG.md times are UTC clock times, so ages over a day are taken from the commit time instead) |
-| polish_at / freeze_at | 240 / 60 | 360 / 60 | 240 / 90 | 240 / 60 | 240 / 60 | Clock phases (minutes before the deadline) |
+| polish_at / freeze_at | 240 / 60 | 360 / 60 | 240 / 90 | 240 / 60 | 240 / 60 | Clock phases (minutes before the deadline). After freeze_at, `hk claim` only takes `fix-*` tasks while the last demo check is RED (0 = no stop) |
 | usage | budget | budget | budget | max | budget | `max`: usage isn't the limit. No usage nudges (`MODEL:` notice, `CONTEXT OK`/`FRESH CONTEXT`), lean's savings rules swapped for `rules/max.md` (Opus everywhere, parallel work, Playwright after every slice, every diff reviewed), lean_settings never applied, context warnings at 200k / 300k tokens and about focus |
 | rules | full | full | full | full | comms | `comms`: only the team protocol is injected (board and live events); no core, demo-first, design or lean rules, no usage or context advice |
 | fleet | 0 | 0 | 0 | 3 | 0 | Builders each person may run at once, one git worktree per task (`hk fleet`, section 9b); 0 = off. Switching it on is for humans |
