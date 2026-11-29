@@ -1859,4 +1859,33 @@ waitfor '! curl -s -o /dev/null -m 2 "$U/?t=$K"' 40 && ok "the dashboard is gone
 has "hk ui status afterwards" "$(hk v5a ui status)" "not running"
 else echo "  (skipped: no curl)"; fi
 
+echo "# preflight: the model key takes a burst, and billing works"
+PF=$T/pf; git init -q "$PF"; cat > "$T/pfsrv.js" <<'JS'
+// a model API stand-in: MODE=ok | cap (the first 15 requests answer, then 429, like a free tier) | bill (402) | key (401) | gone (404)
+let n = 0; const mode = process.env.MODE, srv = require('http').createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
+  const auth = q.headers['x-goog-api-key'] || q.headers['authorization'] || q.headers['x-api-key'] || '';
+  require('fs').appendFileSync(process.env.SEEN, `${q.url} ${auth}\n`);
+  const [s, t] = mode === 'bill' ? [402, '{"error":{"message":"Your prepayment credits are depleted"}}'] : mode === 'key' ? [401, '{"error":"bad key"}'] : mode === 'gone' ? [404, '{"error":"model not found"}']
+    : mode === 'cap' && n > 15 ? [429, '{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: generate_content_free_tier_requests"}}'] : [200, '{"ok":1}'];
+  r.writeHead(s, { 'content-type': 'application/json' }); r.end(t); }); });
+srv.listen(0, '127.0.0.1', () => console.log(srv.address().port));
+JS
+pfrun(){ local mode=$1; shift; : > "$T/pfseen"; MODE=$mode SEEN=$T/pfseen node "$T/pfsrv.js" > "$T/pfport" & local sp=$!
+  local i=0; while [ ! -s "$T/pfport" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  (cd "$PF" && env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENERATIVE_AI_API_KEY -u OPENAI_API_KEY -u ANTHROPIC_API_KEY HK_PREFLIGHT_BASE="http://127.0.0.1:$(cat "$T/pfport")" bash "$HARN/bin/hk" preflight model "$@" 2>&1); echo "rc=$?"; kill $sp 2>/dev/null; wait $sp 2>/dev/null; rm -f "$T/pfport"; }
+o=$(pfrun ok); has "no key anywhere: says where it looked" "$o" "MODEL SKIP"; has "...exits 2" "$o" "rc=2"
+printf 'export GEMINI_API_KEY="sk-test-123"\n' > "$PF/.env"
+o=$(pfrun ok); has "a paid key takes the burst" "$o" "MODEL OK: 20 of 20"; has "...exits 0" "$o" "rc=0"; has "names the provider and where the key came from" "$o" "gemini gemini-2.5-flash, key from GEMINI_API_KEY"
+eq "the burst really went out, with the key" "$(grep -c 'sk-test-123' "$T/pfseen")" 20
+o=$(pfrun cap); has "free tier: the burst hits the rate limit" "$o" "MODEL RATE LIMIT: 5 of 20"; has "...exits 1" "$o" "rc=1"; has "...says to turn on billing and add a fallback" "$o" "fallback"
+hasnt "the key is never printed" "$o" "sk-test-123"
+o=$(pfrun bill); has "billing not set up (402)" "$o" "MODEL BILLING: 20 of 20"; has "...exits 1" "$o" "rc=1"
+has "a refused key" "$(pfrun key)" "MODEL KEY"
+has "a model the key can't use" "$(pfrun gone --model gemini-9)" "MODEL NOT FOUND: 'gemini-9'"
+eq "--n sets the burst" "$(pfrun ok --n 3 >/dev/null; wc -l < "$T/pfseen" | tr -d ' ')" 3
+printf 'GEMINI_API_KEY=sk-local\nOPENAI_API_KEY=sk-o\n' > "$PF/.env.local"; pfrun ok --n 1 >/dev/null
+has ".env.local wins over .env" "$(cat "$T/pfseen")" "sk-local"
+o=$(pfrun ok --n 2 --provider openai); has "--provider picks among several keys" "$o" "openai gpt-4o-mini, key from OPENAI_API_KEY"; has "...and speaks its API" "$(cat "$T/pfseen")" "/v1/chat/completions Bearer sk-o"
+has "an unknown provider" "$(pfrun ok --provider bard)" "unknown provider"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

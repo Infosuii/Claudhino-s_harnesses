@@ -6,7 +6,7 @@
 //   node scripts/build-hosts.js --check   change nothing; exit 1 and list what is out of date (CI runs this)
 //
 // Derived (never edit by hand):
-//   devin.v1:  bin/{hk,hh.js,hhw,ui.js,ui.html,mcp.js}, templates/, agents/, playbook/, rules/ (with Devin's front matter)
+//   devin.v1:  bin/{hk,hh.js,hhw,ui.js,ui.html,mcp.js,preflight.js}, templates/, agents/, playbook/, rules/ (with Devin's front matter)
 //   codex.v1:  the same folders, plus skills/ generated from the Claude plugin's commands/
 // Hand-written (left alone): each plugin's manifest, hooks file, README/GUIDE, tests, devin.v1's skills and bin/hkd.
 'use strict';
@@ -31,7 +31,7 @@ function mirror(from, to, map) {   // make `to` hold exactly the files of `from`
     put(path.join(to, f), data, fs.statSync(src).mode & 0o777); }
   if (fs.existsSync(to)) for (const f of walk(to)) if (!want.has(f)) { if (CHECK) stale.push(path.relative(ROOT, path.join(to, f)) + ' (should not exist)'); else fs.unlinkSync(path.join(to, f)); }
 }
-const ENGINE = ['hk', 'hh.js', 'hhw', 'ui.js', 'ui.html', 'mcp.js'];
+const ENGINE = ['hk', 'hh.js', 'hhw', 'ui.js', 'ui.html', 'mcp.js', 'preflight.js'];
 function engine(host) {
   for (const f of ENGINE) { const s = path.join(SRC, 'bin', f); put(path.join(ROOT, host, 'bin', f), fs.readFileSync(s), fs.statSync(s).mode & 0o777); }
   for (const d of ['templates', 'agents', 'playbook']) mirror(path.join(SRC, d), path.join(ROOT, host, d));

@@ -27,6 +27,8 @@
 #                                   one ok/WARN/FAIL line each with the fix; offline-safe; works before init; exit 1 only on FAIL)
 #              repair [--check]    (fix malformed rows in BOARD/TASKMETA/COST/SEEN.md: wrong column count, duplicate ids keep the last;
 #                                   removes dead locks; prints every change first; --check changes nothing; commits via the board)
+# Kickoff      preflight model [--n 20] [--provider gemini|openai|anthropic] [--model <id>]   (a burst of N one-token requests at the
+#                project's model key: rate limit, billing, key, model; the key is never printed; exit 1 = fix it now, 2 = no key)
 # Dashboard    ui [--app] [--no-open] [--port N] | url | status | stop   (a local page: clock, board, team, feed, buttons; no tokens)
 #              mcp   (the board as an MCP server on stdio, for any agent that speaks MCP; opt-in: install-project --mcp board)
 #              role <name>   (a helper agent's brief, for hosts without plugin subagents: Codex, Devin)      mainbranch
@@ -62,6 +64,11 @@ if [ "$CMD" = skill ]; then   # a design or build guide bundled with the plugin 
   [ -n "$f" ] && [ -f "$f" ] || { echo "hk: no bundled skill '$n' (bundled: $(ls "$PLUGIN/skills" 2>/dev/null | tr '\n' ' '))"; exit 1; }
   [ "${2:-}" = --path ] && { echo "$PLUGIN/skills/$n"; exit 0; }   # the skill's folder, for the files its guide points to (references/, scripts/)
   tr -d '\r' < "$f"; exit 0
+fi
+if [ "$CMD" = preflight ]; then   # kickoff checks (bin/preflight.js): works in any project, before setup too
+  command -v node >/dev/null 2>&1 || { echo "hk preflight needs Node.js"; exit 1; }
+  pf=$PLUGIN/bin/preflight.js; command -v cygpath >/dev/null 2>&1 && pf=$(cygpath -m "$pf")
+  HK_ROOT=${HK_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)} exec node "$pf" "$@"
 fi
 HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map "
 quiet_cmd(){ case "$HOOKCMDS" in *" $CMD "*) return 0;; esac

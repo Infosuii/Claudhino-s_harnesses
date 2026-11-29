@@ -12,6 +12,7 @@
 - One-line pitch:
 - Demo path (3-5 steps a judge will see):
 - Stack:
+- Model API (provider, model id, whose key; `hk preflight model` OK at):
 - Scaffold command (official starter/generator):
 - Mocked, not integrated (FAKE:):
 - Owners (directory -> @name):
