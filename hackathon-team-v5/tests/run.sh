@@ -2011,4 +2011,22 @@ hk qf demo rehearsed >/dev/null; hasnt "rehearsed: the timeline is done" "$(qc)"
 hk qf config profile sprint >/dev/null; rm -f "$QF/.hh/qualwarn"; hasnt "other profiles: no qualifier lines" "$(qc; qp)" "QUALIFIER"
 has "/hackathon:setup offers it for a one-day event" "$(cat "$HARN/commands/setup.md")" "offer **qualifier** first"
 
+echo "# intake: a pasted partner challenge becomes .hackathon/INTAKE.md, which kickoff reads"
+IN=$QF/INTAKE.md; ic(){ hk qf intake check; echo "rc=$?"; }
+has "no INTAKE.md yet: says how to make one" "$(ic)" "no .hackathon/INTAKE.md yet"
+hk qf intake template > "$IN"; o=$(ic); has "the bare template is refused" "$o" "still hold <placeholders>"; has "...exits 1" "$o" "rc=1"
+[ "$(wc -l < "$IN" | tr -d ' ')" -le 60 ] && ok "the template is under 60 lines" || no "the template is under 60 lines"
+intake(){ printf '# Intake: Rail planner (Verda)\nPasted by @quinn at 09:40. Plan a cheaper journey north.\n\n## Judging criteria\n%b\n\n## Load-bearing sponsor tech\n- Anthropic Claude: plans the trip from the rider'"'"'s words\n\n## Questions for the judges and mentors\n%b\n\n## One-sentence pitch\nFor students who %s, Railmate lets them book in one message with Claude.\n' "$1" "$2" "${3:-miss the cheap trains}" > "$IN"; }
+Q3='1. Live demo or video?\n2. How long is the slot?\n3. What did last year'"'"'s winner do?'
+intake '- Problem fit: 40% (given)\n- Use of the partner tech: 30% (guess)\n- Demo: 30% (guess)' "$Q3"
+o=$(ic); has "a filled intake passes" "$o" "INTAKE OK: 3 criteria (100%), 1 sponsor tech, 3 questions"; has "...exits 0" "$o" "rc=0"
+intake '- Problem fit: 40% (given)\n- Use of the partner tech: 30%\n- Demo: 30% (guess)' "$Q3"; has "a weight with no (given) or (guess) is refused" "$(ic)" "neither (given) nor (guess)"
+intake '- Problem fit (given)\n- Demo: 30% (guess)' "$Q3"; has "a criterion with no weight is refused" "$(ic)" "have no weight"
+intake '- Problem fit: 40% (given)\n- Demo: 30% (guess)' "$Q3"; has "weights that don't add up to 100 are refused" "$(ic)" "add up to 70"
+intake '- Problem fit: 50% (given)\n- Demo: 50% (guess)' '1. Live?\n2. Slot?'; has "fewer than 3 questions are refused" "$(ic)" "2 questions"
+intake '- Problem fit: 50% (given)\n- Demo: 50% (guess)' "$Q3"; for i in $(seq 1 50); do echo "- padding $i" >> "$IN"; done; has "over 60 lines is refused" "$(ic)" "(60 at most)"
+has "/hackathon:intake runs the check" "$(cat "$HARN/commands/intake.md")" "hk intake check"
+has "/hackathon:kickoff reads INTAKE.md" "$(cat "$HARN/commands/kickoff.md")" ".hackathon/INTAKE.md"
+has "...and so do the planner and the judge" "$(cat "$HARN/agents/planner.md" "$HARN/agents/judge.md" | grep -c 'INTAKE.md')" "2"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

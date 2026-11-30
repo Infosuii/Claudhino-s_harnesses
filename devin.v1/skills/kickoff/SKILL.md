@@ -7,7 +7,7 @@ argument-hint: "[extra brief, or your pick from the shortlist]"
 
 Input: $ARGUMENTS
 The thinking runs on Opus in the `planner` and `judge` agents, each in a fresh context; this session keeps its own model (switching it would write the whole context to the cache again, and again on the way back). Don't generate ideas or write the plan yourself: pass the agents what they need and relay their results.
-First run `hk config get ideation`, `hk lessons`, `hk playbook` (the shipped winning playbook) and `hk ideas` (the team's idea bank; if it prints that the bank isn't reachable, say that line once and carry on without it).
+First run `hk config get ideation`, `hk lessons`, `hk playbook` (the shipped winning playbook) and `hk ideas` (the team's idea bank; if it prints that the bank isn't reachable, say that line once and carry on without it). If `.hackathon/INTAKE.md` exists (a partner challenge, from `/hackathon-devin:intake`), give it to the `planner` and the `judge` with every brief below: its criteria and weights, and its load-bearing sponsor tech, come before any guess.
 - `off` (the team brings its own idea): skip Phase 1. The idea is the input, else the one-line pitch or brief in PLAN.md; if there's none, ask the human for it in plain text and stop. Then do Phase 2 with that idea (write it to IDEAS.md as the chosen idea).
 - `on` (default): if `.hackathon/IDEAS.md` already has a scored shortlist and the input names one of those ideas (a number, a name, or a combination), skip to Phase 2. Otherwise do Phase 1.
 
