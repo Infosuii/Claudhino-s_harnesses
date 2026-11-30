@@ -17,12 +17,15 @@
 #              demo stale   (prints a line and exits 1 when the last DEMO GREEN is older than demo_stale_min, or the last demo is RED)
 #              pitch-check ["<sentence>"]  (the pitch gate: PLAN.md's One-line pitch is one sentence of at most 30 words that names
 #                its User, and User, Pain and Action each name exactly one thing; exit 1 = rewrite it)
+#              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
+#                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
+#              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
 #              design-gate  (may I change the locked DESIGN.md? lock once; after the vertical slice, M2 ticked or the first DEMO GREEN,
 #                only PLAN.md's UI owner: exit 1 = no. /hackathon:design revise asks it; pre-push enforces it on main)
 #              design-mark  (record that the app was checked against the current .hackathon/DESIGN.md; drift is flagged hourly at most)
-# Events       log "<EVENT text>" | note "@name text" | decide "<text>" | demo green|red "<details>"
+# Events       log "<EVENT text>" | note "@name text" | decide "<text>" | demo green|red "<details>" | demo recorded "<file>" | demo rehearsed
 # Memory       remember "<one line>" | memory [word] | forget <line>   (team memory on the board, read with the rules)
-# Settings     config show | get <key> | set k=v [k=v ...] | profile sprint|crunch|careful|max|comms
+# Settings     config show | get <key> | set k=v [k=v ...] | profile sprint|crunch|careful|max|comms|qualifier
 #              demo-first on|off [--me] | clear --me | status
 #              auto on [2h] [--me] | off [--me] | clear --me | status     (on: humans only, own terminal)
 #              solo @name [2h] | off                                     (@name: humans only)
@@ -59,7 +62,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.8.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.9.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -347,7 +350,7 @@ cfg(){ # effective value of a setting
   d=${d#*:}; echo "${d%%:*}"; }
 cfg_ok(){ # key value -> valid?
   case $1 in
-    profile) case $2 in sprint|crunch|careful|max|comms) return 0;; esac;;
+    profile) case $2 in sprint|crunch|careful|max|comms|qualifier) return 0;; esac;;
     usage) case $2 in budget|max) return 0;; esac;;
     rules) case $2 in full|comms) return 0;; esac;;
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
@@ -361,6 +364,9 @@ cfg_ok(){ # key value -> valid?
     review_rounds|goal_rounds) case $2 in ''|0|*[!0-9]*) ;; *) return 0;; esac;;
   esac; return 1; }
 profile_kv(){ case $1 in
+  # qualifier: a one-day event (8-10 hours). Sprint, with the feature stop 90 minutes out, polish from 3 hours out, and the day's
+  # timeline from .hackathon/start: idea lock +1h, vertical slice green +3h, backup video after the first green, rehearsal after the stop
+  qualifier) echo "profile=qualifier usage=budget rules=full fleet=0 lean=on demo_first=on collision=refuse reviewer=off wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=180 freeze_at=90 guard=off stop_check=off handoff_gate=off";;
   sprint)  echo "profile=sprint usage=budget rules=full fleet=0 lean=on demo_first=on collision=refuse reviewer=off wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=240 freeze_at=60 guard=off stop_check=off handoff_gate=off";;
   crunch)  echo "profile=crunch usage=budget rules=full fleet=0 lean=on demo_first=on collision=warn reviewer=off wake_cap=12 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=off autoapprove=on auto_budget=6h stale_min=30 polish_at=360 freeze_at=60 guard=off stop_check=off handoff_gate=off";;
   careful) echo "profile=careful usage=budget rules=full fleet=0 lean=off demo_first=off collision=refuse reviewer=on wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=60 polish_at=240 freeze_at=90 guard=on stop_check=on handoff_gate=on";;
@@ -407,8 +413,8 @@ claim_snap(){ # usage as of this moment, computed in the background (reading eve
 kfmt(){ awk -v n="$1" 'BEGIN { if (n >= 1e6) printf "%.1fM", n / 1e6; else if (n >= 1e3) printf "%.0fk", n / 1e3; else printf "%d", n }'; }
 
 # ---- the deadline clock (.hackathon/deadline, local time YYYY-MM-DDTHH:MM) ----
-clock_min(){ # minutes left, or nothing when no deadline is set
-  local f=$H/deadline d end p z=; [ -f "$f" ] || return 0
+clock_min(){ # minutes left, or nothing when no deadline is set ($1: another time file, e.g. .hackathon/start: negative once it has passed)
+  local f=${1:-$H/deadline} d end p z=; [ -f "$f" ] || return 0
   d=$(head -n1 "$f" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
   case $d in ''|*YYYY*) return 0;; esac
   # an optional zone (Z, +01:00, -0500) for a team spread over time zones; without one it is each machine's local time
@@ -421,10 +427,29 @@ clock_min(){ # minutes left, or nothing when no deadline is set
   [ -n "$end" ] || { echo bad; return 0; }
   echo $(( (end - $(date +%s)) / 60 )); }
 mins_left(){ local m; m=$(clock_min); [ "$m" = bad ] || echo "$m"; }
+hhmm_in(){ local e=$(( $(date +%s) + $1 * 60 )); date -d "@$e" +%H:%M 2>/dev/null || date -r "$e" +%H:%M; }   # local clock time $1 minutes from now
+qualifier_line(){ # profile qualifier: the one-day timeline from .hackathon/start (idea lock +1h, slice green +3h, backup video after the
+  # first green, rehearsal after the feature stop). One line, the earliest milestone that needs doing; every prompt repeats a line at most every 15 min
+  [ "$(cfg profile)" = qualifier ] || return 0
+  local s m f key line t log=$WT/LOG.md g; s=$(clock_min "$H/start"); m=$(mins_left)
+  case $s in ''|bad) [ -n "${1:-}" ] || echo "QUALIFIER: no start time: write it to .hackathon/start (like the deadline, e.g. 2026-12-03T09:00) so the day's milestones run."; return 0;; esac
+  s=$(( -s )); f=$(cfg freeze_at)   # s: minutes since the start
+  if ! grep -qE '^- *One-line pitch[^:]*: *[^ ]' "$H/PLAN.md" 2>/dev/null; then
+    if [ "$s" -lt 60 ]; then key=idea-soon; line="QUALIFIER: idea lock at $(hhmm_in $((60 - s))) (+1h, in $((60 - s))m): pick the idea by then; on the day only confirm (/hackathon:kickoff <pick>)."; [ $((60 - s)) -le 15 ] || [ -z "${1:-}" ] || return 0
+    else key=idea-late; line="QUALIFIER: idea lock passed $((s - 60))m ago (+1h): stop ideating and pick from the shortlist now (/hackathon:kickoff <pick>)."; fi
+  elif [ -f "$log" ] && ! g=$(grep -m1 -E '^[0-9][0-9]:[0-9][0-9] @[^ ]+ DEMO GREEN' "$log"); then
+    if [ "$s" -lt 180 ]; then key=slice-soon; line="QUALIFIER: vertical slice green due at $(hhmm_in $((180 - s))) (+3h, in $((180 - s))m): one flow end to end, then /hackathon:demo-check."; [ $((180 - s)) -le 30 ] || [ -z "${1:-}" ] || return 0
+    else key=slice-late; line="QUALIFIER: vertical slice late (due +3h, $((s - 180))m ago): cut to one flow end to end until /hackathon:demo-check logs DEMO GREEN."; fi
+  elif [ -f "$log" ] && ! grep -qE ' DEMO RECORDED' "$log"; then key=video; line="QUALIFIER: first full green at ${g%% *} UTC: record the backup demo video WITH sound now, then hk demo recorded \"<file or link>\"."
+  elif [ -n "$m" ] && [ "$m" -le "$f" ] && [ -f "$log" ] && ! grep -qE ' DEMO REHEARSED' "$log"; then key=rehearse; line="QUALIFIER: past the feature stop: rehearse the pitch now, out loud and timed to the slot, then hk demo rehearsed."
+  else return 0; fi
+  if [ -n "${1:-}" ]; then t=$(rf "$H/.hh/qualwarn"); [ "${t%% *}" = "$key" ] && [ $(( $(now) - ${t#* } )) -lt 900 ] && return 0; mkdir -p "$H/.hh" && echo "$key $(now)" > "$H/.hh/qualwarn" 2>/dev/null; fi
+  echo "$line"; }
 clock_line(){ # $1: "" (session start), --quiet-unless-late (every prompt)
   local m p f; m=$(clock_min); [ -n "$m" ] || return 0
   if [ "$m" = bad ]; then [ -n "${1:-}" ] || echo "HACKATHON: can't read .hackathon/deadline. Use local time like 2026-11-23T14:00."; return 0; fi
   p=$(cfg polish_at); f=$(cfg freeze_at)
+  qualifier_line "${1:-}"
   [ "${1:-}" = --quiet-unless-late ] && [ "$m" -gt "$p" ] && return 0
   if   [ "$m" -le 0 ];    then echo "HACKATHON: DEADLINE PASSED. Only submit."
   elif [ "$m" -le "$f" ]; then echo "HACKATHON: ${m}m left. FEATURE FREEZE. Only demo-path bugs, README, demo video, submission. Claims: fix-* tasks for a RED demo only."
@@ -1428,8 +1453,9 @@ forget) # drop a memory line that turned out wrong: hk forget <line number from 
 
 demo)
   if [ "${1:-}" = stale ]; then need; demo_alert force; exit $?; fi
-  st=$(printf '%s' "${1:-}" | tr 'a-z' 'A-Z'); case $st in GREEN|RED) ;; *) die "usage: hk demo green|red \"<url or failing step>\" | stale";; esac
-  shift; no_secret "$*"; prep; logline "DEMO $st $*"; save "demo" "DEMO $st logged" ;;
+  st=$(printf '%s' "${1:-}" | tr 'a-z' 'A-Z'); case $st in GREEN|RED|RECORDED|REHEARSED) ;; *) die "usage: hk demo green|red \"<url or failing step>\" | recorded \"<file or link>\" | rehearsed | stale";; esac
+  shift; [ "$st" != RECORDED ] || [ -n "$*" ] || die "usage: hk demo recorded \"<file or link to the backup video>\""
+  no_secret "$*"; prep; logline "DEMO $st $*"; save "demo" "DEMO $st logged" ;;
 
 verify-mark) # verify records its verdict: HEAD sha, pass|fail, fingerprint of uncommitted changes, time (local, never pushed)
   v=$(printf '%s' "${1:-}" | tr 'A-Z' 'a-z'); case $v in pass|fail) ;; *) die "usage: hk verify-mark pass|fail";; esac
@@ -1437,10 +1463,11 @@ verify-mark) # verify records its verdict: HEAD sha, pass|fail, fingerprint of u
   mkdir -p "$H"; echo "$head $v $(tree_fp) $(now)" > "$H/.verified"
   echo "verify $v recorded for $(short "$head")" ;;
 
-pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (PLAN.md's One-line pitch, User, Pain, Action)
-  f=$H/PLAN.md; [ -f "$f" ] || die "PITCH GATE: no .hackathon/PLAN.md yet (/hackathon:kickoff writes it)"
+pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (PLAN.md's One-line pitch, User, Pain, Action;
+  # or a kickoff candidate given whole: hk pitch-check "<sentence>" "<user>" "<pain>" "<action>")
+  f=$H/PLAN.md; [ -f "$f" ] || [ $# -ge 4 ] || die "PITCH GATE: no .hackathon/PLAN.md yet (/hackathon:kickoff writes it)"
   pf(){ grep -m1 -E "^- *$1" "$f" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//; s/[[:space:]]+$//'; }
-  pitch=${1:-$(pf 'One-line pitch')}; u=$(pf 'User'); p=$(pf 'Pain'); a=$(pf 'Action'); bad=
+  pitch=${1:-$(pf 'One-line pitch')}; u=${2:-$(pf 'User')}; p=${3:-$(pf 'Pain')}; a=${4:-$(pf 'Action')}; bad=
   many(){ printf '%s' "$1" | grep -qiE ',|;|/| & | and | or | plus '; }
   [ -n "$pitch" ] || bad="$bad; the One-line pitch is empty"
   for kv in "User:$u" "Pain:$p" "Action:$a"; do k=${kv%%:*}; v=${kv#*:}
@@ -1452,6 +1479,68 @@ pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (
   fi
   [ -z "$bad" ] || die "PITCH GATE: ${bad#; }. Rewrite it as: For <one user> who <one pain>, <product> lets them <one action>."
   echo "PITCH OK: $pitch" ;;
+
+intake) # the partner challenge as .hackathon/INTAKE.md (/hackathon:intake writes it from the template; kickoff reads it)
+  case ${1:-} in
+    template) cat <<'TPL'
+# Intake: <challenge name> (<partner>)
+Pasted by @<handle> at <HH:MM>. <What the partner asks for, in two lines at most.>
+
+## Judging criteria
+- <criterion>: <weight>% (given)
+- <criterion>: <weight>% (guess)
+Weights add up to 100. "(guess)" wherever the challenge gives no weight; replace a guess once a judge answers.
+
+## Load-bearing sponsor tech
+- <sponsor API>: <what it does that the product can't work without>
+
+## Questions for the judges and mentors
+1. <the question whose answer most changes what we build>
+2. <how they will judge the demo: live, video, slot length>
+3. <what a winner did last time, or what they are tired of seeing>
+
+## One-sentence pitch
+For <one user> who <one pain>, <product> lets them <one action> with <the sponsor tech>.
+Check it: hk pitch-check "<sentence>" "<user>" "<pain>" "<action>"
+TPL
+      ;;
+    check) f=$H/INTAKE.md; [ -f "$f" ] || die "INTAKE: no .hackathon/INTAKE.md yet (/hackathon:intake <the challenge text>)"
+      n=$(wc -l < "$f" | tr -d ' ')
+      r=$(tr -d '\r' < "$f" | awk '
+        /^## / { l = tolower($0); sec = ""; if (l ~ /judging criteria/) { sec = "c"; hc = 1 } else if (l ~ /load-bearing sponsor/) { sec = "s"; hs = 1 } else if (l ~ /questions/) { sec = "q"; hq = 1 } else if (l ~ /one-sentence pitch/) { sec = "p"; hp = 1 }; next }
+        sec == "c" && /^- / { nc++; if (match($0, /[0-9]+ *%/)) { w = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", w); sum += w } else nw++
+          if ($0 !~ /\((given|guess)\)/) nm++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
+        sec == "s" && /^- / { ns++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
+        sec == "q" && /^([0-9]+\.|-) / { nq++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
+        sec == "p" { t = tolower($0); if (t ~ /^for / && t ~ / who / && t ~ /lets them/) tp = 1 }
+        END { printf "%d %d %d %d %d %d %d %d %d %d %d %d\n", hc, hs, hq, hp, nc, nw, nm, sum, ns, nq, tp, ph }')
+      set -- $r; bad=
+      [ "$1" = 1 ] && [ "$2" = 1 ] && [ "$3" = 1 ] && [ "$4" = 1 ] || bad="$bad; it needs the four sections (## Judging criteria, ## Load-bearing sponsor tech, ## Questions for the judges and mentors, ## One-sentence pitch)"
+      [ "$5" -gt 0 ] || bad="$bad; no judging criteria listed"
+      [ "$6" = 0 ] || bad="$bad; $6 criteria have no weight (guess one and mark it (guess))"
+      [ "$7" = 0 ] || bad="$bad; $7 criteria say neither (given) nor (guess)"
+      [ "$5" = 0 ] || [ "$6" != 0 ] || { [ "$8" -ge 95 ] && [ "$8" -le 105 ]; } || bad="$bad; the weights add up to $8, not 100"
+      [ "$9" -gt 0 ] || bad="$bad; no sponsor tech listed (write none if the challenge names none)"
+      [ "${10}" = 3 ] || bad="$bad; ${10} questions for the judges and mentors (exactly 3)"
+      [ "${11}" = 1 ] || bad="$bad; the pitch template is missing (For <one user> who <one pain>, <product> lets them <one action>)"
+      [ "${12}" = 0 ] || bad="$bad; ${12} lines still hold <placeholders>"
+      [ "$n" -le 60 ] || bad="$bad; $n lines (60 at most)"
+      [ -z "$bad" ] || die "INTAKE: ${bad#; }."
+      echo "INTAKE OK: $5 criteria ($8%), $9 sponsor tech, 3 questions, $n lines." ;;
+    *) die "usage: hk intake template | check" ;;
+  esac ;;
+
+ideas) # the team's idea bank (a private repo, via gh) as seed candidates for kickoff's planner; never fails: unreachable = one line
+  repo=${HK_IDEAS_REPO:-CriticalRegion/Hack-Ideas}; d=$H/ref/Hack-Ideas; why=; ghc=${HK_GH:-gh}   # HK_GH: another gh (tests)
+  if [ -d "$d/.git" ]; then tmo "$NET_T" git -C "$d" pull -q --ff-only >/dev/null 2>&1 || why="couldn't refresh it; using the copy from $(git -C "$d" log -1 --format=%cr 2>/dev/null || echo earlier)"
+  elif ! command -v "$ghc" >/dev/null 2>&1; then echo "IDEAS BANK: skipped ($repo needs the GitHub CLI, gh, which isn't installed); kickoff goes on without it."; exit 0
+  else mkdir -p "$H/ref"; rm -rf "$d.tmp"
+    if tmo 60 "$ghc" repo clone "$repo" "$d.tmp" -- --depth 1 -q >/dev/null 2>&1 && [ -d "$d.tmp" ]; then mv "$d.tmp" "$d"
+    else rm -rf "$d.tmp"; echo "IDEAS BANK: $repo isn't reachable through gh (not logged in, no access, or offline); kickoff goes on without it."; exit 0; fi
+  fi
+  echo "IDEAS BANK: $repo in .hackathon/ref/Hack-Ideas${why:+ ($why)}. Seed candidates for the planner: read the lists, take what fits this event, never copy one unchanged."
+  ( cd "$d" && ls General/*.md Lovable-One-Prompt-YFL/*.md 2>/dev/null ) | while IFS= read -r x; do
+    n=$(grep -c . "$d/$x" 2>/dev/null); t=$(grep -m1 '^#' "$d/$x" 2>/dev/null | sed 's/^#* *//' | cut -c1-80); echo "  - $x ($n lines)${t:+: $t}"; done ;;
 
 design-gate) # may this person change the locked DESIGN.md now? Lock once; after the vertical slice only the UI owner (exit 1 = no)
   f=$H/DESIGN.md
@@ -1864,7 +1953,7 @@ config)
         printf '  %-16s %-8s (%s)\n' "$k" "$(cfg "$k")" "$src"; done ;;
     get) [ $# = 1 ] && cfg_def "$1" >/dev/null || die "usage: hk config get <key>   (keys: hk config show)"; cfg "$1" ;;
     set|profile)
-      if [ "$sub" = profile ]; then cfg_ok profile "${1:-}" || die "usage: hk config profile sprint|crunch|careful|max|comms"; kvs=$(profile_kv "$1"); what="profile $1"
+      if [ "$sub" = profile ]; then cfg_ok profile "${1:-}" || die "usage: hk config profile sprint|crunch|careful|max|comms|qualifier"; kvs=$(profile_kv "$1"); what="profile $1"
       else [ $# -gt 0 ] || die "usage: hk config set key=value [key=value ...]"; kvs=$*; what=$*; fi
       nk=; for kv in $kvs; do case $kv in context_cap=*[kK]) v=${kv#*=}; v=${v%[kK]}; case $v in ''|*[!0-9]*) ;; *) kv="context_cap=$((v * 1000))";; esac;; esac; nk="$nk $kv"; done; kvs=${nk# }   # context_cap=200k -> 200000
       for kv in $kvs; do k=${kv%%=*}; v=${kv#*=}
@@ -1882,7 +1971,7 @@ config)
         else echo "context_cap: $(cfg context_cap) tokens. From your next session Claude Code compacts there by itself; the rules, the board and a handoff note come back after it."
           echo "  Written as autoCompactWindow to .claude/settings.local.json (gitignored, yours only) unless you set one yourself; teammates' clones follow at their next session. This session: /autocompact $(( $(cfg context_cap) / 1000 ))k"; fi;; esac
       exit $rc ;;
-    *) die "usage: hk config show | get <key> | set k=v ... | profile sprint|crunch|careful|max|comms" ;;
+    *) die "usage: hk config show | get <key> | set k=v ... | profile sprint|crunch|careful|max|comms|qualifier" ;;
   esac ;;
 
 pause) # this clone only: hooks go quiet and no harness rules are injected from your next prompt

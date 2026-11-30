@@ -1958,4 +1958,75 @@ has "over 30 words is refused" "$(pc)" "words (30 at most)"
 plan "" "council revenue officers" "x" "y"; has "a pitch given as the argument is checked instead" "$(pc "$good")" "PITCH OK"
 cp "$T/plan.keep" "$PP"
 
+echo "# idea bank: kickoff seeds from CriticalRegion/Hack-Ideas when gh reaches it, and goes on without it when not"
+mkdir -p "$T/nogh" "$T/ghfail" "$T/ghok" "$T/ideasfx/General" "$T/ideasfx/Lovable-One-Prompt-YFL"; ln -sf "$(command -v node)" "$T/nogh/node"
+printf '#!/usr/bin/env bash\necho "HTTP 404: Not Found" >&2; exit 1\n' > "$T/ghfail/gh"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$T/ideasfx" > "$T/ghok/gh"; chmod +x "$T/ghfail/gh" "$T/ghok/gh"
+printf '# Fresh ideas\n- one\n- two\n' > "$T/ideasfx/Lovable-One-Prompt-YFL/fresh-ideas.md"; printf '# General\n' > "$T/ideasfx/General/README.md"
+ib(){ (cd "$T/dg" && PATH="$1:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"; }
+o=$( (cd "$T/dg" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?")
+has "no gh: one line, kickoff goes on" "$o" "IDEAS BANK: skipped"; has "...never fails" "$o" "rc=0"
+o=$(ib "$T/ghfail"); has "unreachable repo: one line, kickoff goes on" "$o" "isn't reachable through gh"; has "...never fails" "$o" "rc=0"
+eq "...and leaves nothing half-cloned" "$(ls "$T/dg/.hackathon/ref" 2>/dev/null | grep -c Hack-Ideas)" 0
+o=$(ib "$T/ghok"); has "reachable: the bank is listed for the planner" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (3 lines): Fresh ideas"; has "...exits 0" "$o" "rc=0"
+[ -f "$T/dg/.hackathon/ref/Hack-Ideas/General/README.md" ] && ok "...cloned into the gitignored .hackathon/ref/" || no "cloned into .hackathon/ref/"
+o=$(ib "$T/ghfail"); has "a copy that can't refresh is still used" "$o" "couldn't refresh it"; has "...and still lists the ideas" "$o" "fresh-ideas.md"
+rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"
+has "/hackathon:kickoff reads the idea bank" "$(cat "$HARN/commands/kickoff.md")" "hk ideas"
+has "the judge applies the four gates" "$(cat "$HARN/agents/judge.md")" "REJECT only on a pitch FAIL or an outright originality FAIL"
+o=$(cd "$T/nogh" && git init -q . 2>/dev/null; HK_ROOT="$T/nogh" bash "$HARN/bin/hk" pitch-check "For council revenue officers who chase missed payments by hand, Frontline lets them approve a plan." "council revenue officers" "chasing missed payments by hand" "approve a plan" 2>&1); has "a candidate is gated whole, before any PLAN.md" "$o" "PITCH OK"
+o=$(HK_ROOT="$T/nogh" bash "$HARN/bin/hk" pitch-check "For officers who chase payments, X helps." "officers and residents" "x" "y" 2>&1); has "...and still refused when it lists two users" "$o" "User names more than one"
+
+echo "# qualifier profile: a one-day event, run from .hackathon/start"
+git init -q "$T/qfs"; ip "$T/qfs" >/dev/null 2>&1; (cd "$T/qfs" && git add -A && git commit -qm init)
+git init -q --bare "$T/qf.git"; git -C "$T/qfs" push -q "$T/qf.git" main; git clone -q "$T/qf.git" "$T/qf"; hk qf init quinn >/dev/null
+QF=$T/qf/.hackathon; NQ=$(date +%s); qc(){ hk qf clock; }; qp(){ hk qf prompt | grep QUALIFIER; }
+hk qf config profile qualifier >/dev/null
+eq "qualifier: the profile" "$(hk qf config get profile)" qualifier
+eq "...feature stop 90 minutes out" "$(hk qf config get freeze_at)" 90
+eq "...polish from 3 hours out" "$(hk qf config get polish_at)" 180
+eq "...otherwise sprint (guard off, demo-first on)" "$(hk qf config get guard) $(hk qf config get demo_first)" "off on"
+has "the profile is listed" "$(hk qf config profile nope)" "qualifier"
+fmt $(( NQ + 8*3600 + 90 )) > "$QF/deadline"
+has "no start time: says where it goes" "$(qc)" "QUALIFIER: no start time"
+fmt $(( NQ - 30*60 )) > "$QF/start"
+has "before +1h: the idea lock time" "$(qc)" "QUALIFIER: idea lock at"
+eq "...but prompts stay quiet until it is close" "$(qp)" ""
+fmt $(( NQ - 50*60 )) > "$QF/start"; has "10 minutes before the lock: prompts remind" "$(qp)" "idea lock at"
+fmt $(( NQ - 70*60 )) > "$QF/start"
+has "past +1h without an idea: stop ideating" "$(qc)" "idea lock passed"
+has "...prompts say so" "$(qp)" "idea lock passed"; eq "...at most every 15 minutes" "$(qp)" ""
+printf '## Plan\n- One-line pitch: For council officers who chase payments by hand, Frontline lets them approve a plan.\n' > "$QF/PLAN.md"
+fmt $(( NQ - 100*60 )) > "$QF/start"; has "idea locked: the slice is next (+3h)" "$(qc)" "vertical slice green due at"
+fmt $(( NQ - 200*60 )) > "$QF/start"; has "past +3h with no DEMO GREEN: late" "$(qc)" "vertical slice late"
+hk qf demo green http://x >/dev/null
+has "first green: record the backup video now" "$(qc)" "record the backup demo video WITH sound"
+eq "hk demo recorded needs the file or link" "$(hkrc qf demo recorded)" 1
+hk qf demo recorded "demo.mp4" >/dev/null; hasnt "recorded: no more video reminder" "$(qc)" "QUALIFIER"
+has "the recording is on the board" "$(git -C "$T/qf.git" show hackathon-state:LOG.md)" "DEMO RECORDED demo.mp4"
+fmt $(( NQ + 80*60 + 90 )) > "$QF/deadline"
+o=$(qc); has "past the stop (90m out): rehearse" "$o" "rehearse the pitch now"; has "...and the clock is in freeze" "$o" "FEATURE FREEZE"
+hk qf add q1 "files: web/; do: new feature" >/dev/null; has "the claim stop uses the qualifier's 90 minutes" "$(hk qf claim q1)" "FEATURE STOP: q1 not claimed"
+hk qf demo rehearsed >/dev/null; hasnt "rehearsed: the timeline is done" "$(qc)" "QUALIFIER"
+hk qf config profile sprint >/dev/null; rm -f "$QF/.hh/qualwarn"; hasnt "other profiles: no qualifier lines" "$(qc; qp)" "QUALIFIER"
+has "/hackathon:setup offers it for a one-day event" "$(cat "$HARN/commands/setup.md")" "offer **qualifier** first"
+
+echo "# intake: a pasted partner challenge becomes .hackathon/INTAKE.md, which kickoff reads"
+IN=$QF/INTAKE.md; ic(){ hk qf intake check; echo "rc=$?"; }
+has "no INTAKE.md yet: says how to make one" "$(ic)" "no .hackathon/INTAKE.md yet"
+hk qf intake template > "$IN"; o=$(ic); has "the bare template is refused" "$o" "still hold <placeholders>"; has "...exits 1" "$o" "rc=1"
+[ "$(wc -l < "$IN" | tr -d ' ')" -le 60 ] && ok "the template is under 60 lines" || no "the template is under 60 lines"
+intake(){ printf '# Intake: Rail planner (Verda)\nPasted by @quinn at 09:40. Plan a cheaper journey north.\n\n## Judging criteria\n%b\n\n## Load-bearing sponsor tech\n- Anthropic Claude: plans the trip from the rider'"'"'s words\n\n## Questions for the judges and mentors\n%b\n\n## One-sentence pitch\nFor students who %s, Railmate lets them book in one message with Claude.\n' "$1" "$2" "${3:-miss the cheap trains}" > "$IN"; }
+Q3='1. Live demo or video?\n2. How long is the slot?\n3. What did last year'"'"'s winner do?'
+intake '- Problem fit: 40% (given)\n- Use of the partner tech: 30% (guess)\n- Demo: 30% (guess)' "$Q3"
+o=$(ic); has "a filled intake passes" "$o" "INTAKE OK: 3 criteria (100%), 1 sponsor tech, 3 questions"; has "...exits 0" "$o" "rc=0"
+intake '- Problem fit: 40% (given)\n- Use of the partner tech: 30%\n- Demo: 30% (guess)' "$Q3"; has "a weight with no (given) or (guess) is refused" "$(ic)" "neither (given) nor (guess)"
+intake '- Problem fit (given)\n- Demo: 30% (guess)' "$Q3"; has "a criterion with no weight is refused" "$(ic)" "have no weight"
+intake '- Problem fit: 40% (given)\n- Demo: 30% (guess)' "$Q3"; has "weights that don't add up to 100 are refused" "$(ic)" "add up to 70"
+intake '- Problem fit: 50% (given)\n- Demo: 50% (guess)' '1. Live?\n2. Slot?'; has "fewer than 3 questions are refused" "$(ic)" "2 questions"
+intake '- Problem fit: 50% (given)\n- Demo: 50% (guess)' "$Q3"; for i in $(seq 1 50); do echo "- padding $i" >> "$IN"; done; has "over 60 lines is refused" "$(ic)" "(60 at most)"
+has "/hackathon:intake runs the check" "$(cat "$HARN/commands/intake.md")" "hk intake check"
+has "/hackathon:kickoff reads INTAKE.md" "$(cat "$HARN/commands/kickoff.md")" ".hackathon/INTAKE.md"
+has "...and so do the planner and the judge" "$(cat "$HARN/agents/planner.md" "$HARN/agents/judge.md" | grep -c 'INTAKE.md')" "2"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
