@@ -15,6 +15,8 @@
 # Gates        verify-mark pass|fail   (verify records its verdict: .hackathon/.verified = HEAD sha + diff fingerprint + time)
 #              done <id> [path:line] [--no-gate]   (handoff_gate=on: refused unless HEAD has a verify pass; --no-gate logs GATE-SKIPPED)
 #              demo stale   (prints a line and exits 1 when the last DEMO GREEN is older than demo_stale_min, or the last demo is RED)
+#              pitch-check ["<sentence>"]  (the pitch gate: PLAN.md's One-line pitch is one sentence of at most 30 words that names
+#                its User, and User, Pain and Action each name exactly one thing; exit 1 = rewrite it)
 #              design-gate  (may I change the locked DESIGN.md? lock once; after the vertical slice, M2 ticked or the first DEMO GREEN,
 #                only PLAN.md's UI owner: exit 1 = no. /hackathon:design revise asks it; pre-push enforces it on main)
 #              design-mark  (record that the app was checked against the current .hackathon/DESIGN.md; drift is flagged hourly at most)
@@ -1434,6 +1436,22 @@ verify-mark) # verify records its verdict: HEAD sha, pass|fail, fingerprint of u
   head=$(gm rev-parse -q --verify HEAD 2>/dev/null) || die "hk: no commit yet to mark"
   mkdir -p "$H"; echo "$head $v $(tree_fp) $(now)" > "$H/.verified"
   echo "verify $v recorded for $(short "$head")" ;;
+
+pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (PLAN.md's One-line pitch, User, Pain, Action)
+  f=$H/PLAN.md; [ -f "$f" ] || die "PITCH GATE: no .hackathon/PLAN.md yet (/hackathon:kickoff writes it)"
+  pf(){ grep -m1 -E "^- *$1" "$f" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//; s/[[:space:]]+$//'; }
+  pitch=${1:-$(pf 'One-line pitch')}; u=$(pf 'User'); p=$(pf 'Pain'); a=$(pf 'Action'); bad=
+  many(){ printf '%s' "$1" | grep -qiE ',|;|/| & | and | or | plus '; }
+  [ -n "$pitch" ] || bad="$bad; the One-line pitch is empty"
+  for kv in "User:$u" "Pain:$p" "Action:$a"; do k=${kv%%:*}; v=${kv#*:}
+    if [ -z "$v" ]; then bad="$bad; $k is empty (- $k: ...)"; elif many "$v"; then bad="$bad; $k names more than one ('$v'): keep exactly one"; fi; done
+  if [ -n "$pitch" ]; then body=${pitch%[.!?]}
+    printf '%s' "$body" | grep -qE '[.!?;]([[:space:]]|$)|[[:space:]]-[[:space:]]|:[[:space:]]' && bad="$bad; the pitch is more than one sentence"
+    w=$(printf '%s' "$pitch" | wc -w | tr -d ' '); [ "$w" -le 30 ] || bad="$bad; the pitch is $w words (30 at most)"
+    [ -n "$u" ] && ! printf '%s' "$pitch" | grep -qiF -- "$u" && bad="$bad; the pitch doesn't name the User ('$u')"
+  fi
+  [ -z "$bad" ] || die "PITCH GATE: ${bad#; }. Rewrite it as: For <one user> who <one pain>, <product> lets them <one action>."
+  echo "PITCH OK: $pitch" ;;
 
 design-gate) # may this person change the locked DESIGN.md now? Lock once; after the vertical slice only the UI owner (exit 1 = no)
   f=$H/DESIGN.md

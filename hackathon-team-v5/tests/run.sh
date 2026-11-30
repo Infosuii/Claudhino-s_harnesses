@@ -1935,4 +1935,22 @@ sed -i.bak 's/omar/dana/' "$DG/PLAN.md"; rm -f "$DG/PLAN.md.bak"; has "the UI ow
 (cd "$T/dg" && echo x > other.txt && git add other.txt && git commit -qm other); b2=$(git -C "$T/dg" rev-parse HEAD~1); sed -i.bak 's/dana/omar/' "$DG/PLAN.md"; rm -f "$DG/PLAN.md.bak"
 has "pushes that leave DESIGN.md alone are not asked" "$(pp "$b2")" "rc=0"
 
+echo "# pitch gate: one user, one pain, one action, in one sentence"
+pc(){ hk dg pitch-check "$@"; echo "rc=$?"; }; PP=$T/dg/.hackathon/PLAN.md; cp "$PP" "$T/plan.keep"
+rm -f "$PP"; has "no PLAN.md: refused" "$(pc)" "PITCH GATE: no .hackathon/PLAN.md"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$PP"; o=$(pc); has "the empty template is refused" "$o" "the One-line pitch is empty"; has "...and names what's missing" "$o" "User is empty"; has "...exits 1" "$o" "rc=1"
+good='For council revenue officers who chase missed council-tax payments by hand, Frontline drafts the case so they approve a payment plan in one click.'
+plan(){ printf '## Plan\n- One-line pitch (one sentence): %s\n- User (exactly one): %s\n- Pain (exactly one): %s\n- Action (the one thing they do in the demo): %s\n' "$1" "$2" "$3" "$4" > "$PP"; }
+plan "$good" "council revenue officers" "chasing missed council-tax payments by hand" "approve a drafted payment plan"
+o=$(pc); has "one user, one pain, one action, one sentence" "$o" "PITCH OK: For council revenue officers"; has "...exits 0" "$o" "rc=0"
+plan "$good Residents get help in three languages." "council revenue officers" "x" "y"; has "two sentences are refused" "$(pc)" "more than one sentence"
+plan "$good" "council revenue officers and residents" "x" "y"; has "two users are refused" "$(pc)" "User names more than one"
+plan "$good" "council revenue officers" "slow, manual casework" "y"; has "a list of pains is refused" "$(pc)" "Pain names more than one"
+plan "$good" "council revenue officers" "x" "approve or reject a plan"; has "two actions are refused" "$(pc)" "Action names more than one"
+plan "For councils who lose money, Frontline helps." "caseworkers" "x" "y"; has "the pitch must name the User" "$(pc)" "doesn't name the User ('caseworkers')"
+plan "For council revenue officers who chase missed payments by hand across many systems every single day of the week, Frontline drafts every case for them so that they can approve a payment plan quickly." "council revenue officers" "x" "y"
+has "over 30 words is refused" "$(pc)" "words (30 at most)"
+plan "" "council revenue officers" "x" "y"; has "a pitch given as the argument is checked instead" "$(pc "$good")" "PITCH OK"
+cp "$T/plan.keep" "$PP"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

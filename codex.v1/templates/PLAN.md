@@ -9,7 +9,10 @@
 - Team (handle: skills, usage-window start):
 - Links (Devpost, Discord, docs):
 ## Plan
-- One-line pitch:
+- One-line pitch (one sentence, at most 30 words; For <user> who <pain>, <product> lets them <action>):
+- User (exactly one):
+- Pain (exactly one):
+- Action (the one thing they do in the demo):
 - Demo path (3-5 steps a judge will see):
 - Stack:
 - Model API (provider, model id, whose key; `hk preflight model` OK at):
