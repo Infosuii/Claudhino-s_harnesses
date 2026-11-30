@@ -10,3 +10,8 @@
 2026-11-29 Feature stop slipped for the second event running (planned 14:30, commits until 15:55). Make the stop a board rule: after it, only DEMO RED fixes get claimed.
 2026-11-29 Free-tier model keys fail on demo day (Gemini 15 req/min, then 402 prepayment), so the live agent fell back to scripted. Put a paid key with billing checked into Vercel before kickoff and load-test 30 turns.
 2026-11-29 Vercel deploy was blocked 11:45-12:31 because the agent's machine had no CLI login or team grant. The deploying human runs 'vercel login' and links the project before kickoff.
+2026-11-21 Mistral Vibe: won the voice track (Best Use of Voxtral), lost the main as not original. Aim the main track at a novel idea; use the sponsor tech deeply to take the track.
+2026-11-21 Mistral Vibe: choosing the idea took a large part of the day (third event running). Shortlist before the event.
+2026-11-21 Mistral Vibe: Fable 5.2 on a Max plan did the hard work and delegated well. Put the strongest model on the hard problems.
+2026-11-24 RetailHack: not a finalist. One cohesive idea beats a bundle of features; the idea was a mix of unrelated pieces.
+2026-11-24 RetailHack: the UI was poor and cost us. Use Hack Design, pick a theme and lock the look early.

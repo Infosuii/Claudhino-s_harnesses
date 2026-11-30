@@ -26,3 +26,11 @@ Shipped with the harness so every team gets it at kickoff. One line each: what t
 17. Write the commercial line early: who pays, and what it saves them, in numbers. Ours ("saves the council time, money, resources") was rewritten at 14:05-14:40 and the pitch rebuilt three times.
 18. Free-tier model keys fail on demo day (Gemini: 15 requests a minute, then a 402). Put a paid key with billing on in the host before kickoff and load-test it: `hk preflight model`.
 19. The person who deploys logs in to the host and links the project before kickoff; the deploy sat blocked 46 minutes on a machine without a Vercel login or team grant: `hk preflight deploy`.
+
+## Lost: RetailHack 2026 (not a finalist) and Mistral Vibe 2026 (won the voice track, not the main)
+
+20. A bundle of features is not an idea. RetailHack's Iris stacked photo intake, forecast, supplier search and orders; judges could not say what it was in one line. One cohesive idea, then build only what supports it.
+21. A bad UI loses the room before the idea is heard. Build on Hack Design (`.design/`), pick a theme, lock the look once.
+22. Originality is scored. GAMBIT (Mistral Vibe) was good and still lost the main track as "not an original idea"; the sponsor track rewarded how deeply we used Voxtral. Aim at the main track with a novel idea, and use the sponsor tech deeply to win the track too.
+23. Choosing the idea ate the day at Build Circuit, Mistral and Oxford. Shortlist 2-3 per likely theme before the event (Hack-Ideas) and only confirm on the day.
+24. Use the strongest model for hard work and let it delegate: Fable 5.2 on a Max plan carried the Mistral build.
