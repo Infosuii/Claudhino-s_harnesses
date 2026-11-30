@@ -9,9 +9,13 @@
 - Team (handle: skills, usage-window start):
 - Links (Devpost, Discord, docs):
 ## Plan
-- One-line pitch:
+- One-line pitch (one sentence, at most 30 words; For <user> who <pain>, <product> lets them <action>):
+- User (exactly one):
+- Pain (exactly one):
+- Action (the one thing they do in the demo):
 - Demo path (3-5 steps a judge will see):
 - Stack:
+- Model API (provider, model id, whose key; `hk preflight model` OK at):
 - Scaffold command (official starter/generator):
 - Mocked, not integrated (FAKE:):
 - Owners (directory -> @name):
@@ -20,5 +24,6 @@
 - Design: .hackathon/DESIGN.md (locked before any screen is built)
 - Dev command / local URL:
 - Live URL:
+- Deploys (who, host; `hk preflight deploy` OK on their machine at):
 - Milestones (clock time): [ ] M1 deployed skeleton  [ ] M2 vertical slice  [ ] M3 polish  [ ] M4 demo recorded
 ## Cut list (not building)

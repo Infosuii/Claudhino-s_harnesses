@@ -15,6 +15,10 @@
 # Gates        verify-mark pass|fail   (verify records its verdict: .hackathon/.verified = HEAD sha + diff fingerprint + time)
 #              done <id> [path:line] [--no-gate]   (handoff_gate=on: refused unless HEAD has a verify pass; --no-gate logs GATE-SKIPPED)
 #              demo stale   (prints a line and exits 1 when the last DEMO GREEN is older than demo_stale_min, or the last demo is RED)
+#              pitch-check ["<sentence>"]  (the pitch gate: PLAN.md's One-line pitch is one sentence of at most 30 words that names
+#                its User, and User, Pain and Action each name exactly one thing; exit 1 = rewrite it)
+#              design-gate  (may I change the locked DESIGN.md? lock once; after the vertical slice, M2 ticked or the first DEMO GREEN,
+#                only PLAN.md's UI owner: exit 1 = no. /hackathon:design revise asks it; pre-push enforces it on main)
 #              design-mark  (record that the app was checked against the current .hackathon/DESIGN.md; drift is flagged hourly at most)
 # Events       log "<EVENT text>" | note "@name text" | decide "<text>" | demo green|red "<details>"
 # Memory       remember "<one line>" | memory [word] | forget <line>   (team memory on the board, read with the rules)
@@ -27,6 +31,10 @@
 #                                   one ok/WARN/FAIL line each with the fix; offline-safe; works before init; exit 1 only on FAIL)
 #              repair [--check]    (fix malformed rows in BOARD/TASKMETA/COST/SEEN.md: wrong column count, duplicate ids keep the last;
 #                                   removes dead locks; prints every change first; --check changes nothing; commits via the board)
+# Kickoff      preflight model [--n 20] [--provider gemini|openai|anthropic] [--model <id>]   (a burst of N one-token requests at the
+#                project's model key: rate limit, billing, key, model; the key is never printed; exit 1 = fix it now, 2 = no key)
+#              preflight deploy [vercel|netlify|fly|render|railway]   (this machine can deploy: the host's CLI, its login, the folder
+#                linked to the project; Vercel checked fully, other hosts get the commands to check by hand; exit 2 = by hand)
 # Dashboard    ui [--app] [--no-open] [--port N] | url | status | stop   (a local page: clock, board, team, feed, buttons; no tokens)
 #              mcp   (the board as an MCP server on stdio, for any agent that speaks MCP; opt-in: install-project --mcp board)
 #              role <name>   (a helper agent's brief, for hosts without plugin subagents: Codex, Devin)      mainbranch
@@ -51,7 +59,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.0.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.5.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -62,6 +70,11 @@ if [ "$CMD" = skill ]; then   # a design or build guide bundled with the plugin 
   [ -n "$f" ] && [ -f "$f" ] || { echo "hk: no bundled skill '$n' (bundled: $(ls "$PLUGIN/skills" 2>/dev/null | tr '\n' ' '))"; exit 1; }
   [ "${2:-}" = --path ] && { echo "$PLUGIN/skills/$n"; exit 0; }   # the skill's folder, for the files its guide points to (references/, scripts/)
   tr -d '\r' < "$f"; exit 0
+fi
+if [ "$CMD" = preflight ]; then   # kickoff checks (bin/preflight.js): works in any project, before setup too
+  command -v node >/dev/null 2>&1 || { echo "hk preflight needs Node.js"; exit 1; }
+  pf=$PLUGIN/bin/preflight.js; command -v cygpath >/dev/null 2>&1 && pf=$(cygpath -m "$pf")
+  HK_ROOT=${HK_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)} exec node "$pf" "$@"
 fi
 HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map "
 quiet_cmd(){ case "$HOOKCMDS" in *" $CMD "*) return 0;; esac
@@ -414,7 +427,7 @@ clock_line(){ # $1: "" (session start), --quiet-unless-late (every prompt)
   p=$(cfg polish_at); f=$(cfg freeze_at)
   [ "${1:-}" = --quiet-unless-late ] && [ "$m" -gt "$p" ] && return 0
   if   [ "$m" -le 0 ];    then echo "HACKATHON: DEADLINE PASSED. Only submit."
-  elif [ "$m" -le "$f" ]; then echo "HACKATHON: ${m}m left. FEATURE FREEZE. Only demo-path bugs, README, demo video, submission."
+  elif [ "$m" -le "$f" ]; then echo "HACKATHON: ${m}m left. FEATURE FREEZE. Only demo-path bugs, README, demo video, submission. Claims: fix-* tasks for a RED demo only."
   elif [ "$m" -le "$p" ]; then echo "HACKATHON: $((m/60))h$((m%60))m left. Finish what you're building, then polish. Cut anything off the demo path."
   else echo "HACKATHON: $((m/60))h$((m%60))m left."; fi; }
 late(){ local m; m=$(mins_left); [ -n "$m" ] && [ "$m" -le "$(cfg polish_at)" ]; }
@@ -430,6 +443,12 @@ gate_why(){ # why `done` must be refused (handoff_gate on and no fresh verify pa
   [ "$sha" = "$head" ] || { echo "HEAD moved to $(short "$head") since the last verify ($(short "$sha"))"; return 0; }
   [ "$st" = pass ] || { echo "the last verify FAILED at HEAD $(short "$head")"; return 0; }
   [ "$fp" = "$(tree_fp)" ] || echo "files changed since the verify pass at HEAD $(short "$head")"; }
+demo_last(){ grep -E '^[0-9][0-9]:[0-9][0-9] @[^ ]+ DEMO (GREEN|RED)' "$WT/LOG.md" 2>/dev/null | tail -n1 | awk '{ print $4 }'; }   # GREEN, RED or nothing
+stop_why(){ # $1 = task id: why the feature stop refuses this claim, or nothing. After freeze_at only fix-* tasks for a RED demo.
+  local m f; m=$(mins_left); [ -n "$m" ] || return 0; f=$(cfg freeze_at); [ "$m" -le "$f" ] || return 0
+  case $1 in fix-*) [ "$(demo_last)" = RED ] && return 0
+    echo "${m}m left: past the feature stop (freeze_at=${f}m) and the demo isn't RED. Run /hackathon:demo-check; a fix task can be claimed only while the last demo check is RED"; return 0;; esac
+  echo "${m}m left: past the feature stop (freeze_at=${f}m). Only fixes for a failed demo check are claimed now: when /hackathon:demo-check logs DEMO RED, hk add fix-<what> \"files: ...; do: fix <failing step>\" and claim that"; }
 hhmm_min(){ # "HH:MM" -> minutes since midnight (base 10: 08/09 aren't octal)
   local h=${1%%:*} m=${1#*:}; echo $(( 10#${h:-0} * 60 + 10#${m:-0} )); }
 demo_alert(){ # $1 = force: a line when the demo needs a look (last demo RED, or no GREEN for demo_stale_min); quiet otherwise.
@@ -448,6 +467,14 @@ demo_alert(){ # $1 = force: a line when the demo needs a look (last demo RED, or
     case $ct in ''|*[!0-9]*) ;; *) [ $(( ($(now) - ct) / 60 )) -ge 1440 ] && age=$(( ($(now) - ct) / 60 ));; esac; fi
   if [ "$age" -gt "$lim" ]; then echo "DEMO GREEN was ${age}m ago (limit ${lim}m): re-run /hackathon:demo-check before building on."; return 1; fi
   return 0; }
+ui_owner(){ # PLAN.md's UI owner as @name, or nothing
+  local l; l=$(grep -m1 -iE '^- *UI owner' "$H/PLAN.md" 2>/dev/null | tr -d '\r') || return 0
+  l=$(printf '%s' "$l" | sed -E 's/^- *[Uu][Ii] [Oo]wner( *\([^)]*\))? *: *//'); l=${l%%[ ,;]*}; l=${l#@}
+  case $l in ''|*[!A-Za-z0-9._-]*) return 0;; esac; echo "@$l"; }
+slice_in(){ # is the vertical slice in? "M2 ticked in PLAN.md" / "first DEMO GREEN at HH:MM", or nothing
+  grep -qiE '\[x\] *M2' "$H/PLAN.md" 2>/dev/null && { echo "M2 ticked in PLAN.md"; return 0; }
+  local t; t=$(grep -m1 -E '^[0-9][0-9]:[0-9][0-9] @[^ ]+ DEMO GREEN' "$WT/LOG.md" 2>/dev/null | cut -c1-5)
+  [ -n "$t" ] && echo "first DEMO GREEN at $t UTC"; return 0; }
 design_hash(){ gm hash-object "$H/DESIGN.md" 2>/dev/null; }
 design_alert(){ # one line at most once an hour when DESIGN.md changed since the last `hk design-mark`
   local f=$H/DESIGN.md last t cur
@@ -1259,6 +1286,7 @@ claim)
     owner=$(get "$id" owner); status=$(get "$id" status)
     [ "$owner" = "@$ME" ] && { echo "ALREADY YOURS: $id"; exit 0; }
     [ "$status" = "done" ] && die "ALREADY DONE: $id"
+    sw=$(stop_why "$id"); [ -n "$sw" ] && die "FEATURE STOP: $id not claimed: $sw."
     ev="CLAIMED $id"
     if [ "$owner" != "-" ] && [ -n "$owner" ]; then
       if [ "$(mode_get solo)" = "@$ME" ]; then ev="TOOK-OVER $id from $owner (solo)"
@@ -1408,6 +1436,33 @@ verify-mark) # verify records its verdict: HEAD sha, pass|fail, fingerprint of u
   head=$(gm rev-parse -q --verify HEAD 2>/dev/null) || die "hk: no commit yet to mark"
   mkdir -p "$H"; echo "$head $v $(tree_fp) $(now)" > "$H/.verified"
   echo "verify $v recorded for $(short "$head")" ;;
+
+pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (PLAN.md's One-line pitch, User, Pain, Action)
+  f=$H/PLAN.md; [ -f "$f" ] || die "PITCH GATE: no .hackathon/PLAN.md yet (/hackathon:kickoff writes it)"
+  pf(){ grep -m1 -E "^- *$1" "$f" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//; s/[[:space:]]+$//'; }
+  pitch=${1:-$(pf 'One-line pitch')}; u=$(pf 'User'); p=$(pf 'Pain'); a=$(pf 'Action'); bad=
+  many(){ printf '%s' "$1" | grep -qiE ',|;|/| & | and | or | plus '; }
+  [ -n "$pitch" ] || bad="$bad; the One-line pitch is empty"
+  for kv in "User:$u" "Pain:$p" "Action:$a"; do k=${kv%%:*}; v=${kv#*:}
+    if [ -z "$v" ]; then bad="$bad; $k is empty (- $k: ...)"; elif many "$v"; then bad="$bad; $k names more than one ('$v'): keep exactly one"; fi; done
+  if [ -n "$pitch" ]; then body=${pitch%[.!?]}
+    printf '%s' "$body" | grep -qE '[.!?;]([[:space:]]|$)|[[:space:]]-[[:space:]]|:[[:space:]]' && bad="$bad; the pitch is more than one sentence"
+    w=$(printf '%s' "$pitch" | wc -w | tr -d ' '); [ "$w" -le 30 ] || bad="$bad; the pitch is $w words (30 at most)"
+    [ -n "$u" ] && ! printf '%s' "$pitch" | grep -qiF -- "$u" && bad="$bad; the pitch doesn't name the User ('$u')"
+  fi
+  [ -z "$bad" ] || die "PITCH GATE: ${bad#; }. Rewrite it as: For <one user> who <one pain>, <product> lets them <one action>."
+  echo "PITCH OK: $pitch" ;;
+
+design-gate) # may this person change the locked DESIGN.md now? Lock once; after the vertical slice only the UI owner (exit 1 = no)
+  f=$H/DESIGN.md
+  grep -q 'Status: *LOCKED' "$f" 2>/dev/null || { echo "DESIGN OPEN: not locked yet. Lock it once: /hackathon:design"; exit 0; }
+  sl=$(slice_in)
+  [ -n "$sl" ] || { echo "DESIGN LOCKED, before the vertical slice: a revision is still allowed (the UI owner, or anyone with the human's OK). Once the slice is in (M2 ticked or the first DEMO GREEN) only the UI owner changes it."; exit 0; }
+  uo=$(ui_owner)
+  [ -n "$uo" ] || die "DESIGN FROZEN: the vertical slice is in ($sl) and PLAN.md names no UI owner, so nobody changes .hackathon/DESIGN.md now. Name one in PLAN.md (- UI owner: @name)."
+  [ -z "$ME" ] && { echo "DESIGN LOCKED: the vertical slice is in ($sl); no team board here, so it's yours to change (the UI owner is $uo)."; exit 0; }
+  [ "$uo" = "@$ME" ] || die "DESIGN FROZEN: the vertical slice is in ($sl); only the UI owner ($uo) changes .hackathon/DESIGN.md now. Build against it as it is; to ask for a change: hk log \"ASK $uo: <the change and why it scores>\"."
+  echo "DESIGN LOCKED: the vertical slice is in ($sl); you are the UI owner, so you may revise it. Every revision now costs the whole team a restyle: only if it scores with the judges." ;;
 
 design-mark) # the app was just checked against the current DESIGN.md (/hackathon:design check)
   [ -f "$H/DESIGN.md" ] || die "hk: no .hackathon/DESIGN.md to mark"

@@ -6,9 +6,10 @@
 //   node scripts/build-hosts.js --check   change nothing; exit 1 and list what is out of date (CI runs this)
 //
 // Derived (never edit by hand):
-//   devin.v1:  bin/{hk,hh.js,hhw,ui.js,ui.html,mcp.js}, templates/, agents/, playbook/, rules/ (with Devin's front matter)
+//   devin.v1:  bin/{hk,hh.js,hhw,ui.js,ui.html,mcp.js,preflight.js}, templates/, agents/, playbook/, rules/ (with Devin's front matter)
 //   codex.v1:  the same folders, plus skills/ generated from the Claude plugin's commands/
-// Hand-written (left alone): each plugin's manifest, hooks file, README/GUIDE, tests, devin.v1's skills and bin/hkd.
+//   devin.v1:  skills/ generated from the Claude plugin's commands/ (Devin's words + devin.v1/skill-overrides.json), and the design skills
+// Hand-written (left alone): each plugin's manifest, hooks file, README/GUIDE, tests, devin.v1/skill-overrides.json and bin/hkd.
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..'), SRC = path.join(ROOT, 'hackathon-team-v5');
@@ -31,7 +32,7 @@ function mirror(from, to, map) {   // make `to` hold exactly the files of `from`
     put(path.join(to, f), data, fs.statSync(src).mode & 0o777); }
   if (fs.existsSync(to)) for (const f of walk(to)) if (!want.has(f)) { if (CHECK) stale.push(path.relative(ROOT, path.join(to, f)) + ' (should not exist)'); else fs.unlinkSync(path.join(to, f)); }
 }
-const ENGINE = ['hk', 'hh.js', 'hhw', 'ui.js', 'ui.html', 'mcp.js'];
+const ENGINE = ['hk', 'hh.js', 'hhw', 'ui.js', 'ui.html', 'mcp.js', 'preflight.js'];
 function engine(host) {
   for (const f of ENGINE) { const s = path.join(SRC, 'bin', f); put(path.join(ROOT, host, 'bin', f), fs.readFileSync(s), fs.statSync(s).mode & 0o777); }
   for (const d of ['templates', 'agents', 'playbook']) mirror(path.join(SRC, d), path.join(ROOT, host, d));
@@ -40,6 +41,32 @@ function engine(host) {
 // ---- devin.v1: the engine as it is; the rules with the front matter Devin's rule files carry
 engine('devin.v1');
 mirror(path.join(SRC, 'rules'), path.join(ROOT, 'devin.v1', 'rules'), (f, d) => '---\ntrigger: manual\n---\n' + d.toString('utf8').replace(/\n+$/, ''));
+
+// ---- devin.v1 skills: one per Claude Code command, in Devin's words, plus the bundled design skills (descriptions quoted for Devin's YAML loader).
+// What differs on Devin beyond the words below lives in devin.v1/skill-overrides.json (line prefix -> replacement line, null drops it).
+const DNOTE = "*Devin delegation: when this skill names a helper agent (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout), run it as a fresh helper session \u2014 the agent profiles live in the plugin's `agents/` folder (find the plugin root via `cat .hackathon/.plugin-root`, or installed under your Devin plugins directory). On a cloud Devin session, spawn one with `devin_session_create` (or `run_subagent`) with that profile's text plus the brief below; on Devin CLI/Desktop the plugin subagents load directly.*";
+const DAGENT = /`(planner|judge|designer|deep|builder|critic|build-fixer|reviewer|scout)`/;
+const devinWords = b => b.replace(/\/hackathon:/g, '/hackathon-devin:').replace(/AskUserQuestion/g, 'the interactive question (user_question) options')
+  .replace(/`\/reload-plugins` \(or a new session\)/g, 'a new session (plugins load at session start)').replace(/a \/clear/g, 'a new session').replace(/\/compact/g, 'context compaction').replace(/\/clear/g, 'a new session');
+const DOVR = JSON.parse(fs.readFileSync(path.join(ROOT, 'devin.v1', 'skill-overrides.json'), 'utf8'));
+const dskills = path.join(ROOT, 'devin.v1', 'skills'), dmade = new Set(['frontend-design', 'unslop']);
+const quoteDesc = (f, d) => f === 'SKILL.md' ? d.toString('utf8').replace(/^description: (?!")(.*)$/m, (_, v) => 'description: ' + JSON.stringify(v)) : undefined;
+for (const d of ['frontend-design', 'unslop']) mirror(path.join(SRC, 'skills', d), path.join(dskills, d), quoteDesc);
+for (const f of fs.readdirSync(path.join(SRC, 'commands')).filter(f => f.endsWith('.md')).sort()) {
+  const name = f.slice(0, -3), src = fs.readFileSync(path.join(SRC, 'commands', f), 'utf8').replace(/\r\n/g, '\n');
+  const m = src.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/); if (!m) throw new Error('no front matter: commands/' + f);
+  const field = k => { const x = m[1].match(new RegExp('^' + k + ':[ \\t]*(.*)$', 'm')); return x ? x[1].trim().replace(/^"(.*)"$/, '$1') : ''; };
+  let lines = devinWords(m[2]).split('\n');
+  for (const [pre, rep] of Object.entries(DOVR[name] || {})) {
+    const i = lines.findIndex(l => l.startsWith(pre)); if (i < 0) throw new Error(`devin.v1/skill-overrides.json: ${name}: no line starts with ${JSON.stringify(pre)} (the command changed: update the override)`);
+    if (rep === null) lines.splice(i, 1); else lines[i] = rep;
+  }
+  const body = lines.join('\n'), hint = field('argument-hint');
+  put(path.join(dskills, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${JSON.stringify(field('description'))}\n${hint ? 'argument-hint: ' + JSON.stringify(hint) + '\n' : ''}---\n${DAGENT.test(body) ? DNOTE + '\n\n' : ''}${body}`);
+  dmade.add(name);
+}
+for (const n of Object.keys(DOVR)) if (n[0] !== '_' && !dmade.has(n)) throw new Error('devin.v1/skill-overrides.json: no command ' + n);
+if (fs.existsSync(dskills)) for (const d of fs.readdirSync(dskills)) if (!dmade.has(d)) { if (CHECK) stale.push('devin.v1/skills/' + d + ' (should not exist)'); else fs.rmSync(path.join(dskills, d), { recursive: true, force: true }); }
 
 // ---- codex.v1: the engine, the rules, the bundled design skills, and one skill per Claude Code command
 engine('codex.v1');

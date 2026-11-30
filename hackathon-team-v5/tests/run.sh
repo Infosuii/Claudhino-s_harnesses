@@ -1436,7 +1436,9 @@ has "polish phase, no demo yet: prompt nags" "$(qp)" "no DEMO GREEN logged"
 hk qg demo green http://x >/dev/null
 eq "fresh GREEN: quiet in the prompt" "$(qp)" ""; eq "fresh GREEN: demo stale exits 0" "$(hkrc qg demo stale)" 0
 eq "fresh GREEN: status has no demo line" "$(hk qg status | grep -c '^DEMO')" 0
-printf '%s @gina DEMO GREEN http://old\n' "$(fmtu $(( NOWE - 3*3600 )))" >> "$T/qg/.hackathon/state/LOG.md"
+fmtud(){ if date -u -d @0 >/dev/null 2>&1; then date -u -d "@$1" +%Y-%m-%d; else date -u -r "$1" +%Y-%m-%d; fi; }
+# the day mark of the stamp's own day: 3 hours ago is yesterday for the first 3 hours after midnight UTC (main went red at 00:24)
+printf '# %s\n%s @gina DEMO GREEN http://old\n' "$(fmtud $(( NOWE - 3*3600 )))" "$(fmtu $(( NOWE - 3*3600 )))" >> "$T/qg/.hackathon/state/LOG.md"
 o=$(qp); has "old GREEN: prompt warns with the age" "$o" "DEMO GREEN was 18"; has "limit shown" "$o" "limit 120m"
 has "old GREEN: status shows it" "$(hk qg status)" "DEMO GREEN was 18"
 hk qg config set demo_stale_min=240 >/dev/null; eq "demo_stale_min raises the limit" "$(qp)" ""
@@ -1451,7 +1453,22 @@ has "day-old GREEN with a fresh-looking stamp is stale" "$(qp)" "DEMO GREEN was 
 hk qg demo red "step 2 checkout 500" >/dev/null
 o=$(qp); has "RED: prompt says so" "$o" "DEMO RED (step 2 checkout 500)"; has "RED: status says so" "$(hk qg status)" "DEMO RED"
 hk qg demo green http://x >/dev/null; eq "GREEN again clears it" "$(qp)" ""
-echo "YYYY-MM-DDTHH:MM" > "$Q/deadline"
+
+echo "# feature stop: after freeze_at only fixes for a RED demo are claimed"
+hk qg add fs1 "files: web/; do: new feature" >/dev/null; hk qg add fix-pay "files: api/pay; do: fix step 2" >/dev/null
+eq "before the stop: features claimable" "$(hk qg claim fs1 >/dev/null; hk qg release fs1 >/dev/null; echo ok)" ok
+fmt $(( NOWE + 30*60 + 90 )) > "$Q/deadline"
+o=$(hk qg claim fs1); has "after the stop: a feature claim is refused" "$o" "FEATURE STOP: fs1 not claimed"; has "...and says what is allowed" "$o" "hk add fix-"
+eq "refusal exits 1" "$(hkrc qg claim fs1)" 1
+hasnt "refused claim changes nothing" "$(git -C "$T/qg.git" show hackathon-state:BOARD.md)" "| fs1 | @gina"
+has "demo GREEN: a fix task is refused too" "$(hk qg claim fix-pay)" "the demo isn't RED"
+hk qg demo red "step 2 pay 500" >/dev/null
+has "demo RED: the fix is claimed" "$(hk qg claim fix-pay)" "CLAIMED fix-pay"
+has "demo RED: still no features" "$(hk qg claim fs1)" "FEATURE STOP"
+hk qg config set freeze_at=0 >/dev/null; has "freeze_at=0 turns the stop off" "$(hk qg claim fs1)" "CLAIMED fs1"
+hk qg config set freeze_at=60 >/dev/null; hk qg demo green http://x >/dev/null
+echo "YYYY-MM-DDTHH:MM" > "$Q/deadline"; hk qg add fs2 web/ >/dev/null; has "no deadline: no stop" "$(hk qg claim fs2)" "CLAIMED fs2"
+for t in fs1 fix-pay fs2; do hk qg done $t a:1 --no-gate >/dev/null; done
 
 echo "# quality gates: design drift"
 eq "no DESIGN.md: silent" "$(hk qg prompt)" ""
@@ -1843,5 +1860,97 @@ has "hk ui stop" "$(hk v5a ui stop)" "dashboard stopped"
 waitfor '! curl -s -o /dev/null -m 2 "$U/?t=$K"' 40 && ok "the dashboard is gone" || no "the dashboard is gone"
 has "hk ui status afterwards" "$(hk v5a ui status)" "not running"
 else echo "  (skipped: no curl)"; fi
+
+echo "# preflight: the model key takes a burst, and billing works"
+PF=$T/pf; git init -q "$PF"; cat > "$T/pfsrv.js" <<'JS'
+// a model API stand-in: MODE=ok | cap (the first 15 requests answer, then 429, like a free tier) | bill (402) | key (401) | gone (404)
+let n = 0; const mode = process.env.MODE, srv = require('http').createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
+  const auth = q.headers['x-goog-api-key'] || q.headers['authorization'] || q.headers['x-api-key'] || '';
+  require('fs').appendFileSync(process.env.SEEN, `${q.url} ${auth}\n`);
+  const [s, t] = mode === 'bill' ? [402, '{"error":{"message":"Your prepayment credits are depleted"}}'] : mode === 'key' ? [401, '{"error":"bad key"}'] : mode === 'gone' ? [404, '{"error":"model not found"}']
+    : mode === 'cap' && n > 15 ? [429, '{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: generate_content_free_tier_requests"}}'] : [200, '{"ok":1}'];
+  r.writeHead(s, { 'content-type': 'application/json' }); r.end(t); }); });
+srv.listen(0, '127.0.0.1', () => console.log(srv.address().port));
+JS
+pfrun(){ local mode=$1; shift; : > "$T/pfseen"; MODE=$mode SEEN=$T/pfseen node "$T/pfsrv.js" > "$T/pfport" & local sp=$!
+  local i=0; while [ ! -s "$T/pfport" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  (cd "$PF" && env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENERATIVE_AI_API_KEY -u OPENAI_API_KEY -u ANTHROPIC_API_KEY HK_PREFLIGHT_BASE="http://127.0.0.1:$(cat "$T/pfport")" bash "$HARN/bin/hk" preflight model "$@" 2>&1); echo "rc=$?"; kill $sp 2>/dev/null; wait $sp 2>/dev/null; rm -f "$T/pfport"; }
+o=$(pfrun ok); has "no key anywhere: says where it looked" "$o" "MODEL SKIP"; has "...exits 2" "$o" "rc=2"
+printf 'export GEMINI_API_KEY="sk-test-123"\n' > "$PF/.env"
+o=$(pfrun ok); has "a paid key takes the burst" "$o" "MODEL OK: 20 of 20"; has "...exits 0" "$o" "rc=0"; has "names the provider and where the key came from" "$o" "gemini gemini-2.5-flash, key from GEMINI_API_KEY"
+eq "the burst really went out, with the key" "$(grep -c 'sk-test-123' "$T/pfseen")" 20
+o=$(pfrun cap); has "free tier: the burst hits the rate limit" "$o" "MODEL RATE LIMIT: 5 of 20"; has "...exits 1" "$o" "rc=1"; has "...says to turn on billing and add a fallback" "$o" "fallback"
+hasnt "the key is never printed" "$o" "sk-test-123"
+o=$(pfrun bill); has "billing not set up (402)" "$o" "MODEL BILLING: 20 of 20"; has "...exits 1" "$o" "rc=1"
+has "a refused key" "$(pfrun key)" "MODEL KEY"
+has "a model the key can't use" "$(pfrun gone --model gemini-9)" "MODEL NOT FOUND: 'gemini-9'"
+eq "--n sets the burst" "$(pfrun ok --n 3 >/dev/null; wc -l < "$T/pfseen" | tr -d ' ')" 3
+printf 'GEMINI_API_KEY=sk-local\nOPENAI_API_KEY=sk-o\n' > "$PF/.env.local"; pfrun ok --n 1 >/dev/null
+has ".env.local wins over .env" "$(cat "$T/pfseen")" "sk-local"
+o=$(pfrun ok --n 2 --provider openai); has "--provider picks among several keys" "$o" "openai gpt-4o-mini, key from OPENAI_API_KEY"; has "...and speaks its API" "$(cat "$T/pfseen")" "/v1/chat/completions Bearer sk-o"
+has "an unknown provider" "$(pfrun ok --provider bard)" "unknown provider"
+
+echo "# preflight: the person deploying is logged in and linked"
+DP=$T/dp; git init -q "$DP"; mkdir -p "$T/vstub" "$T/nodeonly"; ln -sf "$(command -v node)" "$T/nodeonly/node"
+printf '#!/usr/bin/env bash\n[ "$1" = whoami ] || exit 3\nif [ -n "${VLOGIN:-}" ]; then echo "Vercel CLI 50.0.0"; echo "> $VLOGIN"; exit 0; fi\necho "Error: No existing credentials found. Please run vercel login" >&2; exit 1\n' > "$T/vstub/vercel"; chmod +x "$T/vstub/vercel"
+pd(){ (cd "$DP" && bash "$HARN/bin/hk" preflight deploy "$@" 2>&1); echo "rc=$?"; }
+if [ -z "$WIN" ]; then
+  o=$(PATH="$T/nodeonly:/usr/bin:/bin" pd); has "no Vercel CLI: says how to install it" "$o" "DEPLOY CLI"; has "...exits 1" "$o" "rc=1"
+  o=$(PATH="$T/vstub:$PATH" pd); has "not logged in: the deployer runs vercel login" "$o" "DEPLOY LOGIN"; has "...exits 1" "$o" "rc=1"
+  o=$(VLOGIN=abhi PATH="$T/vstub:$PATH" pd); has "logged in, not linked: vercel link" "$o" "DEPLOY LINK: logged in to Vercel as abhi"; has "...exits 1" "$o" "rc=1"
+  mkdir -p "$DP/.vercel"; printf '{"projectId":"prj_1","orgId":"team_9","projectName":"frontline"}\n' > "$DP/.vercel/project.json"
+  o=$(VLOGIN=abhi PATH="$T/vstub:$PATH" pd); has "logged in and linked" "$o" "DEPLOY OK: logged in to Vercel as abhi; this folder is linked to frontline (team team_9)"; has "...exits 0" "$o" "rc=0"
+  printf '{"orgId":"team_9"}\n' > "$DP/.vercel/project.json"; has "a link without a project id is no link" "$(VLOGIN=abhi PATH="$T/vstub:$PATH" pd)" "DEPLOY LINK"
+fi
+mkdir -p "$DP/.hackathon"; printf '## Plan\n- Stack: Next.js + Netlify + Neon\n' > "$DP/.hackathon/PLAN.md"
+o=$(pd); has "the host comes from PLAN.md" "$o" "DEPLOY CHECK BY HAND (netlify)"; has "...with the two commands" "$o" "netlify link"; has "...exits 2" "$o" "rc=2"
+has "an argument wins over PLAN.md" "$(pd fly)" "(fly)"
+rm -f "$DP/.hackathon/PLAN.md"; : > "$DP/fly.toml"; has "else the files say" "$(pd)" "(fly)"
+has "an unknown host" "$(pd heroku2)" "unknown host"
+
+echo "# design gate: lock once; after the vertical slice only the UI owner changes it"
+git init -q "$T/dgs"; ip "$T/dgs" >/dev/null 2>&1; (cd "$T/dgs" && git add -A && git commit -qm init)
+git init -q --bare "$T/dg.git"; git -C "$T/dgs" push -q "$T/dg.git" main; git clone -q "$T/dg.git" "$T/dg"; hk dg init dana >/dev/null
+DG=$T/dg/.hackathon; dgate(){ hk dg design-gate; echo "rc=$?"; }
+o=$(dgate); has "no design yet: open" "$o" "DESIGN OPEN"; has "...exits 0" "$o" "rc=0"
+printf '# Design\nStatus: LOCKED\nDirection: calm\n' > "$DG/DESIGN.md"
+printf '## Plan\n- UI owner (only they change the theme; runs /hackathon:design): @omar (frontend)\n- Milestones: [x] M1 deployed skeleton  [ ] M2 vertical slice\n' > "$DG/PLAN.md"
+o=$(dgate); has "locked, before the slice: a revision is allowed" "$o" "before the vertical slice"; has "...exits 0" "$o" "rc=0"
+sed -i.bak 's/\[ \] M2/[x] M2/' "$DG/PLAN.md"
+o=$(dgate); has "M2 ticked, not the UI owner: frozen" "$o" "DESIGN FROZEN: the vertical slice is in (M2 ticked in PLAN.md); only the UI owner (@omar)"; has "...exits 1" "$o" "rc=1"
+has "...and says how to ask" "$o" "hk log \"ASK @omar:"
+sed -i.bak 's/@omar/@dana/' "$DG/PLAN.md"; o=$(dgate); has "the UI owner may still revise" "$o" "you are the UI owner"; has "...exits 0" "$o" "rc=0"
+sed -i.bak 's/^- UI owner.*$/- UI owner:/' "$DG/PLAN.md"; has "no UI owner named: nobody changes it" "$(dgate)" "names no UI owner"
+printf '## Plan\n- UI owner: omar\n- Milestones: [ ] M2 vertical slice\n' > "$DG/PLAN.md"; hk dg demo green http://x >/dev/null
+o=$(dgate); has "the first DEMO GREEN counts as the slice" "$o" "first DEMO GREEN at"; has "...a bare name is read as the handle" "$o" "(@omar)"
+rm -f "$DG/PLAN.md.bak"
+echo "# design gate in pre-push: main takes a locked-design change only from the UI owner"
+pp(){ (cd "$T/dg" && printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$1" | bash .githooks/pre-push 2>&1); echo "rc=$?"; }
+(cd "$T/dg" && git add .hackathon/DESIGN.md .hackathon/PLAN.md && git commit -qm "design: lock"); b0=$(git -C "$T/dg" rev-parse HEAD~1)
+has "the first lock is free" "$(pp "$b0")" "rc=0"
+b1=$(git -C "$T/dg" rev-parse HEAD); (cd "$T/dg" && echo "Direction: loud" >> .hackathon/DESIGN.md && git commit -qam "design: revision - loud")
+o=$(pp "$b1"); has "a revision after the slice, not the owner: blocked" "$o" "DESIGN FROZEN"; has "...exits 1" "$o" "rc=1"
+has "HK_SKIP=1 still bypasses (an emergency)" "$(cd "$T/dg" && printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$b1" | HK_SKIP=1 bash .githooks/pre-push 2>&1; echo "rc=$?")" "rc=0"
+sed -i.bak 's/omar/dana/' "$DG/PLAN.md"; rm -f "$DG/PLAN.md.bak"; has "the UI owner's revision goes through" "$(pp "$b1")" "rc=0"
+(cd "$T/dg" && echo x > other.txt && git add other.txt && git commit -qm other); b2=$(git -C "$T/dg" rev-parse HEAD~1); sed -i.bak 's/dana/omar/' "$DG/PLAN.md"; rm -f "$DG/PLAN.md.bak"
+has "pushes that leave DESIGN.md alone are not asked" "$(pp "$b2")" "rc=0"
+
+echo "# pitch gate: one user, one pain, one action, in one sentence"
+pc(){ hk dg pitch-check "$@"; echo "rc=$?"; }; PP=$T/dg/.hackathon/PLAN.md; cp "$PP" "$T/plan.keep"
+rm -f "$PP"; has "no PLAN.md: refused" "$(pc)" "PITCH GATE: no .hackathon/PLAN.md"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$PP"; o=$(pc); has "the empty template is refused" "$o" "the One-line pitch is empty"; has "...and names what's missing" "$o" "User is empty"; has "...exits 1" "$o" "rc=1"
+good='For council revenue officers who chase missed council-tax payments by hand, Frontline drafts the case so they approve a payment plan in one click.'
+plan(){ printf '## Plan\n- One-line pitch (one sentence): %s\n- User (exactly one): %s\n- Pain (exactly one): %s\n- Action (the one thing they do in the demo): %s\n' "$1" "$2" "$3" "$4" > "$PP"; }
+plan "$good" "council revenue officers" "chasing missed council-tax payments by hand" "approve a drafted payment plan"
+o=$(pc); has "one user, one pain, one action, one sentence" "$o" "PITCH OK: For council revenue officers"; has "...exits 0" "$o" "rc=0"
+plan "$good Residents get help in three languages." "council revenue officers" "x" "y"; has "two sentences are refused" "$(pc)" "more than one sentence"
+plan "$good" "council revenue officers and residents" "x" "y"; has "two users are refused" "$(pc)" "User names more than one"
+plan "$good" "council revenue officers" "slow, manual casework" "y"; has "a list of pains is refused" "$(pc)" "Pain names more than one"
+plan "$good" "council revenue officers" "x" "approve or reject a plan"; has "two actions are refused" "$(pc)" "Action names more than one"
+plan "For councils who lose money, Frontline helps." "caseworkers" "x" "y"; has "the pitch must name the User" "$(pc)" "doesn't name the User ('caseworkers')"
+plan "For council revenue officers who chase missed payments by hand across many systems every single day of the week, Frontline drafts every case for them so that they can approve a payment plan quickly." "council revenue officers" "x" "y"
+has "over 30 words is refused" "$(pc)" "words (30 at most)"
+plan "" "council revenue officers" "x" "y"; has "a pitch given as the argument is checked instead" "$(pc "$good")" "PITCH OK"
+cp "$T/plan.keep" "$PP"
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

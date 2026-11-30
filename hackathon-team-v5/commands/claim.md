@@ -8,4 +8,5 @@ Run `hk claim $ARGUMENTS`.
 - COLLISION: the card's files overlap a task someone else is doing; nothing was claimed. `hk next` finds a free task; or ask the owner (`hk log "ASK @owner: ..."`). With collision=warn it is only a warning.
 - TAKEN / LOST RACE: `hk sync` and pick another open task whose contract you can code against; don't wait.
 - TAKEN ... STALE: the owner has been inactive for a while. Ask the human before taking it over with `--take`.
+- FEATURE STOP: the clock is past `freeze_at`; only `fix-*` tasks for a RED demo are claimed. Don't ask for a new feature. If the demo is RED and the failing step is on your side, `hk add fix-<what> "files: ...; do: fix <step>"` and claim that; otherwise polish, README, demo video, submission.
 - OFFLINE: the claim was NOT made. Tell the human; don't start the task as if it were yours.
