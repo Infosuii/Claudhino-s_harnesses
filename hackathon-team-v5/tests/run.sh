@@ -2058,4 +2058,24 @@ has "...and falls back to one line each" "$o" "FIX  gh: not logged in (or no ans
 eq "team-check never fails the session (exit 0)" "$( (cd "$T/qf" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk team-check >/dev/null 2>&1); echo $?)" 0
 rm -rf "$T/qf/.design"
 
+echo "# sponsor-check: each sponsor's tech, from INTAKE.md or PLAN.md, called on the demo path?"
+SC=$T/spc; git init -q "$SC"; mkdir -p "$SC/.hackathon" "$SC/api" "$SC/web" "$SC/lib"; sc(){ (cd "$SC" && bash "$HARN/bin/hk" sponsor-check 2>&1); echo "rc=$?"; }
+o=$(sc); has "no criteria: one line, nothing to check" "$o" "no sponsor tech listed"; has "...exits 0" "$o" "rc=0"
+printf '## Event\n- Sponsor or required tech: Anthropic, AWS and Lovable\n## Plan\n- Demo path (3-5 steps a judge will see): 1. open `web/page.tsx` 2. ask `api/agent.ts`\n' > "$SC/.hackathon/PLAN.md"
+printf 'import Anthropic from "@anthropic-ai/sdk";\nconst c = new Anthropic();\n' > "$SC/api/agent.ts"
+printf 'import { S3Client } from "@aws-sdk/client-s3";\n' > "$SC/lib/store.ts"; printf '// built with lovable\nexport default 1\n' > "$SC/web/page.tsx"
+o=$(sc); has "says it is a heuristic" "$o" "a heuristic"
+has "called in a demo-path file: LOAD-BEARING" "$o" "LOAD-BEARING  Anthropic: called at api/agent.ts:1, on the demo path"
+has "called off the demo path: DECORATIVE" "$o" "DECORATIVE    AWS: called at lib/store.ts:1"
+has "only in a comment: MISSING" "$o" "MISSING       Lovable: no call in the code"
+printf '{"dependencies":{"lovable-tagger":"1.0.0"}}\n' > "$SC/package.json"; has "declared but never called: MISSING, says where" "$(sc)" "only declared in package.json"
+mkdir -p "$SC/.design/lib" "$SC/.hackathon/ref/Hack-Ideas"; echo 'import lovable from "lovable"; lovable()' > "$SC/.design/lib/x.ts"; echo 'lovable()' > "$SC/.hackathon/ref/Hack-Ideas/y.ts"
+has "Hack-Design and Hack-Ideas present: their code never counts" "$(sc)" "MISSING       Lovable"
+rm -rf "$SC/.design" "$SC/.hackathon/ref"; has "...and absent: the same answer" "$(sc)" "MISSING       Lovable"
+printf '## Load-bearing sponsor tech\n- Verda (`verda-client`): runs the model\n- Anthropic Claude: plans the trip\n' > "$SC/.hackathon/INTAKE.md"; echo 'import { Verda } from "verda-client"' > "$SC/web/page.tsx"
+o=$(sc); has "INTAKE.md wins over PLAN.md, with its backticked SDK" "$o" "LOAD-BEARING  Verda: called at web/page.tsx:1"; hasnt "...PLAN.md's list is not used then" "$o" "AWS"
+has "...and a two-word name still finds its SDK" "$o" "LOAD-BEARING  Anthropic Claude"
+printf '## Event\n- Sponsor or required tech: AWS\n## Plan\n- Demo path: sign up, ask, see the plan\n' > "$SC/.hackathon/PLAN.md"; rm -f "$SC/.hackathon/INTAKE.md"
+has "a demo path with no files: called, but says it can't tell" "$(sc)" "names no files"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

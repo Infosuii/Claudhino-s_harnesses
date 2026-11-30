@@ -19,6 +19,8 @@
 #                its User, and User, Pain and Action each name exactly one thing; exit 1 = rewrite it)
 #              team-check   (this machine, one line per check: plugin vs main, node, git, gh login, read access to Hack-Design and
 #                Hack-Ideas, .design/ installed, preflight model and deploy; OK or FIX <command>; network 8 s per check, run side by side)
+#              sponsor-check   (a heuristic, offline: each sponsor tech in INTAKE.md, else PLAN.md, is LOAD-BEARING (called in a demo-path
+#                file), DECORATIVE (called elsewhere) or MISSING; .design/ and .hackathon/ are never scanned)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -1481,6 +1483,40 @@ pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (
   fi
   [ -z "$bad" ] || die "PITCH GATE: ${bad#; }. Rewrite it as: For <one user> who <one pain>, <product> lets them <one action>."
   echo "PITCH OK: $pitch" ;;
+
+sponsor-check) # a heuristic: is each sponsor's tech (INTAKE.md, else PLAN.md) really called in the code, on the demo path? Read-only, offline
+  in=$H/INTAKE.md; pl=$H/PLAN.md; sp=
+  [ -f "$in" ] && sp=$(tr -d '\r' < "$in" | awk '/^## / { s = (tolower($0) ~ /load-bearing sponsor/); next } s && /^- / { l = substr($0, 3); i = index(l, ":"); if (i) l = substr(l, 1, i - 1); print l }')
+  if [ -z "$sp" ] && [ -f "$pl" ]; then
+    sp=$(grep -m1 -iE '^- *Sponsor' "$pl" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//' | sed -E 's/ and /,/g; s/[;\/+]/,/g' | tr ',' '\n' | sed 's/^ *//; s/ *$//'); fi
+  sp=$(printf '%s\n' "$sp" | grep -v '^ *$' | grep -viE '^(none|n/a|-|<[^>]*>)$')
+  [ -n "$sp" ] || { echo "SPONSOR CHECK: no sponsor tech listed in .hackathon/INTAKE.md (## Load-bearing sponsor tech) or PLAN.md (- Sponsor or required tech:); nothing to check."; exit 0; }
+  # the demo path's files: paths named on PLAN.md's Demo path line and the indented or numbered lines under it
+  dp=$( [ -f "$pl" ] && tr -d '\r' < "$pl" | awk '/^- *Demo path/ { on = 1; print; next } on && /^- / { on = 0 } on && /^([ \t]+|[0-9]+\.)/ { print }' | grep -oE '[A-Za-z0-9_.@-]*/[A-Za-z0-9_./@-]*|[A-Za-z0-9_-]+\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|vue|svelte|swift|kt)' | sed 's#^\./##; s#/$##' | sort -u)
+  code=$(gm ls-files -co --exclude-standard 2>/dev/null | grep -vE '^(\.hackathon|\.design|\.audit|node_modules|\.git)/|/node_modules/' | grep -E '\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|java|kt|swift|rs|php|vue|svelte)$')
+  echo "SPONSOR CHECK (a heuristic: the sponsor's name or SDK in real code lines, not proof the demo needs it):"
+  printf '%s\n' "$sp" | while IFS= read -r s; do
+    pats=$(printf '%s' "$s" | grep -oE '`[^`]+`' | tr -d '`')
+    if [ -z "$pats" ]; then n=$(printf '%s' "$s" | sed 's/([^)]*)//g' | tr 'A-Z' 'a-z')
+      pats=$(printf '%s\n' $n | grep -vE '^(api|apis|sdk|the|and|of|for|cloud|platform|services?|models?|tech|ai)$' | awk 'length($0) >= 3')
+      case " $n " in *anthropic*|*claude*) pats="$pats @anthropic-ai/sdk";; esac
+      case " $n " in *aws*|*amazon*|*bedrock*) pats="$pats @aws-sdk aws-sdk boto3 bedrock";; esac
+      case " $n " in *gemini*|*google*) pats="$pats @google/genai @google/generative-ai generativelanguage";; esac
+      case " $n " in *openai*|*gpt*) pats="$pats openai";; esac; fi
+    name=$(printf '%s' "$s" | sed 's/ *([^)]*)//g')
+    re=$(printf '%s\n' $pats | sed 's/[.[\*^$()+?{|]/\\&/g' | paste -sd'|' -)
+    [ -n "$re" ] || { echo "MISSING       $name: no name to search for (add the SDK in backticks to its INTAKE.md line)"; continue; }
+    hits=$( [ -n "$code" ] && cd "$ROOT" && printf '%s\n' "$code" | while IFS= read -r f; do [ -f "$f" ] && awk -v f="$f" -v re="$re" 'tolower($0) ~ re { t = $0; sub(/^[ \t]+/, "", t); if (t ~ /^(\/\/|#|\*|\/\*)/) next; print f ":" FNR; exit }' "$f"; done )
+    if [ -z "$hits" ]; then
+      dec=$(cd "$ROOT" && gm ls-files -co --exclude-standard 2>/dev/null | grep -vE '^(\.design|\.hackathon|node_modules)/' | grep -E '(^|/)(package\.json|requirements\.txt|pyproject\.toml)$' | while IFS= read -r f; do grep -qiE "$re" "$f" 2>/dev/null && echo "$f"; done | head -n1)
+      echo "MISSING       $name: no call in the code${dec:+ (only declared in $dec)}"; continue; fi
+    on=; if [ -n "$dp" ]; then on=$(printf '%s\n' "$hits" | while IFS= read -r h; do f=${h%%:*}
+        printf '%s\n' "$dp" | while IFS= read -r p; do case "$f" in ("$p"|"$p"/*|*/"$p") echo "$h"; break;; esac; done; done | head -n1); fi   # (pattern): bash 3.2 misreads a bare ) inside $( )
+    if [ -z "$dp" ]; then echo "LOAD-BEARING  $name: called at $(printf '%s' "$hits" | head -n1) (PLAN.md's demo path names no files, so this only shows it is called)"
+    elif [ -n "$on" ]; then echo "LOAD-BEARING  $name: called at $on, on the demo path"
+    else echo "DECORATIVE    $name: called at $(printf '%s\n' "$hits" | head -n2 | paste -sd' ' -), but not in any demo-path file ($(printf '%s\n' "$dp" | head -n4 | paste -sd' ' -))"; fi
+  done
+  exit 0 ;;
 
 team-check) # is this machine ready for the event? One line per check, OK or FIX with the exact command. Network checks run
   # side by side, 8 s each at most, so the whole check stays well under 30 s; nothing here changes anything
