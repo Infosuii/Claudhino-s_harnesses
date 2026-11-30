@@ -1436,7 +1436,9 @@ has "polish phase, no demo yet: prompt nags" "$(qp)" "no DEMO GREEN logged"
 hk qg demo green http://x >/dev/null
 eq "fresh GREEN: quiet in the prompt" "$(qp)" ""; eq "fresh GREEN: demo stale exits 0" "$(hkrc qg demo stale)" 0
 eq "fresh GREEN: status has no demo line" "$(hk qg status | grep -c '^DEMO')" 0
-printf '%s @gina DEMO GREEN http://old\n' "$(fmtu $(( NOWE - 3*3600 )))" >> "$T/qg/.hackathon/state/LOG.md"
+fmtud(){ if date -u -d @0 >/dev/null 2>&1; then date -u -d "@$1" +%Y-%m-%d; else date -u -r "$1" +%Y-%m-%d; fi; }
+# the day mark of the stamp's own day: 3 hours ago is yesterday for the first 3 hours after midnight UTC (main went red at 00:24)
+printf '# %s\n%s @gina DEMO GREEN http://old\n' "$(fmtud $(( NOWE - 3*3600 )))" "$(fmtu $(( NOWE - 3*3600 )))" >> "$T/qg/.hackathon/state/LOG.md"
 o=$(qp); has "old GREEN: prompt warns with the age" "$o" "DEMO GREEN was 18"; has "limit shown" "$o" "limit 120m"
 has "old GREEN: status shows it" "$(hk qg status)" "DEMO GREEN was 18"
 hk qg config set demo_stale_min=240 >/dev/null; eq "demo_stale_min raises the limit" "$(qp)" ""
