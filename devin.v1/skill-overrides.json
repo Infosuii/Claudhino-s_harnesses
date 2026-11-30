@@ -1,0 +1,17 @@
+{
+  "_comment": "devin.v1 skills are generated from hackathon-team-v5/commands by scripts/build-hosts.js. Each entry replaces the generated line that starts with the key (null drops it), for what differs on Devin. A key that matches no line fails the build, so an override can't go stale silently.",
+  "cost": {
+    "Run `hk cost`": "Run `hk cost` and `hk cost --team` and report in at most 4 lines. If a budget is set (`hk config get budget_usd` is above 0), say how much is left. If usage looks high, suggest the cheapest fix: `context compaction` at the next milestone, `scout` for lookups, `a new session` between unrelated tasks."
+  },
+  "postmortem": {
+    "2. Read `.hackathon/PLAN.md`": "2. Read `.hackathon/PLAN.md`, `.hackathon/IDEAS.md`, `.hackathon/RESEARCH.md` (if any), `.hackathon/state/LOG.md`, `hk cost --team`, `hk memory` (what the agents learned during the event) and `git log --oneline | head -50` to see what actually happened: the idea, the stack, when the demo first went green, BLOCKED, STUCK and ESCALATE lines."
+  },
+  "setup": {
+    "   a2. ": null,
+    "6. Models, in one line": "6. Agent modes, in one line: the harness's thinking helpers (`planner`, `judge`, `deep`) run as fresh Devin helper sessions (see the delegation note above) — give them the Ultra or Normal mode for thinking work; the main session and routine building run fine on Lite or Normal. Recommend everyone keeps their main session on Normal: it mostly runs commands and briefs helpers, and a heavier mode is the most expensive part of the day.",
+    "8. Finish:": "8. Finish: commit what exists of `.hackathon/PLAN.md .hackathon/deadline .hackathon/IDEAS.md .hackathon/rules .hackathon/bin .githooks .gitignore .gitattributes .mcp.json` (ask before pushing), run `hk status`, and say in at most 5 lines what's set and what the human must do: start a new session if settings changed (hooks and plugin files load at session start), `hk ui` in their own terminal opens the dashboard (clock, board, team, feed, buttons), teammates install the `hackathon-devin` plugin and run `/hackathon-devin:setup` — Claude Code teammates use the `hackathon` plugin instead; both coordinate on the same `hackathon-state` board. Offer `/hackathon-devin:kickoff` (after it, the UI owner runs `/hackathon-devin:design` before anyone builds screens)."
+  },
+  "status": {
+    "Run `hk status`": "Run `hk status`, and `hk cost --team` if there's a team. Summarise in at most 6 lines: time left and phase, active modes (autonomous / solo / demo-first / paused), the profile and any non-default toggles, your tasks, what's blocked or stale, usage, and any `VERSION SKEW` line as it is. The human would rather look than read: `hk ui` opens the dashboard."
+  }
+}

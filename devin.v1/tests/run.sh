@@ -42,7 +42,7 @@ done
 case $(echo '{}' | bash "$HKD" PostToolUse posttool) in *permissionDecision*) bad "claude dialect leaked (posttool)";; *) ok "dialect clean";; esac
 
 # --- files ---------------------------------------------------------------------------
-python3 -c "import json; json.load(open('$P/hooks.json')); json.load(open('$P/.devin-plugin/plugin.json'))" \
+(cd "$P" && node -e 'for (const f of ["hooks.json", ".devin-plugin/plugin.json", "skill-overrides.json"]) JSON.parse(require("fs").readFileSync(f, "utf8"))') \
   && ok "json manifests" || bad "json manifests"
 for f in "$P"/skills/*/SKILL.md; do
   head -6 "$f" | grep -q '^name:' && head -6 "$f" | grep -q '^description:' \
@@ -50,6 +50,12 @@ for f in "$P"/skills/*/SKILL.md; do
 done
 grep -rl '/hackathon:' "$P"/skills/*/SKILL.md | grep -v unslop | grep -v frontend-design \
   && bad "claude command names left in skills" || ok "skill command names"
+# the skills are generated from hackathon-team-v5/commands (scripts/build-hosts.js): a hand edit or a stale override is caught here
+R=$(cd "$P/.." && pwd); [ -f "$R/scripts/build-hosts.js" ] && { node "$R/scripts/build-hosts.js" --check >/dev/null 2>&1 && ok "skills match the Claude commands (build-hosts --check)" || bad "skills out of date: node scripts/build-hosts.js"
+  K=$(mktemp -d); cp -R "$R/scripts" "$R/hackathon-team-v5" "$R/devin.v1" "$R/codex.v1" "$K/"; echo "drift" >> "$K/devin.v1/skills/claim/SKILL.md"
+  node "$K/scripts/build-hosts.js" --check 2>&1 | grep -q 'devin.v1/skills/claim/SKILL.md' && ok "a hand edit to a Devin skill fails the check" || bad "a hand edit to a Devin skill went unnoticed"
+  node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f));j.setup["6. Models, in one line"]=undefined;j.setup["9. Gone"]="x";require("fs").writeFileSync(f,JSON.stringify(j))' "$K/devin.v1/skill-overrides.json"
+  node "$K/scripts/build-hosts.js" --check 2>&1 | grep -q 'no line starts with "9. Gone"' && ok "a stale override fails the build" || bad "a stale override went unnoticed"; rm -rf "$K"; }
 grep -c 'trigger: manual' "$P"/rules/*.md | grep -c ':0$' >/dev/null && bad "rules missing manual trigger" || ok "rules manual trigger"
 
 [ $fail = 0 ] && echo "devin.v1: all checks passed" || echo "devin.v1: FAILURES"
