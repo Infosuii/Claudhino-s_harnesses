@@ -66,7 +66,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.9.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.9.2   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -1227,7 +1227,7 @@ contract) # from pre-push: once the push to main has landed, log which contract 
 _beat) # from post-commit: mark me active (at most every 10 min) for stale-claim detection
   inited || exit 0
   last=$(rf "$H/.beat" 0); [ $(( $(now) - last )) -ge "${HK_BEAT_EVERY:-600}" ] || exit 0
-  trylock "$LOCK" || exit 0; trap 'unlock "$LOCK"' EXIT
+  i=0; until trylock "$LOCK"; do i=$((i+1)); [ $i -ge 40 ] && exit 0; sleep 0.5; done; trap 'unlock "$LOCK"' EXIT   # background: wait up to 20 s for a busy board rather than drop the beat (stale-claim detection)
   state_pull; [ $? = 2 ] && exit 0; ensure_layout
   touch_seen
   g add -A && g commit -qm "active ($ME)" >/dev/null && publish
@@ -1505,6 +1505,7 @@ sponsor-check) # a heuristic: is each sponsor's tech (INTAKE.md, else PLAN.md) r
       case " $n " in *openai*|*gpt*) pats="$pats openai";; esac; fi
     name=$(printf '%s' "$s" | sed 's/ *([^)]*)//g')
     re=$(printf '%s\n' $pats | sed 's/[.[\*^$()+?{|]/\\&/g' | paste -sd'|' -)
+    [ -z "$re" ] || re="(^|[^a-z0-9_])($re)([^a-z0-9_]|\$)"   # whole names only: "aws" is not in "laws"
     [ -n "$re" ] || { echo "MISSING       $name: no name to search for (add the SDK in backticks to its INTAKE.md line)"; continue; }
     hits=$( [ -n "$code" ] && cd "$ROOT" && printf '%s\n' "$code" | while IFS= read -r f; do [ -f "$f" ] && awk -v f="$f" -v re="$re" 'tolower($0) ~ re { t = $0; sub(/^[ \t]+/, "", t); if (t ~ /^(\/\/|#|\*|\/\*)/) next; print f ":" FNR; exit }' "$f"; done )
     if [ -z "$hits" ]; then
@@ -1536,6 +1537,8 @@ team-check) # is this machine ready for the event? One line per check, OK or FIX
   fi
   wait
   mv=$(cat "$tc/main" 2>/dev/null); upd="claude plugin marketplace update claudhino && claude plugin update hackathon@claudhino (then a new session)"
+  [ -f "$PLUGIN/.devin-plugin/plugin.json" ] && upd="update the hackathon plugin in Devin (it installs from CriticalRegion/Claudhino-s_harnesses main), then a new session"
+  [ -f "$PLUGIN/.codex-plugin/plugin.json" ] && upd="update the hackathon plugin in Codex (it installs from CriticalRegion/Claudhino-s_harnesses main), then a new session"
   if [ -z "$mv" ]; then tk FIX plugin "$ENGINE installed; couldn't read main's version (gh missing, logged out or offline). Check by hand: $upd"
   elif vge "$ENGINE" "$mv"; then tk OK plugin "$ENGINE (main is $mv)"
   else tk FIX plugin "$ENGINE installed, main is $mv: $upd"; fi

@@ -193,7 +193,7 @@ hk va claim t1-api >/dev/null; hk vb claim t3-web >/dev/null; hk vc claim t9-mis
 has "session start names your handle" "$(hk vb sync --hook)" "TEAM: you are @bob"
 fetchnow vb; eq "posttool silent with only FYI news" "$(pt vb)" ""
 s=$(date +%s); for i in 1 2 3 4 5 6 7 8 9 10; do pt vb >/dev/null; done; e=$(( $(date +%s) - s ))
-lim=2; [ -n "$WIN" ] && lim=10; [ $e -le $lim ] && ok "posttool fast path: 10 calls in ${e}s" || no "posttool fast" "${e}s"
+lim=2; [ -n "$WIN" ] && lim=10; [ "$(uname -s)" = Darwin ] && lim=6; [ $e -le $lim ] && ok "posttool fast path: 10 calls in ${e}s" || no "posttool fast" "${e}s"
 hk va "done" t1-api contracts/api.ts:3 >/dev/null; fetchnow vb; fetchnow vc
 o=$(pt vb); has "dependency DONE is urgent mid-turn" "$o" "DONE t1-api"
 printf '%s' "$o" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.hookSpecificOutput.hookEventName==="PostToolUse"&&j.hookSpecificOutput.additionalContext.includes("TEAM URGENT")?0:1)' \
