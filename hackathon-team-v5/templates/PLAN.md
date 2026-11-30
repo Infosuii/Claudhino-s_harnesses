@@ -23,7 +23,7 @@
 - Contracts (shared ids, schemas, API shapes -> contracts/):
 - Design: .hackathon/DESIGN.md (locked before any screen is built)
 - Dev command / local URL:
-- Live URL (the one judges will see; demo-check runs on it):
+- Live URL:
 - Test DB (rehearsals and tests never touch the demo DB):
 - Commercial line (who pays, what it saves them):
 - Deploys (who, host; `hk preflight deploy` OK on their machine at):

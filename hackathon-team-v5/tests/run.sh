@@ -433,14 +433,14 @@ has "no lessons yet" "$(hk xa lessons)" "No lessons yet"
 has "lesson saved" "$(hk xa lesson 'Judges marked down an unoriginal game; | pick a real problem first')" "lesson saved"
 hk xa lesson "Use the sponsor's newest API deeply" >/dev/null
 o=$(hk xb lessons); has "lessons are machine-wide (any clone)" "$o" "pick a real problem first"; has "lessons in order" "$(printf '%s' "$o" | tail -n1)" "newest API"
-eq "lessons count limit" "$(hk xb lessons 1 | tail -n +2 | wc -l | tr -d ' ')" 1
+eq "lessons count limit" "$(hk xb lessons 1 | sed -n '/on this machine/,$p' | tail -n +2 | wc -l | tr -d ' ')" 1
 eq "lesson needs text" "$(hkrc xa lesson)" 1
 [ -f "$HARN/commands/research.md" ] && [ -f "$HARN/commands/postmortem.md" ] && ok "plugin ships /hackathon:research and /hackathon:postmortem" || no "research/postmortem in the plugin"
 has "/hackathon:kickoff reads research and lessons" "$(cat "$HARN/commands/kickoff.md")" "hk lessons"
 has "playbook ships with the harness" "$(hk xa playbook)" "Choose the idea BEFORE the event"
 has "...with what lost Oxford FinHack" "$(hk xa playbook)" "One user, one pain, one action"
 o=$(hk xa lessons); has "team lessons ship with the harness" "$o" "TEAM LESSONS shipped with the harness"; has "...Oxford's among them" "$o" "Free-tier model keys fail on demo day"
-has "...and a machine with none of its own says so" "$o" "No lessons yet on this machine"
+has "...and a machine with none of its own says so" "$(XDG_CONFIG_HOME="$T/xdg-none" hk xa lessons)" "No lessons yet on this machine"
 o=$(hk xb lessons); has "this machine's lessons follow the team's" "$o" "LESSONS from past hackathons on this machine"
 [ -s "$HARN/playbook/postmortems/2026-11-29-oxford-finhack.md" ] && [ -s "$HARN/playbook/postmortems/2026-11-28-build-circuit.md" ] && ok "the full postmortems ship too" || no "the full postmortems ship too"
 has "/hackathon:kickoff reads the playbook" "$(cat "$HARN/commands/kickoff.md")" "hk playbook"
