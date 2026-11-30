@@ -1977,4 +1977,38 @@ has "the judge applies the four gates" "$(cat "$HARN/agents/judge.md")" "REJECT 
 o=$(cd "$T/nogh" && git init -q . 2>/dev/null; HK_ROOT="$T/nogh" bash "$HARN/bin/hk" pitch-check "For council revenue officers who chase missed payments by hand, Frontline lets them approve a plan." "council revenue officers" "chasing missed payments by hand" "approve a plan" 2>&1); has "a candidate is gated whole, before any PLAN.md" "$o" "PITCH OK"
 o=$(HK_ROOT="$T/nogh" bash "$HARN/bin/hk" pitch-check "For officers who chase payments, X helps." "officers and residents" "x" "y" 2>&1); has "...and still refused when it lists two users" "$o" "User names more than one"
 
+echo "# qualifier profile: a one-day event, run from .hackathon/start"
+git init -q "$T/qfs"; ip "$T/qfs" >/dev/null 2>&1; (cd "$T/qfs" && git add -A && git commit -qm init)
+git init -q --bare "$T/qf.git"; git -C "$T/qfs" push -q "$T/qf.git" main; git clone -q "$T/qf.git" "$T/qf"; hk qf init quinn >/dev/null
+QF=$T/qf/.hackathon; NQ=$(date +%s); qc(){ hk qf clock; }; qp(){ hk qf prompt | grep QUALIFIER; }
+hk qf config profile qualifier >/dev/null
+eq "qualifier: the profile" "$(hk qf config get profile)" qualifier
+eq "...feature stop 90 minutes out" "$(hk qf config get freeze_at)" 90
+eq "...polish from 3 hours out" "$(hk qf config get polish_at)" 180
+eq "...otherwise sprint (guard off, demo-first on)" "$(hk qf config get guard) $(hk qf config get demo_first)" "off on"
+has "the profile is listed" "$(hk qf config profile nope)" "qualifier"
+fmt $(( NQ + 8*3600 + 90 )) > "$QF/deadline"
+has "no start time: says where it goes" "$(qc)" "QUALIFIER: no start time"
+fmt $(( NQ - 30*60 )) > "$QF/start"
+has "before +1h: the idea lock time" "$(qc)" "QUALIFIER: idea lock at"
+eq "...but prompts stay quiet until it is close" "$(qp)" ""
+fmt $(( NQ - 50*60 )) > "$QF/start"; has "10 minutes before the lock: prompts remind" "$(qp)" "idea lock at"
+fmt $(( NQ - 70*60 )) > "$QF/start"
+has "past +1h without an idea: stop ideating" "$(qc)" "idea lock passed"
+has "...prompts say so" "$(qp)" "idea lock passed"; eq "...at most every 15 minutes" "$(qp)" ""
+printf '## Plan\n- One-line pitch: For council officers who chase payments by hand, Frontline lets them approve a plan.\n' > "$QF/PLAN.md"
+fmt $(( NQ - 100*60 )) > "$QF/start"; has "idea locked: the slice is next (+3h)" "$(qc)" "vertical slice green due at"
+fmt $(( NQ - 200*60 )) > "$QF/start"; has "past +3h with no DEMO GREEN: late" "$(qc)" "vertical slice late"
+hk qf demo green http://x >/dev/null
+has "first green: record the backup video now" "$(qc)" "record the backup demo video WITH sound"
+eq "hk demo recorded needs the file or link" "$(hkrc qf demo recorded)" 1
+hk qf demo recorded "demo.mp4" >/dev/null; hasnt "recorded: no more video reminder" "$(qc)" "QUALIFIER"
+has "the recording is on the board" "$(git -C "$T/qf.git" show hackathon-state:LOG.md)" "DEMO RECORDED demo.mp4"
+fmt $(( NQ + 80*60 + 90 )) > "$QF/deadline"
+o=$(qc); has "past the stop (90m out): rehearse" "$o" "rehearse the pitch now"; has "...and the clock is in freeze" "$o" "FEATURE FREEZE"
+hk qf add q1 "files: web/; do: new feature" >/dev/null; has "the claim stop uses the qualifier's 90 minutes" "$(hk qf claim q1)" "FEATURE STOP: q1 not claimed"
+hk qf demo rehearsed >/dev/null; hasnt "rehearsed: the timeline is done" "$(qc)" "QUALIFIER"
+hk qf config profile sprint >/dev/null; rm -f "$QF/.hh/qualwarn"; hasnt "other profiles: no qualifier lines" "$(qc; qp)" "QUALIFIER"
+has "/hackathon:setup offers it for a one-day event" "$(cat "$HARN/commands/setup.md")" "offer **qualifier** first"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
