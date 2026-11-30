@@ -4,4 +4,5 @@ The full write-ups from past events, copied from each event repo's `.hackathon/P
 
 - `2026-11-28-build-circuit.md`: Build Circuit 2026, 1st in the voice + video agents track.
 - `2026-11-29-oxford-finhack.md`: Oxford FinHack 2026, not a finalist.
-- RetailHack26 has no postmortem; its lessons are the "New in 4.3" notes in `../../GUIDE.md`.
+- `2026-11-21-mistral-gambit.md`: Mistral Vibe Hackathon 2026, won Best Use of the Voxtral API (voice track), not the main track.
+- `2026-11-24-retailhack.md`: Retail AI & Agents Hackathon 2026, not a finalist.
