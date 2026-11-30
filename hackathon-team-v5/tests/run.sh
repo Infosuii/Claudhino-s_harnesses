@@ -2048,7 +2048,7 @@ has "...node and git" "$o" "OK   git:"; has "...a model line" "$o" "model: MODEL
 has "no .design/: the exact clone command" "$o" "FIX  design: .design/ isn't cloned here: gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci"
 mkdir -p "$T/qf/.design"; has ".design/ without npm install: the install command" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "FIX  design: .design/ is cloned but not installed: npm --prefix .design ci"
 mkdir -p "$T/qf/.design/node_modules"; has ".design/ installed: OK" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "OK   design: .design/ cloned and installed"
-o=$(tcheck GHREPOS="Hack-Ideas" GHMAIN=99.0.0); has "behind main: the update commands" "$o" "FIX  plugin: 5.9.1 installed, main is 99.0.0: claude plugin marketplace update claudhino && claude plugin update hackathon@claudhino"
+o=$(tcheck GHREPOS="Hack-Ideas" GHMAIN=99.0.0); has "behind main: the update commands" "$o" "FIX  plugin: $(sed -n 's/^ENGINE=\([0-9.]*\).*/\1/p' "$HARN/bin/hk") installed, main is 99.0.0: claude plugin marketplace update claudhino && claude plugin update hackathon@claudhino"
 has "no Hack-Design access: says what to do" "$o" "FIX  Hack-Design: no read access to CriticalRegion/Hack-Design"; has "...Hack-Ideas still OK" "$o" "OK   Hack-Ideas"
 o=$(tcheck GHAUTH=1); has "logged out: gh auth login" "$o" "FIX  gh: not logged in (or no answer in 8 s): gh auth login"; has "...and neither sibling is readable" "$o" "FIX  Hack-Ideas: no read access"
 o=$( (cd "$T/qf" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk team-check 2>&1) ); has "no gh at all: install it" "$o" "FIX  gh: the GitHub CLI isn't installed: brew install gh && gh auth login"; has "...plugin version checked by hand" "$o" "couldn't read main's version"
@@ -2077,5 +2077,16 @@ o=$(sc); has "INTAKE.md wins over PLAN.md, with its backticked SDK" "$o" "LOAD-B
 has "...and a two-word name still finds its SDK" "$o" "LOAD-BEARING  Anthropic Claude"
 printf '## Event\n- Sponsor or required tech: AWS\n## Plan\n- Demo path: sign up, ask, see the plan\n' > "$SC/.hackathon/PLAN.md"; rm -f "$SC/.hackathon/INTAKE.md"
 has "a demo path with no files: called, but says it can't tell" "$(sc)" "names no files"
+
+echo "# judge-me: a judge's score of the project as it stands"
+JM=$HARN/commands/judge-me.md
+[ -f "$JM" ] && ok "/hackathon:judge-me exists" || no "/hackathon:judge-me exists"
+has "...and is listed in the README" "$(cat "$HARN/README.md")" "/hackathon:judge-me"
+o=$(cat "$JM"); has "reads INTAKE.md's criteria first" "$o" ".hackathon/INTAKE.md"; has "...else PLAN.md's" "$o" "else PLAN.md's"
+has "no criteria: the generic set, and says so" "$o" "problem/impact 25, originality 20, technical execution 20, sponsor use 15, demo/pitch 20"
+has "...which the judge reports" "$(cat "$HARN/agents/judge.md")" 'say "generic criteria" if you were told so'
+has "it sees what a judge sees: sponsor-check, .audit/, UNSLOP.md" "$o" "hk sponsor-check"; has "...no screenshots: run the audit" "$o" "npm --prefix .design run audit"
+has "it never edits code" "$o" "nothing here edits code"; has "it logs one line to the board" "$o" 'hk log "JUDGE-ME'
+has "the judge keeps it to 25 lines with the shortlist call" "$(cat "$HARN/agents/judge.md")" "Top-10% shortlist: yes/no"
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
