@@ -59,7 +59,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.5.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.8.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -1846,8 +1846,11 @@ lessons) # print the newest lessons (default 40), or --candidates
     if [ -s "$H/.lesson-candidates" ]; then echo "LESSON CANDIDATES (hk lesson --accept <n> saves one; nothing is saved until you do):"; awk '{ printf "  %d. %s\n", NR, $0 }' "$H/.lesson-candidates"
     else echo "No lesson candidates."; fi; exit 0; fi
   n=${1:-40}; case $n in *[!0-9]*|'') die "usage: hk lessons [count]";; esac
-  if [ -s "$GCONF/LESSONS.md" ]; then echo "LESSONS from past hackathons (newest last):"; tail -n "$n" "$GCONF/LESSONS.md"
-  else echo "No lessons yet. After an event, run /postmortem (or hk lesson \"...\")."; fi ;;
+  tl=$PLUGIN/playbook/LESSONS.md   # the team's lessons, shipped with the harness so every teammate's kickoff reads them
+  [ -s "$tl" ] && { echo "TEAM LESSONS shipped with the harness (playbook/LESSONS.md, newest last):"; tr -d '\r' < "$tl" | tail -n "$n"; }
+  if [ -s "$GCONF/LESSONS.md" ]; then mine=$(tr -d '\r' < "$GCONF/LESSONS.md"); [ -s "$tl" ] && mine=$(printf '%s\n' "$mine" | grep -vxF -f <(tr -d '\r' < "$tl") || true)
+    if [ -n "$mine" ]; then echo "LESSONS from past hackathons on this machine (newest last):"; printf '%s\n' "$mine" | tail -n "$n"; fi
+  else echo "No lessons yet on this machine. After an event, run /postmortem (or hk lesson \"...\")."; fi ;;
 
 playbook) # the winning-hackathon playbook shipped with the harness (read by /kickoff)
   f=$PLUGIN/playbook/WINNING.md; [ -s "$f" ] && tr -d '\r' < "$f" || echo "No playbook shipped with this harness." ;;
