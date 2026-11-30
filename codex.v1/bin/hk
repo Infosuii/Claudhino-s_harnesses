@@ -1531,11 +1531,11 @@ TPL
   esac ;;
 
 ideas) # the team's idea bank (a private repo, via gh) as seed candidates for kickoff's planner; never fails: unreachable = one line
-  repo=${HK_IDEAS_REPO:-CriticalRegion/Hack-Ideas}; d=$H/ref/Hack-Ideas; why=
+  repo=${HK_IDEAS_REPO:-CriticalRegion/Hack-Ideas}; d=$H/ref/Hack-Ideas; why=; ghc=${HK_GH:-gh}   # HK_GH: another gh (tests)
   if [ -d "$d/.git" ]; then tmo "$NET_T" git -C "$d" pull -q --ff-only >/dev/null 2>&1 || why="couldn't refresh it; using the copy from $(git -C "$d" log -1 --format=%cr 2>/dev/null || echo earlier)"
-  elif ! command -v gh >/dev/null 2>&1; then echo "IDEAS BANK: skipped ($repo needs the GitHub CLI, gh, which isn't installed); kickoff goes on without it."; exit 0
+  elif ! command -v "$ghc" >/dev/null 2>&1; then echo "IDEAS BANK: skipped ($repo needs the GitHub CLI, gh, which isn't installed); kickoff goes on without it."; exit 0
   else mkdir -p "$H/ref"; rm -rf "$d.tmp"
-    if tmo 60 gh repo clone "$repo" "$d.tmp" -- --depth 1 -q >/dev/null 2>&1 && [ -d "$d.tmp" ]; then mv "$d.tmp" "$d"
+    if tmo 60 "$ghc" repo clone "$repo" "$d.tmp" -- --depth 1 -q >/dev/null 2>&1 && [ -d "$d.tmp" ]; then mv "$d.tmp" "$d"
     else rm -rf "$d.tmp"; echo "IDEAS BANK: $repo isn't reachable through gh (not logged in, no access, or offline); kickoff goes on without it."; exit 0; fi
   fi
   echo "IDEAS BANK: $repo in .hackathon/ref/Hack-Ideas${why:+ ($why)}. Seed candidates for the planner: read the lists, take what fits this event, never copy one unchanged."

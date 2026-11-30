@@ -1964,7 +1964,7 @@ printf '#!/usr/bin/env bash\necho "HTTP 404: Not Found" >&2; exit 1\n' > "$T/ghf
 printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$T/ideasfx" > "$T/ghok/gh"; chmod +x "$T/ghfail/gh" "$T/ghok/gh"
 printf '# Fresh ideas\n- one\n- two\n' > "$T/ideasfx/Lovable-One-Prompt-YFL/fresh-ideas.md"; printf '# General\n' > "$T/ideasfx/General/README.md"
 ib(){ (cd "$T/dg" && PATH="$1:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"; }
-o=$( (cd "$T/dg" && PATH="$T/nogh:/usr/bin:/bin" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?")
+o=$( (cd "$T/dg" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?")
 has "no gh: one line, kickoff goes on" "$o" "IDEAS BANK: skipped"; has "...never fails" "$o" "rc=0"
 o=$(ib "$T/ghfail"); has "unreachable repo: one line, kickoff goes on" "$o" "isn't reachable through gh"; has "...never fails" "$o" "rc=0"
 eq "...and leaves nothing half-cloned" "$(ls "$T/dg/.hackathon/ref" 2>/dev/null | grep -c Hack-Ideas)" 0
