@@ -1958,4 +1958,23 @@ has "over 30 words is refused" "$(pc)" "words (30 at most)"
 plan "" "council revenue officers" "x" "y"; has "a pitch given as the argument is checked instead" "$(pc "$good")" "PITCH OK"
 cp "$T/plan.keep" "$PP"
 
+echo "# idea bank: kickoff seeds from CriticalRegion/Hack-Ideas when gh reaches it, and goes on without it when not"
+mkdir -p "$T/nogh" "$T/ghfail" "$T/ghok" "$T/ideasfx/General" "$T/ideasfx/Lovable-One-Prompt-YFL"; ln -sf "$(command -v node)" "$T/nogh/node"
+printf '#!/usr/bin/env bash\necho "HTTP 404: Not Found" >&2; exit 1\n' > "$T/ghfail/gh"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$T/ideasfx" > "$T/ghok/gh"; chmod +x "$T/ghfail/gh" "$T/ghok/gh"
+printf '# Fresh ideas\n- one\n- two\n' > "$T/ideasfx/Lovable-One-Prompt-YFL/fresh-ideas.md"; printf '# General\n' > "$T/ideasfx/General/README.md"
+ib(){ (cd "$T/dg" && PATH="$1:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"; }
+o=$( (cd "$T/dg" && PATH="$T/nogh:/usr/bin:/bin" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?")
+has "no gh: one line, kickoff goes on" "$o" "IDEAS BANK: skipped"; has "...never fails" "$o" "rc=0"
+o=$(ib "$T/ghfail"); has "unreachable repo: one line, kickoff goes on" "$o" "isn't reachable through gh"; has "...never fails" "$o" "rc=0"
+eq "...and leaves nothing half-cloned" "$(ls "$T/dg/.hackathon/ref" 2>/dev/null | grep -c Hack-Ideas)" 0
+o=$(ib "$T/ghok"); has "reachable: the bank is listed for the planner" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (3 lines): Fresh ideas"; has "...exits 0" "$o" "rc=0"
+[ -f "$T/dg/.hackathon/ref/Hack-Ideas/General/README.md" ] && ok "...cloned into the gitignored .hackathon/ref/" || no "cloned into .hackathon/ref/"
+o=$(ib "$T/ghfail"); has "a copy that can't refresh is still used" "$o" "couldn't refresh it"; has "...and still lists the ideas" "$o" "fresh-ideas.md"
+rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"
+has "/hackathon:kickoff reads the idea bank" "$(cat "$HARN/commands/kickoff.md")" "hk ideas"
+has "the judge applies the four gates" "$(cat "$HARN/agents/judge.md")" "REJECT only on a pitch FAIL or an outright originality FAIL"
+o=$(cd "$T/nogh" && git init -q . 2>/dev/null; HK_ROOT="$T/nogh" bash "$HARN/bin/hk" pitch-check "For council revenue officers who chase missed payments by hand, Frontline lets them approve a plan." "council revenue officers" "chasing missed payments by hand" "approve a plan" 2>&1); has "a candidate is gated whole, before any PLAN.md" "$o" "PITCH OK"
+o=$(HK_ROOT="$T/nogh" bash "$HARN/bin/hk" pitch-check "For officers who chase payments, X helps." "officers and residents" "x" "y" 2>&1); has "...and still refused when it lists two users" "$o" "User names more than one"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
