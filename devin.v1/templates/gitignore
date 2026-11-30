@@ -28,6 +28,8 @@
 .hackathon/.verified
 .hackathon/.design-checked
 .hackathon/.design-alarm
+.design/
+.audit/
 .hackathon/MAP.md
 .hackathon/dev.log
 .hackathon/dev.pid
