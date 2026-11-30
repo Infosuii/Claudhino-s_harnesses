@@ -15,6 +15,8 @@
 # Gates        verify-mark pass|fail   (verify records its verdict: .hackathon/.verified = HEAD sha + diff fingerprint + time)
 #              done <id> [path:line] [--no-gate]   (handoff_gate=on: refused unless HEAD has a verify pass; --no-gate logs GATE-SKIPPED)
 #              demo stale   (prints a line and exits 1 when the last DEMO GREEN is older than demo_stale_min, or the last demo is RED)
+#              design-gate  (may I change the locked DESIGN.md? lock once; after the vertical slice, M2 ticked or the first DEMO GREEN,
+#                only PLAN.md's UI owner: exit 1 = no. /hackathon:design revise asks it; pre-push enforces it on main)
 #              design-mark  (record that the app was checked against the current .hackathon/DESIGN.md; drift is flagged hourly at most)
 # Events       log "<EVENT text>" | note "@name text" | decide "<text>" | demo green|red "<details>"
 # Memory       remember "<one line>" | memory [word] | forget <line>   (team memory on the board, read with the rules)
@@ -463,6 +465,14 @@ demo_alert(){ # $1 = force: a line when the demo needs a look (last demo RED, or
     case $ct in ''|*[!0-9]*) ;; *) [ $(( ($(now) - ct) / 60 )) -ge 1440 ] && age=$(( ($(now) - ct) / 60 ));; esac; fi
   if [ "$age" -gt "$lim" ]; then echo "DEMO GREEN was ${age}m ago (limit ${lim}m): re-run /hackathon:demo-check before building on."; return 1; fi
   return 0; }
+ui_owner(){ # PLAN.md's UI owner as @name, or nothing
+  local l; l=$(grep -m1 -iE '^- *UI owner' "$H/PLAN.md" 2>/dev/null | tr -d '\r') || return 0
+  l=$(printf '%s' "$l" | sed -E 's/^- *[Uu][Ii] [Oo]wner( *\([^)]*\))? *: *//'); l=${l%%[ ,;]*}; l=${l#@}
+  case $l in ''|*[!A-Za-z0-9._-]*) return 0;; esac; echo "@$l"; }
+slice_in(){ # is the vertical slice in? "M2 ticked in PLAN.md" / "first DEMO GREEN at HH:MM", or nothing
+  grep -qiE '\[x\] *M2' "$H/PLAN.md" 2>/dev/null && { echo "M2 ticked in PLAN.md"; return 0; }
+  local t; t=$(grep -m1 -E '^[0-9][0-9]:[0-9][0-9] @[^ ]+ DEMO GREEN' "$WT/LOG.md" 2>/dev/null | cut -c1-5)
+  [ -n "$t" ] && echo "first DEMO GREEN at $t UTC"; return 0; }
 design_hash(){ gm hash-object "$H/DESIGN.md" 2>/dev/null; }
 design_alert(){ # one line at most once an hour when DESIGN.md changed since the last `hk design-mark`
   local f=$H/DESIGN.md last t cur
@@ -1424,6 +1434,17 @@ verify-mark) # verify records its verdict: HEAD sha, pass|fail, fingerprint of u
   head=$(gm rev-parse -q --verify HEAD 2>/dev/null) || die "hk: no commit yet to mark"
   mkdir -p "$H"; echo "$head $v $(tree_fp) $(now)" > "$H/.verified"
   echo "verify $v recorded for $(short "$head")" ;;
+
+design-gate) # may this person change the locked DESIGN.md now? Lock once; after the vertical slice only the UI owner (exit 1 = no)
+  f=$H/DESIGN.md
+  grep -q 'Status: *LOCKED' "$f" 2>/dev/null || { echo "DESIGN OPEN: not locked yet. Lock it once: /hackathon:design"; exit 0; }
+  sl=$(slice_in)
+  [ -n "$sl" ] || { echo "DESIGN LOCKED, before the vertical slice: a revision is still allowed (the UI owner, or anyone with the human's OK). Once the slice is in (M2 ticked or the first DEMO GREEN) only the UI owner changes it."; exit 0; }
+  uo=$(ui_owner)
+  [ -n "$uo" ] || die "DESIGN FROZEN: the vertical slice is in ($sl) and PLAN.md names no UI owner, so nobody changes .hackathon/DESIGN.md now. Name one in PLAN.md (- UI owner: @name)."
+  [ -z "$ME" ] && { echo "DESIGN LOCKED: the vertical slice is in ($sl); no team board here, so it's yours to change (the UI owner is $uo)."; exit 0; }
+  [ "$uo" = "@$ME" ] || die "DESIGN FROZEN: the vertical slice is in ($sl); only the UI owner ($uo) changes .hackathon/DESIGN.md now. Build against it as it is; to ask for a change: hk log \"ASK $uo: <the change and why it scores>\"."
+  echo "DESIGN LOCKED: the vertical slice is in ($sl); you are the UI owner, so you may revise it. Every revision now costs the whole team a restyle: only if it scores with the judges." ;;
 
 design-mark) # the app was just checked against the current DESIGN.md (/hackathon:design check)
   [ -f "$H/DESIGN.md" ] || die "hk: no .hackathon/DESIGN.md to mark"

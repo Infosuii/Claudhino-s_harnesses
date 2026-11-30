@@ -1906,4 +1906,31 @@ has "an argument wins over PLAN.md" "$(pd fly)" "(fly)"
 rm -f "$DP/.hackathon/PLAN.md"; : > "$DP/fly.toml"; has "else the files say" "$(pd)" "(fly)"
 has "an unknown host" "$(pd heroku2)" "unknown host"
 
+echo "# design gate: lock once; after the vertical slice only the UI owner changes it"
+git init -q "$T/dgs"; ip "$T/dgs" >/dev/null 2>&1; (cd "$T/dgs" && git add -A && git commit -qm init)
+git init -q --bare "$T/dg.git"; git -C "$T/dgs" push -q "$T/dg.git" main; git clone -q "$T/dg.git" "$T/dg"; hk dg init dana >/dev/null
+DG=$T/dg/.hackathon; dgate(){ hk dg design-gate; echo "rc=$?"; }
+o=$(dgate); has "no design yet: open" "$o" "DESIGN OPEN"; has "...exits 0" "$o" "rc=0"
+printf '# Design\nStatus: LOCKED\nDirection: calm\n' > "$DG/DESIGN.md"
+printf '## Plan\n- UI owner (only they change the theme; runs /hackathon:design): @omar (frontend)\n- Milestones: [x] M1 deployed skeleton  [ ] M2 vertical slice\n' > "$DG/PLAN.md"
+o=$(dgate); has "locked, before the slice: a revision is allowed" "$o" "before the vertical slice"; has "...exits 0" "$o" "rc=0"
+sed -i.bak 's/\[ \] M2/[x] M2/' "$DG/PLAN.md"
+o=$(dgate); has "M2 ticked, not the UI owner: frozen" "$o" "DESIGN FROZEN: the vertical slice is in (M2 ticked in PLAN.md); only the UI owner (@omar)"; has "...exits 1" "$o" "rc=1"
+has "...and says how to ask" "$o" "hk log \"ASK @omar:"
+sed -i.bak 's/@omar/@dana/' "$DG/PLAN.md"; o=$(dgate); has "the UI owner may still revise" "$o" "you are the UI owner"; has "...exits 0" "$o" "rc=0"
+sed -i.bak 's/^- UI owner.*$/- UI owner:/' "$DG/PLAN.md"; has "no UI owner named: nobody changes it" "$(dgate)" "names no UI owner"
+printf '## Plan\n- UI owner: omar\n- Milestones: [ ] M2 vertical slice\n' > "$DG/PLAN.md"; hk dg demo green http://x >/dev/null
+o=$(dgate); has "the first DEMO GREEN counts as the slice" "$o" "first DEMO GREEN at"; has "...a bare name is read as the handle" "$o" "(@omar)"
+rm -f "$DG/PLAN.md.bak"
+echo "# design gate in pre-push: main takes a locked-design change only from the UI owner"
+pp(){ (cd "$T/dg" && printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$1" | bash .githooks/pre-push 2>&1); echo "rc=$?"; }
+(cd "$T/dg" && git add .hackathon/DESIGN.md .hackathon/PLAN.md && git commit -qm "design: lock"); b0=$(git -C "$T/dg" rev-parse HEAD~1)
+has "the first lock is free" "$(pp "$b0")" "rc=0"
+b1=$(git -C "$T/dg" rev-parse HEAD); (cd "$T/dg" && echo "Direction: loud" >> .hackathon/DESIGN.md && git commit -qam "design: revision - loud")
+o=$(pp "$b1"); has "a revision after the slice, not the owner: blocked" "$o" "DESIGN FROZEN"; has "...exits 1" "$o" "rc=1"
+has "HK_SKIP=1 still bypasses (an emergency)" "$(cd "$T/dg" && printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$b1" | HK_SKIP=1 bash .githooks/pre-push 2>&1; echo "rc=$?")" "rc=0"
+sed -i.bak 's/omar/dana/' "$DG/PLAN.md"; rm -f "$DG/PLAN.md.bak"; has "the UI owner's revision goes through" "$(pp "$b1")" "rc=0"
+(cd "$T/dg" && echo x > other.txt && git add other.txt && git commit -qm other); b2=$(git -C "$T/dg" rev-parse HEAD~1); sed -i.bak 's/dana/omar/' "$DG/PLAN.md"; rm -f "$DG/PLAN.md.bak"
+has "pushes that leave DESIGN.md alone are not asked" "$(pp "$b2")" "rc=0"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
