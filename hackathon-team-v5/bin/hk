@@ -17,6 +17,8 @@
 #              demo stale   (prints a line and exits 1 when the last DEMO GREEN is older than demo_stale_min, or the last demo is RED)
 #              pitch-check ["<sentence>"]  (the pitch gate: PLAN.md's One-line pitch is one sentence of at most 30 words that names
 #                its User, and User, Pain and Action each name exactly one thing; exit 1 = rewrite it)
+#              team-check   (this machine, one line per check: plugin vs main, node, git, gh login, read access to Hack-Design and
+#                Hack-Ideas, .design/ installed, preflight model and deploy; OK or FIX <command>; network 8 s per check, run side by side)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -62,7 +64,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.9.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.9.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -1479,6 +1481,47 @@ pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (
   fi
   [ -z "$bad" ] || die "PITCH GATE: ${bad#; }. Rewrite it as: For <one user> who <one pain>, <product> lets them <one action>."
   echo "PITCH OK: $pitch" ;;
+
+team-check) # is this machine ready for the event? One line per check, OK or FIX with the exact command. Network checks run
+  # side by side, 8 s each at most, so the whole check stays well under 30 s; nothing here changes anything
+  ghc=${HK_GH:-gh}; tc=$(mktemp -d 2>/dev/null) || die "hk team-check: no temp dir"; nfix=0
+  tk(){ if [ "$1" = OK ]; then printf 'OK   %s: %s\n' "$2" "$3"; else printf 'FIX  %s: %s\n' "$2" "$3"; nfix=$((nfix+1)); fi; }
+  vge(){ awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'; }
+  hasgh=0; command -v "$ghc" >/dev/null 2>&1 && hasgh=1
+  if [ $hasgh = 1 ]; then
+    ( tmo 8 "$ghc" auth status >/dev/null 2>&1; echo $? > "$tc/auth" ) &
+    ( tmo 8 "$ghc" api -H 'Accept: application/vnd.github.raw' repos/CriticalRegion/Claudhino-s_harnesses/contents/hackathon-team-v5/.claude-plugin/plugin.json 2>/dev/null \
+        | grep -m1 '"version"' | sed 's/.*"version" *: *"\([^"]*\)".*/\1/' > "$tc/main" ) &
+    for r in Hack-Design Hack-Ideas; do ( tmo 8 "$ghc" api "repos/CriticalRegion/$r" --jq .full_name >/dev/null 2>&1; echo $? > "$tc/$r" ) & done
+  fi
+  if command -v node >/dev/null 2>&1; then
+    ( HK_ROOT=$ROOT tmo 8 bash "$SELF" preflight model --n 2 > "$tc/model" 2>&1; echo $? > "$tc/model.rc" ) &
+    ( HK_ROOT=$ROOT tmo 8 bash "$SELF" preflight deploy > "$tc/deploy" 2>&1; echo $? > "$tc/deploy.rc" ) &
+  fi
+  wait
+  mv=$(cat "$tc/main" 2>/dev/null); upd="claude plugin marketplace update claudhino && claude plugin update hackathon@claudhino (then a new session)"
+  if [ -z "$mv" ]; then tk FIX plugin "$ENGINE installed; couldn't read main's version (gh missing, logged out or offline). Check by hand: $upd"
+  elif vge "$ENGINE" "$mv"; then tk OK plugin "$ENGINE (main is $mv)"
+  else tk FIX plugin "$ENGINE installed, main is $mv: $upd"; fi
+  if command -v node >/dev/null 2>&1; then nv=$(node --version 2>/dev/null | tr -d v)
+    if vge "$nv" 18.0.0; then tk OK node "$nv"; else tk FIX node "$nv is older than 18 (preflight needs fetch): brew install node"; fi
+  else tk FIX node "not installed: brew install node"; fi
+  if command -v git >/dev/null 2>&1; then tk OK git "$(git --version 2>/dev/null | sed 's/^git version //')"; else tk FIX git "not installed: xcode-select --install"; fi
+  if [ $hasgh = 0 ]; then tk FIX gh "the GitHub CLI isn't installed: brew install gh && gh auth login"
+  elif [ "$(cat "$tc/auth" 2>/dev/null)" = 0 ]; then tk OK gh "logged in"; else tk FIX gh "not logged in (or no answer in 8 s): gh auth login"; fi
+  for r in Hack-Design Hack-Ideas; do
+    if [ $hasgh = 0 ]; then tk FIX "$r" "can't check without gh: brew install gh && gh auth login"
+    elif [ "$(cat "$tc/$r" 2>/dev/null)" = 0 ]; then tk OK "$r" "CriticalRegion/$r readable"
+    else tk FIX "$r" "no read access to CriticalRegion/$r from this gh login: ask CriticalRegion for access, then gh auth login with that account and gh repo view CriticalRegion/$r"; fi; done
+  if [ ! -d "$ROOT/.design" ]; then tk FIX design ".design/ isn't cloned here: gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci"
+  elif [ ! -d "$ROOT/.design/node_modules" ]; then tk FIX design ".design/ is cloned but not installed: npm --prefix .design ci"
+  else tk OK design ".design/ cloned and installed (its audit saves screenshots to .audit/)"; fi
+  for k in model deploy; do rc=$(cat "$tc/$k.rc" 2>/dev/null); l=$(head -n1 "$tc/$k" 2>/dev/null)
+    case $rc in 0) tk OK "$k" "$l";; 2) [ $k = model ] && tk OK "$k" "$l" || tk FIX "$k" "$l";; '') tk FIX "$k" "not checked (needs Node.js 18+): brew install node, then hk preflight $k";;
+      124|137|142|143) tk FIX "$k" "no answer in 8 s: hk preflight $k (run it alone; it may need longer)";; *) tk FIX "$k" "${l:-failed}";; esac; done
+  rm -rf "$tc"
+  [ $nfix = 0 ] && echo "TEAM CHECK: this machine is ready." || echo "TEAM CHECK: $nfix to fix; run each FIX command, then hk team-check again."
+  exit 0 ;;
 
 intake) # the partner challenge as .hackathon/INTAKE.md (/hackathon:intake writes it from the template; kickoff reads it)
   case ${1:-} in

@@ -2029,4 +2029,33 @@ has "/hackathon:intake runs the check" "$(cat "$HARN/commands/intake.md")" "hk i
 has "/hackathon:kickoff reads INTAKE.md" "$(cat "$HARN/commands/kickoff.md")" ".hackathon/INTAKE.md"
 has "...and so do the planner and the judge" "$(cat "$HARN/agents/planner.md" "$HARN/agents/judge.md" | grep -c 'INTAKE.md')" "2"
 
+echo "# team-check: this machine, one line per check, gh mocked with HK_GH"
+mkdir -p "$T/ghm"; cat > "$T/ghm/gh" <<'GH'
+#!/usr/bin/env bash
+[ -n "${GHSLEEP:-}" ] && sleep "$GHSLEEP"
+case "$1 $2" in
+  "auth status") exit "${GHAUTH:-0}";;
+  "api -H") case "$4" in *plugin.json) printf '{\n  "version": "%s",\n}\n' "${GHMAIN:-5.0.0}"; exit 0;; esac; exit 1;;
+  api\ repos/*) r=${2#repos/CriticalRegion/}; case " ${GHREPOS:-} " in *" $r "*) echo "CriticalRegion/$r"; exit 0;; esac; echo "HTTP 404" >&2; exit 1;;
+esac; exit 2
+GH
+chmod +x "$T/ghm/gh"
+tcheck(){ (cd "$T/qf" && env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENERATIVE_AI_API_KEY -u OPENAI_API_KEY -u ANTHROPIC_API_KEY HK_GH="$T/ghm/gh" "$@" bash .hackathon/bin/hk team-check 2>&1); }
+o=$(tcheck GHREPOS="Hack-Design Hack-Ideas" GHMAIN=1.0.0)
+has "everything there: plugin OK (main older)" "$o" "OK   plugin:"; has "...gh logged in" "$o" "OK   gh: logged in"
+has "...Hack-Design readable" "$o" "OK   Hack-Design: CriticalRegion/Hack-Design readable"; has "...Hack-Ideas readable" "$o" "OK   Hack-Ideas: CriticalRegion/Hack-Ideas readable"
+has "...node and git" "$o" "OK   git:"; has "...a model line" "$o" "model: MODEL SKIP"; has "...a deploy line" "$o" "deploy: "
+has "no .design/: the exact clone command" "$o" "FIX  design: .design/ isn't cloned here: gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci"
+mkdir -p "$T/qf/.design"; has ".design/ without npm install: the install command" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "FIX  design: .design/ is cloned but not installed: npm --prefix .design ci"
+mkdir -p "$T/qf/.design/node_modules"; has ".design/ installed: OK" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "OK   design: .design/ cloned and installed"
+o=$(tcheck GHREPOS="Hack-Ideas" GHMAIN=99.0.0); has "behind main: the update commands" "$o" "FIX  plugin: 5.9.1 installed, main is 99.0.0: claude plugin marketplace update claudhino && claude plugin update hackathon@claudhino"
+has "no Hack-Design access: says what to do" "$o" "FIX  Hack-Design: no read access to CriticalRegion/Hack-Design"; has "...Hack-Ideas still OK" "$o" "OK   Hack-Ideas"
+o=$(tcheck GHAUTH=1); has "logged out: gh auth login" "$o" "FIX  gh: not logged in (or no answer in 8 s): gh auth login"; has "...and neither sibling is readable" "$o" "FIX  Hack-Ideas: no read access"
+o=$( (cd "$T/qf" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk team-check 2>&1) ); has "no gh at all: install it" "$o" "FIX  gh: the GitHub CLI isn't installed: brew install gh && gh auth login"; has "...plugin version checked by hand" "$o" "couldn't read main's version"
+s0=$(date +%s); o=$(tcheck GHSLEEP=20 GHREPOS="Hack-Design Hack-Ideas"); e=$(( $(date +%s) - s0 ))
+[ $e -lt 30 ] && ok "a hanging gh: done in ${e}s (8 s per check, side by side)" || no "a hanging gh stays under 30 s" "${e}s"
+has "...and falls back to one line each" "$o" "FIX  gh: not logged in (or no answer in 8 s)"
+eq "team-check never fails the session (exit 0)" "$( (cd "$T/qf" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk team-check >/dev/null 2>&1); echo $?)" 0
+rm -rf "$T/qf/.design"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
