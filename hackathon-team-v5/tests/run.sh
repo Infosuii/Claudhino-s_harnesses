@@ -302,6 +302,7 @@ has "inactive owner shows STALE" "$(HK_STALE_MIN=0 hk va sync)" "STALE (@bob ina
 has "default threshold: not stale" "$(hk va claim t3-web)" "TAKEN by @bob"
 has "stale claim refused without --take" "$(HK_STALE_MIN=0 hk va claim t3-web)" "but STALE"
 has "--take on a stale claim" "$(HK_STALE_MIN=0 hk va claim t3-web --take)" "TOOK-OVER t3-web from @bob"
+waitfor '[ ! -d "$T/vb/.hackathon/.lock" ]' 80   # bob's post-commit beat runs in the background; let it finish before acting as bob
 has "--take refused when not stale" "$(hk vb claim t9-misc --take)" "NOT STALE"
 fetchnow vb; has "old owner told their task was taken" "$(pt vb)" "TOOK-OVER t3-web from @bob"
 
@@ -342,7 +343,7 @@ has "emoji per event type" "$o" "⛔"
 waitfor 'git -C "$T/r3.git" show hackathon-state:MODE.md | grep -q "| discord_thread | 777 |"' 40 && ok "post id shared on the board" || no "post id stored" "$(git -C "$T/r3.git" show hackathon-state:MODE.md)"
 mkdir -p "$T/xdg/hackathon-harness"; echo "$FAKE" > "$T/xdg/hackathon-harness/discord"
 has "status: machine-wide URL" "$(hk vb discord status)" "machine-wide"
-fetchnow vb; hk vb sync >/dev/null; hk vb log "BLOCKED bob thing" >/dev/null
+waitfor '[ ! -d "$T/vb/.hackathon/.lock" ]' 80; fetchnow vb; hk vb sync >/dev/null; hk vb log "BLOCKED bob thing" >/dev/null
 waitfor 'grep -q "bob thing" "$T/posts"' 40 && ok "teammate posts via the machine-wide URL" || no "global URL post"
 o=$(pj "bob thing"); has "teammate posts into the same post" "$o" '"thread_id":["777"]'; hasnt "no second post created" "$o" "thread_name"
 has "and as themselves" "$o" '"username":"bob"'
@@ -1074,6 +1075,7 @@ has "report: budget reason" "$(rs MORNING.md)" "budget reached"
 has "report: ideas for the humans" "$(rs MORNING.md)" "IDEA dark mode"
 printf '%s\n' '## Goal' 'Solo.' '## Done when' '- [ ] it builds' '## Tasks' '- t3: alone (web/)' > "$T/n1/p4.md"
 hk n1 night start --until 8h --plan "$T/n1/p4.md" >/dev/null; hk n1 claim t3 >/dev/null
+sleep 1.1   # with stale_min=0 a teammate seen in this same second still counts as active
 o=$(cd "$T/n1" && HK_STALE_MIN=0 bash .hackathon/bin/hk submit t3 2>&1); has "alone: review with a fresh critic" "$o" "fresh critic"
 has "next: review your own task" "$(hk n1 night status)" "Review your own task t3"
 printf 'Checks: build PASS\n' > "$T/n1/ok.md"; hk n1 verdict t3 approve "$T/n1/ok.md" >/dev/null
@@ -2077,6 +2079,7 @@ o=$(sc); has "INTAKE.md wins over PLAN.md, with its backticked SDK" "$o" "LOAD-B
 has "...and a two-word name still finds its SDK" "$o" "LOAD-BEARING  Anthropic Claude"
 printf '## Event\n- Sponsor or required tech: AWS\n## Plan\n- Demo path: sign up, ask, see the plan\n' > "$SC/.hackathon/PLAN.md"; rm -f "$SC/.hackathon/INTAKE.md"
 has "a demo path with no files: called, but says it can't tell" "$(sc)" "names no files"
+rm -f "$SC/lib/store.ts"; printf 'const laws = draws(1)\n' > "$SC/api/law.ts"; has "a name inside another word doesn't count (aws in laws)" "$(sc)" "MISSING       AWS"
 
 echo "# judge-me: a judge's score of the project as it stands"
 JM=$HARN/commands/judge-me.md
