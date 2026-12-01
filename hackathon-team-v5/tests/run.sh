@@ -2294,7 +2294,8 @@ for xt in "$HARN"/tests/ext/*.sh; do [ -f "$xt" ] || continue
   xout=$(bash "$xt" 2>&1) && ok "ext test $(basename "$xt")" || no "ext test $(basename "$xt")" "$(printf '%s' "$xout" | grep -E 'FAIL|rror' | head -n 6)"; done
 
 echo "# core groundwork: extension off switches, theme words for the idea bank, progress lines are FYI"
-git clone -q "$T/remote.git" "$T/ga"; git clone -q "$T/remote.git" "$T/gb"; hk ga init gail >/dev/null; hk gb init gabe >/dev/null
+git init -q --bare "$T/core1.git"; git -C "$T/seed" push -q "$T/core1.git" main   # a board of its own: the checks below count its lines and people
+git clone -q "$T/core1.git" "$T/ga"; git clone -q "$T/core1.git" "$T/gb"; hk ga init gail >/dev/null; hk gb init gabe >/dev/null
 for k in polish originality kits demo_video cockpit; do eq "$k: an on|off setting, on by default" "$(hk ga config get $k)" on; done
 has "hk config set polish=off works" "$(hk ga config set polish=off)" "polish=off"; eq "...and hk config get reads it" "$(hk ga config get polish)" off
 fetchnow gb; hk gb sync >/dev/null; eq "...for the whole team" "$(hk gb config get polish)" off
@@ -2355,8 +2356,9 @@ o=$(gon); has "done phases are skipped: plan is NEXT" "$o" "plan    NEXT"; has "
 has "the wait is over once picked" "$(gon wait)" "PICKED: Railmate"
 has "an unknown phase is refused" "$(gon done lunch "x")" "usage: hk go done"
 # with a team board: the GO lines reach everyone, the gates hold
-git clone -q "$T/remote.git" "$T/oa"; git clone -q "$T/remote.git" "$T/ob"; hk oa init olga >/dev/null; hk ob init omar >/dev/null
-OA=$T/oa/.hackathon; NG=$(date +%s); fmt $(( NG - 32*60 - 20 )) > "$OA/start"; golog(){ git -C "$T/remote.git" show hackathon-state:LOG.md; }
+git init -q --bare "$T/core2.git"; git -C "$T/seed" push -q "$T/core2.git" main   # a board with only these two teammates and their tasks
+git clone -q "$T/core2.git" "$T/oa"; git clone -q "$T/core2.git" "$T/ob"; hk oa init olga >/dev/null; hk ob init omar >/dev/null
+OA=$T/oa/.hackathon; NG=$(date +%s); fmt $(( NG - 32*60 - 20 )) > "$OA/start"; golog(){ git -C "$T/core2.git" show hackathon-state:LOG.md; }
 printf '# Intake: Rail planner (Verda)\nPasted by @olga at 09:40.\n\n## Judging criteria\n- Problem fit: 60%% (given)\n- Demo: 40%% (guess)\n\n## Load-bearing sponsor tech\n- Verda: runs the model\n\n## Questions for the judges and mentors\n1. Live demo or video?\n2. How long is the slot?\n3. What won last year?\n\n## One-sentence pitch\nFor students who miss the cheap trains, Railmate lets them book in one message with Verda.\n' > "$OA/INTAKE.md"
 o=$(hk oa go); has "INTAKE.md present: intake is skipped" "$o" "intake  done  .hackathon/INTAKE.md"; has "...ideas is NEXT" "$o" "ideas   NEXT"
 has "EXTRAS: a teammate's command that isn't installed says no" "$o" "hk-originality=no"
@@ -2400,7 +2402,7 @@ has "...to .hackathon/PITCH.md, checked" "$o" "hk pitch check"; has "...timed to
 has "...and still opens with the pitch gate" "$o" "Run \`hk pitch-check\` first"; has "...the rehearsal timer" "$o" "hk pitch time"
 has "/hackathon:ship uses the kit, not a second copy" "$(cat "$HARN/commands/ship.md")" "hk pitch check"
 has "PLAN.md asks for the demo slot" "$(cat "$HARN/templates/PLAN.md")" "- Demo slot (minutes of demo + minutes of Q&A):"
-git clone -q "$T/remote.git" "$T/pa"; hk pa init pia >/dev/null; PA=$T/pa/.hackathon
+git clone -q "$T/core1.git" "$T/pa"; hk pa init pia >/dev/null; PA=$T/pa/.hackathon
 has "no PITCH.md yet: says how" "$(hk pa pitch check)" "no .hackathon/PITCH.md yet"
 tr -d '\r' < "$HARN/templates/PLAN.md" > "$PA/PLAN.md"; has "no slot in PLAN.md: the default, and ask once" "$(hk pa pitch slot)" "3 min demo + 1 min Q&A (the default"
 sed -i.bak 's/^- Demo slot.*/- Demo slot (minutes of demo + minutes of Q\&A): 2 + 1/' "$PA/PLAN.md"; rm -f "$PA/PLAN.md.bak"
@@ -2426,11 +2428,45 @@ kit 2:00 10 "Operators pay per booking." 6; sed -i.bak '/Why now/d' "$PA/PITCH.m
 # the timer
 o=$(cd "$T/pa" && HK_PITCH_FAST=1 bash .hackathon/bin/hk pitch time 2>&1); has "hk pitch time: the slot from PLAN.md" "$o" "PITCH TIMER: 2:00. Go."
 has "...a halfway warning" "$o" "HALFWAY: 1:00 left."; has "...a 30-second warning" "$o" "30 SECONDS LEFT"; has "...the end" "$o" "TIME: 2:00 is up."
-has "...and it ends by logging the rehearsal" "$(git -C "$T/remote.git" show hackathon-state:LOG.md)" "@pia DEMO REHEARSED pitch timed to 2:00"
+has "...and it ends by logging the rehearsal" "$(git -C "$T/core1.git" show hackathon-state:LOG.md)" "@pia DEMO REHEARSED pitch timed to 2:00"
 o=$(cd "$T/pa" && HK_PITCH_FAST=1 bash .hackathon/bin/hk pitch time 5 2>&1); has "minutes can be given" "$o" "PITCH TIMER: 5:00"; has "...halfway of those" "$o" "HALFWAY: 2:30 left."
 has "a bad time is refused" "$(hk pa pitch time soon)" "usage: hk pitch time"; has "an unknown sub-command prints the usage" "$(hk pa pitch sing)" "usage: hk pitch slot | template | check | time"
 s0=$(date +%s); o=$(hk pa pitch time 2s); e=$(( $(date +%s) - s0 )); [ $e -ge 2 ] && [ $e -le 20 ] && ok "the countdown runs in real time (2s took ${e}s)" || no "the countdown runs in real time" "${e}s"
 hasnt "a short run has no 30-second warning" "$o" "30 SECONDS"
 o=$(cd "$T/gonb" 2>/dev/null || { git init -q "$T/gonb"; mkdir -p "$T/gonb/.hackathon"; cd "$T/gonb"; }; HK_PITCH_FAST=1 bash "$HARN/bin/hk" pitch time 1 2>&1); has "without a team board it still runs, and says the rehearsal isn't logged" "$o" "isn't logged"
+
+echo "# hk rehearse: the whole event day in under a minute, stub agents, no network"
+RMAX=60; [ -n "${GITHUB_ACTIONS:-}" ] && RMAX=300   # shared CI runners stall for seconds at a time; on a laptop the limit is the real one
+rb=$(ls -d "${TMPDIR:-/tmp}"/hk-rehearse.* 2>/dev/null | sort)
+o=$(cd "$T" && HK_REHEARSE_MAX=$RMAX bash "$HARN/bin/hk" rehearse 2>&1); rc=$?
+eq "hk rehearse passes, from outside any project" "$rc" 0; has "...every step passed" "$o" ", 0 failed in "; hasnt "...no FAIL line" "$o" "FAIL  "
+has "...an 8-hour event on the qualifier profile" "$o" "PASS  8h  setup: profile qualifier, for the whole team"; has "...then a 3-day event" "$o" "PASS  3d  setup: profile sprint, for the whole team"
+for s in "intake: INTAKE.md passes hk intake check" "ideas: the bank's ranking is printed" "ideas: an unreachable bank is one line, and kickoff goes on" "go: all five phases done; a re-run skips them" \
+  "claim: ben can't take ann's task" "stop: a feature claim is refused" "demo: GREEN, RECORDED and REHEARSED are all on the board" "judge-me: its line reaches the team without interrupting anyone" \
+  "sponsor-check: the sponsor's SDK on the demo path is LOAD-BEARING" "team-check: never fails the session" "hooks: session-start, prompt, posttool and peek exit 0"; do
+  eq "rehearsal step, both events: $s" "$(printf '%s\n' "$o" | grep -cF "$s")" 2; done
+has "...the extension seam" "$o" "PASS  ext seam: a file in bin/ext runs as hk <name>"; has "...inside the time limit" "$o" "PASS  all the whole rehearsal took"
+has "...a teammate command that isn't installed is skipped" "$o" "SKIP  ext hk originality: not installed"
+eq "it cleans up its temp folder" "$(ls -d "${TMPDIR:-/tmp}"/hk-rehearse.* 2>/dev/null | sort)" "$rb"
+has "a bad --hours is refused" "$(cd "$T" && bash "$HARN/bin/hk" rehearse --hours 0 2>&1)" "--hours takes 1 to 48"; has "an unknown option prints the usage" "$(cd "$T" && bash "$HARN/bin/hk" rehearse --fast 2>&1)" "usage: hk rehearse"
+# teammates' extensions, on a copy of the plugin (the real bin/ext is never written to): switched off, each must print one line and exit 0
+mkdir -p "$T/rplug"; cp -R "$HARN/." "$T/rplug/"; mkdir -p "$T/rplug/bin/ext"
+printf '#!/bin/sh\n[ "$(bash "$HK_BIN" config get originality)" = off ] && { echo "ORIGINALITY off (hk config set originality=on)"; exit 0; }\necho "ORIGINALITY DISTINCT $*"\n' > "$T/rplug/bin/ext/originality"
+printf '#!/bin/sh\necho "KIT line one"; echo "KIT line two"\n' > "$T/rplug/bin/ext/kit"; printf '#!/bin/sh\necho "DEMO-VIDEO broken"; exit 3\n' > "$T/rplug/bin/ext/demo-video"; chmod +x "$T/rplug/bin/ext/"*
+o=$(cd "$T" && HK_REHEARSE_MAX=$RMAX bash "$T/rplug/bin/hk" rehearse --quick --hours 10 2>&1); rc=$?
+has "--quick runs the first event only, --hours sets its length" "$o" "PASS  10h clock: 10 hours on it"; hasnt "...no 3-day run" "$o" "  3d  "
+has "an installed extension that respects its off switch passes" "$o" "PASS  ext hk originality: switched off (originality=off), one line and exit 0"
+has "one that prints more than a line fails the rehearsal" "$o" "FAIL  ext hk kit: switched off, it must print exactly one line"
+has "one that exits non-zero fails it too" "$o" "FAIL  ext hk demo-video: switched off, it must exit 0"; eq "...and hk rehearse exits 1" "$rc" 1; has "...with the count" "$o" ", 2 failed in "
+
+echo "# found by rehearsing: hk next must not offer what the feature stop refuses"
+git clone -q "$T/core1.git" "$T/da"; hk da init dora >/dev/null; DA=$T/da/.hackathon
+hk da add n1-feature "files: nx/; done: x" >/dev/null; hk da add fix-n2 "files: ny/; do: fix step 2" >/dev/null
+has "before the stop: hk next offers a task" "$(hk da next)" "NEXT: hk claim "
+fmt $(( $(date +%s) + 30*60 + 59 )) > "$DA/deadline"
+o=$(hk da next); hasnt "after the stop: no task is offered while the demo isn't RED" "$o" "NEXT: hk claim"; has "...and it says why" "$o" "past the feature stop"
+has "...hk claim agrees" "$(hk da claim n1-feature)" "FEATURE STOP: n1-feature not claimed"
+hk da demo red "step 2 broke" >/dev/null; o=$(hk da next); has "demo RED: the fix is offered" "$o" "NEXT: hk claim fix-"; hasnt "...never the feature" "$o" "n1-feature"
+hk da demo green http://x >/dev/null; echo "YYYY-MM-DDTHH:MM" > "$DA/deadline"; has "no deadline: hk next is as before" "$(hk da next)" "NEXT: hk claim "
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

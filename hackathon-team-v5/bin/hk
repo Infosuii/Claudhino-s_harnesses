@@ -48,6 +48,8 @@
 #                project's model key: rate limit, billing, key, model; the key is never printed; exit 1 = fix it now, 2 = no key)
 #              preflight deploy [vercel|netlify|fly|render|railway]   (this machine can deploy: the host's CLI, its login, the folder
 #                linked to the project; Vercel checked fully, other hosts get the commands to check by hand; exit 2 = by hand)
+# Rehearsal    rehearse [--hours N] [--quick] [--keep]   (the whole day in under a minute, in a temp folder with stub agents and no network: an N-hour
+#                event (default 8, profile qualifier), then a 3-day one; PASS or FAIL per step, exit 1 on any FAIL; touches nothing of yours)
 # Dashboard    ui [--app] [--no-open] [--port N] | url | status | stop   (a local page: clock, board, team, feed, buttons; no tokens)
 #              mcp   (the board as an MCP server on stdio, for any agent that speaks MCP; opt-in: install-project --mcp board)
 #              role <name>   (a helper agent's brief, for hosts without plugin subagents: Codex, Devin)      mainbranch
@@ -86,6 +88,9 @@ if [ "$CMD" = skill ]; then   # a design or build guide bundled with the plugin 
   [ -n "$f" ] && [ -f "$f" ] || { echo "hk: no bundled skill '$n' (bundled: $(ls "$PLUGIN/skills" 2>/dev/null | tr '\n' ' '))"; exit 1; }
   [ "${2:-}" = --path ] && { echo "$PLUGIN/skills/$n"; exit 0; }   # the skill's folder, for the files its guide points to (references/, scripts/)
   tr -d '\r' < "$f"; exit 0
+fi
+if [ "$CMD" = rehearse ]; then   # the whole event day in under a minute, in a temp folder (bin/rehearse.sh): works anywhere, touches nothing
+  exec bash "$PLUGIN/bin/rehearse.sh" "$@"
 fi
 if [ "$CMD" = preflight ]; then   # kickoff checks (bin/preflight.js): works in any project, before setup too
   command -v node >/dev/null 2>&1 || { echo "hk preflight needs Node.js"; exit 1; }
@@ -347,7 +352,8 @@ ensure_layout(){ # create/upgrade state files (v2 boards gain a deps column; SEE
   [ $ch = 0 ] || { g add -A && g commit -qm "layout v3 ($ME)" >/dev/null; }; }
 
 # ---- configuration: every toggle lives on the board (MODE.md) so the whole team shares it ----
-# key:default:ENV_OVERRIDE. Values are validated by `config set`.
+# key:default:ENV_OVERRIDE. Values are validated by `config set`. The last row: off switches for the extension features (bin/ext,
+# commands), which read them with hk config get <key>. (The dashboard and a test read this block up to its closing quote: keep that line bare.)
 CFG_DEFS="profile:sprint: lean:on: lean_settings:off: ideation:on: demo_first:on: collision:refuse:HK_COLLISION loop_guard:on: reviewer:off: midtask:on: wake:on:
 wake_cap:3:HK_WAKE_CAP wake_settle:30:HK_WAKE_SETTLE contract_alerts:on: prepush:on: config_protect:on: autoapprove:off: auto_budget:3h:
 auto_stuck:3:HK_AUTO_STUCK polish_at:240:HK_POLISH_AT freeze_at:60:HK_FREEZE_AT stale_min:45:HK_STALE_MIN handoff_gate:off: demo_stale_min:120:HK_DEMO_STALE_MIN
@@ -355,7 +361,7 @@ fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUAR
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
 usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO
-polish:on: originality:on: kits:on: demo_video:on: cockpit:on:"   # the last row: off switches for extension features (bin/ext, commands), read with hk config get <key>
+polish:on: originality:on: kits:on: demo_video:on: cockpit:on:"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -721,7 +727,7 @@ collide_check(){ # kind id ref: warn (collision=warn) or refuse the first time (
   echo "$1:$2" >> "$H/.collide-ok"
   die "COLLISION: $2 overlaps files of a task being worked on: $m. Nothing changed. Pick another task (hk next), ask the owner, or if the human wants it anyway run the same command again (hk config set collision=warn silences this)."; }
 next_task(){ # [--me]: the single best task to claim, or why there is none
-  local all="" l id dp rf z hid how hf rk best="" bestrk=9 bestref="" bestz="" nt=0 nb=0 nc=0 blk="" col="" mine
+  local all="" l id dp rf z hid how hf rk best="" bestrk=9 bestref="" bestz="" nt=0 nb=0 nc=0 blk="" col="" mine ns=0 stp
   [ "${1:-}" = --me ] || all=1
   # one awk pass over the board (and TASKMETA for sizes): per todo, unowned task "id|waiting deps|card|size|overlapping task|its owner|its file"
   ids=$(awk -F'|' -v me="@$ME" -v all="$all" "$AWKLIB$AWKFILES"'
@@ -739,7 +745,9 @@ next_task(){ # [--me]: the single best task to claim, or why there is none
   mine=$(awk -F'|' -v me="@$ME" "$AWKLIB"' hdr() { next } isrow() && trim($(C["owner"])) == me && trim($(C["status"]) ) != "done" { print trim($2); exit }' "$WT/BOARD.md")
   [ -n "$mine" ] && echo "You already hold $mine: finish it first (/handoff $mine <path:line>), unless you want a second task."
   [ -n "$ids" ] || { echo "NOTHING CLAIMABLE: no todo task on the board$(open_work | grep -q . && echo " (the rest are being worked on)")."; return 0; }
+  stp=$(stop_why zz-feature)   # past the feature stop, hk claim only takes fix-* tasks while the demo is RED: don't offer what it would refuse
   while IFS='|' read -r id dp rf z hid how hf; do [ -n "$id" ] || continue; nt=$((nt+1))
+    if [ -n "$stp" ] && [ -n "$(stop_why "$id")" ]; then ns=$((ns+1)); continue; fi
     if [ -n "$dp" ]; then nb=$((nb+1)); [ -n "$blk" ] || blk="$id waits for $dp"; continue; fi
     if [ -n "$hid" ]; then nc=$((nc+1)); [ -n "$col" ] || col="$id overlaps $hid ($how) on $hf"; continue; fi
     case $z in s) rk=0;; h) rk=2;; *) rk=1;; esac
@@ -748,7 +756,8 @@ next_task(){ # [--me]: the single best task to claim, or why there is none
 $ids
 NEXT_END
   if [ -n "$best" ]; then echo "NEXT: hk claim $best ($bestref)${bestz:+ [size $bestz]}"; return 0; fi
-  echo "NOTHING CLAIMABLE: $nt todo task(s): $nb blocked by unfinished deps${blk:+ (e.g. $blk)}, $nc overlap files being worked on${col:+ (e.g. $col)}."; }
+  if [ "$ns" -gt 0 ] && [ $((nb + nc)) = 0 ]; then echo "NOTHING CLAIMABLE: $stp."; return 0; fi
+  echo "NOTHING CLAIMABLE: $nt todo task(s): $nb blocked by unfinished deps${blk:+ (e.g. $blk)}, $nc overlap files being worked on${col:+ (e.g. $col)}$([ "$ns" -gt 0 ] && echo ", $ns held by the feature stop")."; }
 digest(){ # [--since HH:MM|Nm|Nh]: what changed on the board (LOG + DECISIONS) in the window
   local since="" win lab nowm t h m last="$H/.digest-at"
   [ "${1:-}" = --since ] && since=${2:-}
@@ -1877,7 +1886,7 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
       nx=$(qualifier_line ""); [ -n "$nx" ] || nx=$(clock_line ""); echo "Next: ${nx:-no deadline set (.hackathon/deadline)}"
       red=; for p in $PH; do [ -n "$(go_why "$p")" ] || red="$red; phase $p not done"; done
       [ "$(demo_last)" = RED ] && red="$red; the demo is RED"
-      r=$(go_why ready); case $r in *FIX*|*RED*|*BILLING*|*RATE\ LIMIT*|*LOGIN*) red="$red; ready: ${r#*: }";; esac
+      r=$(go_why ready); r=${r#+*m: }; case $r in 0\ to\ fix*|"all OK"*) ;; *[1-9]*\ to\ fix*|*FIX*|*RED*|*BILLING*|*RATE\ LIMIT*|*LOGIN*) red="$red; ready: $r";; esac
       a=$(go_ask); [ -n "$a" ] && red="$red; the idea question is still open"
       if [ -n "$red" ]; then echo "RED: ${red#; }"; else echo "RED: nothing"; fi ;;
     *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1 idea>" | pick "<idea>" | pick --default | wait | summary' ;;
