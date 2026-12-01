@@ -1867,7 +1867,7 @@ hk v5a release or2 >/dev/null
 
 echo "# v5: the dashboard opens with the session"
 OPN="$T/opened"; printf '#!/bin/sh\necho "$@" >> "%s"\n' "$OPN" > "$T/opener"; chmod +x "$T/opener"
-auto(){ (cd "$T/v5b" && env -u HK_NO_OPEN HK_OPENER="$T/opener" "$@" bash .hackathon/bin/hk ui --auto </dev/null); }
+auto(){ (cd "$T/v5b" && env -u HK_NO_OPEN -u CI -u SSH_CONNECTION -u CLAUDE_CODE_ENTRYPOINT HK_OPENER="$T/opener" "$@" bash .hackathon/bin/hk ui --auto </dev/null); }
 auto; waitfor '[ -s "$OPN" ]' 40; has "session start opens it in the browser, with the link that carries the token" "$(cat "$OPN" 2>/dev/null)" "/?t="
 auto; sleep 2; eq "not again while it runs" "$(wc -l < "$OPN" | tr -d ' ')" 1
 (cd "$T/v5b" && bash .hackathon/bin/hk ui stop >/dev/null); rm -f "$OPN"
