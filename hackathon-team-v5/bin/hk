@@ -50,6 +50,8 @@
 #                linked to the project; Vercel checked fully, other hosts get the commands to check by hand; exit 2 = by hand)
 # Rehearsal    rehearse [--hours N] [--quick] [--keep]   (the whole day in under a minute, in a temp folder with stub agents and no network: an N-hour
 #                event (default 8, profile qualifier), then a 3-day one; PASS or FAIL per step, exit 1 on any FAIL; touches nothing of yours)
+#              bench [--runs N] [--tools N] [--json]   (what the harness costs: medians of N runs of every hook (ms, characters injected, ~tokens,
+#                git network operations), a typical turn, session start, and claim/done/status/clock/log/sync; a throwaway project, no network)
 # Dashboard    ui [--app] [--no-open] [--port N] | url | status | stop   (a local page: clock, board, team, feed, buttons; no tokens)
 #              mcp   (the board as an MCP server on stdio, for any agent that speaks MCP; opt-in: install-project --mcp board)
 #              role <name>   (a helper agent's brief, for hosts without plugin subagents: Codex, Devin)      mainbranch
@@ -92,10 +94,46 @@ fi
 if [ "$CMD" = rehearse ]; then   # the whole event day in under a minute, in a temp folder (bin/rehearse.sh): works anywhere, touches nothing
   exec bash "$PLUGIN/bin/rehearse.sh" "$@"
 fi
+if [ "$CMD" = bench ]; then   # what the harness costs per session, per turn and per command, measured in a throwaway project (bin/bench.js)
+  command -v node >/dev/null 2>&1 || { echo "hk bench needs Node.js"; exit 1; }
+  bj=$PLUGIN/bin/bench.js; command -v cygpath >/dev/null 2>&1 && bj=$(cygpath -m "$bj"); exec node "$bj" "$@"
+fi
 if [ "$CMD" = preflight ]; then   # kickoff checks (bin/preflight.js): works in any project, before setup too
   command -v node >/dev/null 2>&1 || { echo "hk preflight needs Node.js"; exit 1; }
   pf=$PLUGIN/bin/preflight.js; command -v cygpath >/dev/null 2>&1 && pf=$(cygpath -m "$pf")
   HK_ROOT=${HK_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)} exec node "$pf" "$@"
+fi
+# ---- the hook fast path. posttool runs after every tool call, and nearly always there is nothing to do. That case is answered
+# here, before the rest of this file is even parsed (about 20 of its 30 ms, a dozen times a turn). A small cache written by the full
+# path (.hackathon/.hh/fast: where the board's ref file is, and how often to fetch) is trusted only while it is newer than every file
+# it was made from. Anything else (no cache, an older cache, news on the board, a fetch that is due, a failed command to forget, a
+# subagent's call) falls through to the full path, which behaves exactly as it always did. HK_NO_FAST=1 switches this off;
+# HK_FAST_TRACE=<file> records each time it answers.
+_slurped=; _fast_ok=
+if [ "$CMD" = posttool ] && [ -z "${HK_NO_FAST:-}" ]; then
+  _r=${HK_ROOT:-${CLAUDE_PROJECT_DIR:-}}; _h=$_r/.hackathon; _c=$_h/.hh/fast
+  while [ -n "$_r" ] && [ -f "$_c" ]; do   # (a loop only so that "break" means: take the full path)
+    case $_r in */.hackathon/state|*/.hackathon/fleet/*) break;; esac
+    if [ -f "$_h/.paused" ] || [ -f "$_h/.off" ]; then exit 0; fi   # paused or off: hooks are silent, as below
+    [ -f "$_r/.git/config" ] && [ -e "$_h/state/.git" ] && [ -f "$_h/.me" ] || break
+    [ "$_c" -nt "$_r/.git/config" ] && [ "$_c" -nt "$_h/.me" ] || break
+    [ ! -e "$_h/state/MODE.md" ] || [ "$_c" -nt "$_h/state/MODE.md" ] || break
+    _v=; _ref=; _fe=; { read -r _v; read -r _ref; read -r _fe; } < "$_c" 2>/dev/null
+    [ "$_v" = "1 $ENGINE" ] || break   # written by this version of the engine
+    [ -d "$_h/.flail" ] && break   # a failed command may now have worked: the full path forgets it
+    case $_fe in ''|*[!0-9]*) break;; esac; [ -n "${HK_FETCH_EVERY:-}" ] && break
+    [ -n "$_ref" ] && [ -f "$_ref" ] || break
+    _fast_ok=1; input=; [ -t 0 ] || IFS= read -r -d '' -t 2 input; _slurped=1   # the full path reuses what was read (slurp)
+    case $input in *'"agent_id"'*) break;; esac   # a subagent's call: the full path decides
+    _s=; _u=; _d=; _t=; read -r _s < "$_ref"; [ -r "$_h/.ucur" ] && read -r _u < "$_h/.ucur"; [ -r "$_h/.hh/direct.ref" ] && read -r _d < "$_h/.hh/direct.ref"; [ -r "$_h/.fetched" ] && read -r _t < "$_h/.fetched"
+    case $_s in ????????????????????????????????????????) ;; *) break;; esac
+    [ "$_s" = "$_u" ] && [ "$_s" = "$_d" ] || break   # the board moved since this agent last looked: the full path delivers it
+    case $_t in ''|*[!0-9]*) break;; esac
+    [ $(( $(date +%s) - _t )) -lt "$_fe" ] || break   # time for a background fetch
+    [ -d "$_h/.hh/agent" ] && : > "$_h/.hh/agent/busy"
+    [ -n "${HK_FAST_TRACE:-}" ] && echo "$CMD" >> "$HK_FAST_TRACE" 2>/dev/null
+    exit 0
+  done
 fi
 HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map "
 quiet_cmd(){ case "$HOOKCMDS" in *" $CMD "*) return 0;; esac
@@ -232,7 +270,11 @@ log_ages(){ # stamped lines of a log file, each prefixed with its age in minutes
       print a "\t" $0 }' "$@" 2>/dev/null; }
 now(){ date +%s; }
 rf(){ local _v=; [ -r "$1" ] && read -r _v < "$1"; printf '%s' "${_v:-${2:-}}"; }   # first line of a state file, no process spawned
-slurp(){ input=; [ -t 0 ] || IFS= read -r -d '' -t 2 input; }   # hook JSON from stdin, up to 2 s
+slurp(){ [ -n "${_slurped:-}" ] && return 0; input=; [ -t 0 ] || IFS= read -r -d '' -t 2 input; }   # hook JSON from stdin, up to 2 s (once: the fast path may have read it)
+fast_write(){ # the cache the hook fast path (top of this file) trusts: written whole, only when it is missing or older than what it was made from
+  [ -n "${_fast_ok:-}" ] && return 0; [ -z "${HK_NO_FAST:-}" ] && mkdir -p "$H/.hh" 2>/dev/null || return 0
+  { echo "1 $ENGINE"; echo "$ROOT/.git/$RREF"; ( unset HK_FETCH_EVERY; cfg fetch_every ); } > "$H/.hh/fast.$$" 2>/dev/null && mv "$H/.hh/fast.$$" "$H/.hh/fast" 2>/dev/null
+  _fast_ok=1; return 0; }
 cursors_set(){ local h; h=$(g rev-parse HEAD 2>/dev/null) || return 0; echo "$h" > "$H/.seen"; echo "$h" > "$H/.ucur"; }
 setup_cfg(){ # local-only config: merge driver (absolute path; git runs it from the state checkout) + ignore
   local q x d=$LAUNCHER; [ -f "$d" ] || d=$SELF
@@ -1151,6 +1193,7 @@ posttool) # after every tool call: inject urgent lines mid-turn (cheap; no netwo
   if [ -d "$H/.flail" ]; then f=$H/.flail/$(flail_sid "$input")   # a command that failed before now works: forget it
     if [ -f "$f" ] && key=$(flail_key "$input"); then grep -v "^$key " "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f"; fi; fi
   inited && [ -n "$R" ] || exit 0
+  fast_write
   printf '%s' "$input" | grep -q '"agent_id"[[:space:]]*:[[:space:]]*"[^"]' && exit 0   # inside a subagent: leave it for the main agent
   [ -d "$H/.hh/agent" ] && : > "$H/.hh/agent/busy"; direct_in
   # A prompt from the dashboard is NOT handed over here: text that arrives with a tool's result reads as tool output, and the model
@@ -1949,13 +1992,25 @@ ideas) # the team's idea bank (a private repo, via gh) as seed candidates for ki
   if [ -n "$ev" ]; then re=$(printf '%s\n' $ev | paste -sd'|' -)
     io=$(printf '%s\n' "$other" | grep -iE '(^|/)ideas?/'); [ -n "$io" ] || io=$(printf '%s\n' "$other" | grep -viE 'critique|review|brief|rubric')
     pool=$( { for x in $dd; do printf '%s\n' "$md" | grep "^$x/"; done; printf '%s\n' "$io"; } | grep -v '^$' | sort -u)   # deep dives and idea lists, not research or critiques
-    mt=$(printf '%s\n' "$pool" | while IFS= read -r f; do [ -f "$f" ] || continue; c=0; for w in $ev; do grep -qil -- "$w" "$f" 2>/dev/null && c=$((c + 1)); done
-        [ $c -gt 0 ] && printf '%d\t%s\n' "$c" "$f"; done | sort -t"$(printf '\t')" -k1,1rn -k2,2 | head -n 5)
+    # Matching is per idea, not per file: a 125 KB list of 40 ideas mentions every word somewhere. An idea is the text under a
+    # heading that carries an id (or the whole file, for a deep dive); its score adds up the event words it mentions, the rare ones
+    # counting most (a sponsor every idea names tells nothing apart): weight = log((files + 1) / files that have the word).
+    # One grep per word finds the files worth reading; one awk pass per such file scores its ideas.
+    np=$(printf '%s\n' "$pool" | grep -c .); TAB=$(printf '\t')
+    hits=$([ "$np" -gt 0 ] && for w in $ev; do printf '%s\n' "$pool" | tr '\n' '\0' | xargs -0 grep -il -- "$w" /dev/null 2>/dev/null | sed "s|^|$w$TAB|"; done)
+    wts=$(printf '%s\n' "$hits" | awk -F'\t' -v n="$np" 'NF == 2 { df[$1]++ } END { for (w in df) printf "%s:%.3f ", w, log((n + 1) / df[w]) }')
+    ev=$(for w in $ev; do case " $wts" in (*" $w:"*) echo "$w";; esac; done)   # the words found somewhere, in the order written ((pattern): bash 3.2 inside $( ))
+    mt=$(printf '%s\n' "$hits" | cut -f2 | sort -u | while IFS= read -r f; do [ -f "$f" ] || continue
+        awk -v wts="$wts" -v f="$f" 'BEGIN { n = split(wts, a, " "); for (i = 1; i <= n; i++) { split(a[i], b, ":"); W[b[1]] = b[2] } }
+          /^#/ && match($0, /[A-Z][A-Z0-9]*-[0-9]+/) { cur = substr($0, RSTART, RLENGTH) }
+          { k = (cur == "" ? "-" : cur); l = tolower($0); for (w in W) if (index(l, w) && !((k, w) in seen)) { seen[k, w] = 1; sc[k] += W[w]; cnt[k]++ } }
+          END { for (k in sc) { o[++m] = k } for (x = 1; x <= m; x++) for (y = x + 1; y <= m; y++) if (sc[o[y]] > sc[o[x]]) { t = o[x]; o[x] = o[y]; o[y] = t }
+            if (m) { ids = ""; for (x = 1; x <= m && x <= 3; x++) if (o[x] != "-") ids = ids (ids == "" ? "" : " ") o[x]; printf "%d\t%d\t%s\t%s\n", sc[o[1]] * 1000, cnt[o[1]], f, ids } }' "$f" 2>/dev/null
+      done | sort -t"$TAB" -k1,1rn -k3,3 | head -n 5 | cut -f2-)
     if [ -n "$mt" ]; then echo "Matches for this event ($(printf '%s ' $ev | sed 's/ $//')):"
-      printf '%s\n' "$mt" | while IFS="$(printf '\t')" read -r c f; do
-        ids=$(awk -v re="$re" '/^#/ && match($0, /[A-Z][A-Z0-9]*-[0-9]+/) { cur = substr($0, RSTART, RLENGTH) } tolower($0) ~ re && cur { k[cur]++ } END { for (i in k) print k[i] "\t" i }' "$f" 2>/dev/null | sort -rn | head -n 3 | cut -f2 | paste -sd' ' -)
+      printf '%s\n' "$mt" | while IFS="$TAB" read -r c f ids; do
         b=${f##*/}; case $b in [A-Z]*-[0-9]*) [ -n "$ids" ] || ids=$(printf '%s' "$b" | grep -oE '^[A-Z][A-Z0-9]*-[0-9]+');; esac
-        echo "  - $f: $c of the event's words${ids:+; ids $ids}"; done
+        echo "  - $f: $c of the event's words in one idea${ids:+; ids $ids}"; done
     else echo "Matches for this event: no idea file mentions its theme or sponsors ($(printf '%s ' $ev | sed 's/ $//')); use the overall top 15 above."; fi
   fi
   [ -n "$rs" ] && [ -n "$ev" ] && echo "What won before: grep -ril -E '$(printf '%s\n' $ev | head -n 4 | paste -sd'|' -)' .hackathon/ref/Hack-Ideas/$(printf '%s' "$rs" | head -n1)"

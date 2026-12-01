@@ -2469,4 +2469,68 @@ has "...hk claim agrees" "$(hk da claim n1-feature)" "FEATURE STOP: n1-feature n
 hk da demo red "step 2 broke" >/dev/null; o=$(hk da next); has "demo RED: the fix is offered" "$o" "NEXT: hk claim fix-"; hasnt "...never the feature" "$o" "n1-feature"
 hk da demo green http://x >/dev/null; echo "YYYY-MM-DDTHH:MM" > "$DA/deadline"; has "no deadline: hk next is as before" "$(hk da next)" "NEXT: hk claim "
 
+echo "# hook fast path: posttool with nothing to do answers before the engine loads, and only then"
+git init -q --bare "$T/core3.git"; git -C "$T/seed" push -q "$T/core3.git" main
+git clone -q "$T/core3.git" "$T/fa"; git clone -q "$T/core3.git" "$T/fb"; hk fa init fay >/dev/null; hk fb init fox >/dev/null
+FA=$T/fa/.hackathon; TR=$T/fast.trace; : > "$TR"; BJ='{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls"}}'
+ptf(){ (cd "$T/fa" && printf '%s' "${1:-$BJ}" | CLAUDE_PROJECT_DIR="$T/fa" HK_FAST_TRACE="$TR" bash "$HARN/bin/hk" posttool 2>&1); }
+ptslow(){ (cd "$T/fa" && printf '%s' "${1:-$BJ}" | CLAUDE_PROJECT_DIR="$T/fa" HK_NO_FAST=1 HK_FAST_TRACE="$TR" bash "$HARN/bin/hk" posttool 2>&1); }
+nfast(){ grep -c posttool "$TR" 2>/dev/null; }
+(cd "$T/fa" && printf '{"hook_event_name":"UserPromptSubmit","prompt":"x","session_id":"s1"}' | bash "$HARN/bin/hk" prompt >/dev/null 2>&1); hk fa peek >/dev/null; mkdir -p "$FA/.hh/agent"; sleep 1.1   # (session-start makes .hh/agent)
+eq "the first call takes the full path (no cache yet)" "$(ptf):$(nfast)" ":0"; [ -s "$FA/.hh/fast" ] && ok "...and writes the cache" || no "...and writes the cache"
+has "the cache names the board's ref file" "$(sed -n 2p "$FA/.hh/fast")" "/.git/refs/remotes/origin/hackathon-state"; eq "...and the fetch interval" "$(sed -n 3p "$FA/.hh/fast")" 20
+ptf >/dev/null; sleep 0.3; n0=$(nfast); rm -f "$FA/.hh/agent/busy"
+eq "with nothing new, the next call is answered by the fast path, silently" "$(ptf; echo "rc=$?"):$(( $(nfast) - n0 ))" "rc=0:1"
+[ -f "$FA/.hh/agent/busy" ] && ok "...and still marks the agent busy for the dashboard" || no "...and still marks the agent busy for the dashboard"
+eq "...the full path says the same (HK_NO_FAST=1)" "$(ptslow; echo "rc=$?")" "rc=0"; n0=$(nfast)
+hk fb log "UNBLOCKS @fay: the schema is in db/schema.sql" >/dev/null; fetchnow fa
+has "news on the board: the full path delivers it mid-task" "$(ptf)" "UNBLOCKS @fay: the schema is in db/schema.sql"; eq "...not the fast path" "$(( $(nfast) - n0 ))" 0
+eq "...and once delivered, the fast path answers again" "$(ptf):$(( $(nfast) - n0 ))" ":1"
+hk fb log "UNBLOCKS @fay: second thing" >/dev/null; fetchnow fa; has "the same event reaches the agent with the fast path switched off" "$(ptslow)" "UNBLOCKS @fay: second thing"
+ptf >/dev/null; n0=$(nfast); echo $(( $(date +%s) - 100 )) > "$FA/.fetched"
+eq "a fetch that is due goes to the full path" "$(ptf):$(( $(nfast) - n0 ))" ":0"; [ "$(cat "$FA/.fetched")" -ge $(( $(date +%s) - 5 )) ] && ok "...which starts the background fetch" || no "...which starts the background fetch" "$(cat "$FA/.fetched")"
+sleep 0.5; ptf >/dev/null; n0=$(nfast)
+eq "a subagent's call goes to the full path" "$(ptf '{"session_id":"s1","agent_id":"sub1","tool_name":"Bash"}'):$(( $(nfast) - n0 ))" ":0"
+rm -f "$FA/.hh/agent/busy"; ptf '{"session_id":"s1","agent_id":"sub1","tool_name":"Bash"}' >/dev/null; [ ! -f "$FA/.hh/agent/busy" ] && ok "...which still sees the hook's input (read once, passed on)" || no "...which still sees the hook's input"
+mkdir -p "$FA/.flail"; n0=$(nfast); eq "a failed command to forget goes to the full path" "$(ptf):$(( $(nfast) - n0 ))" ":0"; rmdir "$FA/.flail" 2>/dev/null || rm -rf "$FA/.flail"
+ptf >/dev/null; n0=$(nfast); sleep 1.1; hk fa config set fetch_every=7 >/dev/null; hk fa peek >/dev/null
+eq "a settings change makes the cache stale: full path" "$(ptf):$(( $(nfast) - n0 ))" ":0"; eq "...and the cache is rewritten with the new value" "$(sed -n 3p "$FA/.hh/fast")" 7
+sleep 1.1; ptf >/dev/null; ptf >/dev/null; n0=$(nfast); eq "...then fast again" "$(ptf):$(( $(nfast) - n0 ))" ":1"
+n0=$(nfast); eq "HK_FETCH_EVERY in the environment: full path (the setting is read live)" "$(cd "$T/fa" && printf '%s' "$BJ" | CLAUDE_PROJECT_DIR="$T/fa" HK_FETCH_EVERY=9 HK_FAST_TRACE="$TR" bash "$HARN/bin/hk" posttool 2>&1):$(( $(nfast) - n0 ))" ":0"
+sed -i.bak '1s/.*/1 0.0.0/' "$FA/.hh/fast"; rm -f "$FA/.hh/fast.bak"; n0=$(nfast); eq "a cache from another engine version is not trusted" "$(ptf):$(( $(nfast) - n0 ))" ":0"
+rm -f "$FA/.hh/fast"; n0=$(nfast); eq "no cache: full path" "$(ptf):$(( $(nfast) - n0 ))" ":0"; [ -s "$FA/.hh/fast" ] && ok "...which writes it again" || no "...which writes it again"
+hk fa pause >/dev/null; n0=$(nfast); eq "paused: silent, exit 0" "$(ptf; echo "rc=$?")" "rc=0"; hk fa resume >/dev/null
+n0=$(nfast); eq "outside a project the host names: full path, as before" "$(cd "$T/fa" && printf '%s' "$BJ" | HK_FAST_TRACE="$TR" bash "$HARN/bin/hk" posttool 2>&1; echo "rc=$?"):$(( $(nfast) - n0 ))" "rc=0:0"
+
+echo "# hk bench: what the hooks and commands cost, measured"
+bb=$(ls -d "${TMPDIR:-/tmp}"/hk-bench.* 2>/dev/null | sort)
+bj=$(cd "$T" && bash "$HARN/bin/hk" bench --runs 1 --json 2>&1); bq(){ printf '%s' "$bj" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){console.log("not json: "+s.slice(0,200));return}console.log(String(eval(process.argv[1])))})' "$1"; }
+eq "hk bench --json: every hook measured" "$(bq 'j.hooks.map(h=>h.name).join(",")')" "session-start,rules core,rules team,rules memory,hh start,prompt,hh prompt,pretool (Bash),pretool (Edit),hh guard,posttool,hh post,autostop,hh stop,_cost (async)"
+eq "...and the commands" "$(bq 'j.commands.map(c=>c.name).join(",")')" "status,clock,board,next,sync,log,claim,done"
+eq "no per-tool-call hook starts a network operation" "$(bq 'j.hooks.filter(h=>["tool","shell","edit"].includes(h.per)).reduce((a,h)=>a+h.net,0)')" 0
+eq "...nor does a prompt or the end of a turn" "$(bq 'j.hooks.filter(h=>["prompt","stop"].includes(h.per)).reduce((a,h)=>a+h.net,0)')" 0
+eq "per-tool-call hooks inject nothing when there is no news" "$(bq 'j.turn.chars')" 0
+eq "claim and done do go to the remote (the remote is the lock)" "$(bq 'j.commands.filter(c=>c.name=="claim"||c.name=="done").every(c=>c.net>=1)')" true
+eq "status, clock, board and next read locally" "$(bq 'j.commands.filter(c=>["status","clock","board","next"].includes(c.name)).reduce((a,c)=>a+c.net,0)')" 0
+eq "session start: what the hooks inject is counted" "$(bq 'j.session.chars>2000 && j.session.tokens===Math.round(j.session.chars/4)')" true
+eq "a typical turn is summed from its hooks" "$(bq 'j.turn.ms>0 && j.turn.tools===12 && j.turn.shells+j.turn.edits+j.turn.reads===12')" true
+o=$(cd "$T" && bash "$HARN/bin/hk" bench --runs 1 2>&1); has "the table for people" "$o" "A TYPICAL TURN (1 prompt, 12 tool calls: 5 shell, 4 edits, 3 reads; 1 stop):"; has "...session start" "$o" "SESSION START: "; has "...commands" "$o" "hk claim"
+has "an unknown option prints the usage" "$(cd "$T" && bash "$HARN/bin/hk" bench --loud 2>&1)" "usage: hk bench"
+eq "it leaves no temp folder behind" "$(ls -d "${TMPDIR:-/tmp}"/hk-bench.* 2>/dev/null | sort)" "$bb"
+
+echo "# idea bank: event matches are per idea, rare words count most"
+mkdir -p "$T/g8fx/General/ideas" "$T/g8fx/General/top" "$T/g8gh"; printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$T/g8fx" > "$T/g8gh/gh"; chmod +x "$T/g8gh/gh"
+printf '| Rank | ID | Idea | Overall |\n|---|---|---|---|\n| 1 | H1-01 | One | 4.5 |\n' > "$T/g8fx/General/RANKING-round1.md"
+{ echo "# Health ideas"; echo; echo "## H2-01 Ward Round"; echo "Nurses hand over with Verda."; echo; echo "## H2-07 Ride Check"; echo "Elderly patients miss hospital appointments in rural areas; Verda books the ride."; echo; echo "## H2-09 Pill Box"; echo "Verda reminds about pills."; } > "$T/g8fx/General/ideas/H2-health.md"
+{ echo "# Everything ideas"; i=1; for w in elderly patients hospital appointments rural; do echo; echo "## X9-0$i About $w"; echo "One idea that mentions $w, with Verda."; i=$((i + 1)); done; } > "$T/g8fx/General/ideas/X9-everything.md"
+for n in 1 2 3 4; do printf '# T%s-01 Deep %s\nVerda everywhere, and a hospital once.\n' "$n" "$n" > "$T/g8fx/General/top/T$n-01-deep.md"; done
+git clone -q "$T/core1.git" "$T/g8"; hk g8 init gwen >/dev/null
+printf '# Intake: Care (Verda)\n\n## Theme\nElderly patients missing hospital appointments in rural areas\n\n## Load-bearing sponsor tech\n- Verda: plans\n' > "$T/g8/.hackathon/INTAKE.md"
+o=$(cd "$T/g8" && HK_GH="$T/g8gh/gh" bash .hackathon/bin/hk ideas 2>&1 | sed -n '/^Matches for this event/,$p')
+has "the idea that covers the theme comes first, not the file that mentions every word once" "$(printf '%s\n' "$o" | sed -n 2p)" "General/ideas/H2-health.md: 7 of the event's words in one idea; ids H2-07"
+hasnt "...the scattered file is not ahead of it" "$(printf '%s\n' "$o" | sed -n 2p)" "X9-everything"
+has "...a file scores by its best single idea" "$o" "General/ideas/X9-everything.md: 2 of the event's words in one idea"
+has "a sponsor every idea names doesn't decide the order" "$(printf '%s\n' "$o" | sed -n 2p)" "H2-07"
+rm -rf "$T/g8/.hackathon/ref/Hack-Ideas"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
