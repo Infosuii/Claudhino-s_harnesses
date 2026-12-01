@@ -1963,14 +1963,14 @@ cp "$T/plan.keep" "$PP"
 echo "# idea bank: kickoff seeds from CriticalRegion/Hack-Ideas when gh reaches it, and goes on without it when not"
 mkdir -p "$T/nogh" "$T/ghfail" "$T/ghok" "$T/ideasfx/General" "$T/ideasfx/Lovable-One-Prompt-YFL"; ln -sf "$(command -v node)" "$T/nogh/node"
 printf '#!/usr/bin/env bash\necho "HTTP 404: Not Found" >&2; exit 1\n' > "$T/ghfail/gh"
-printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$T/ideasfx" > "$T/ghok/gh"; chmod +x "$T/ghfail/gh" "$T/ghok/gh"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "${IDEAS_FX:-%s}" "$4" && git -C "$4" init -q\n' "$T/ideasfx" > "$T/ghok/gh"; chmod +x "$T/ghfail/gh" "$T/ghok/gh"
 printf '# Fresh ideas\n- one\n- two\n' > "$T/ideasfx/Lovable-One-Prompt-YFL/fresh-ideas.md"; printf '# General\n' > "$T/ideasfx/General/README.md"
 ib(){ (cd "$T/dg" && PATH="$1:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"; }
 o=$( (cd "$T/dg" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?")
 has "no gh: one line, kickoff goes on" "$o" "IDEAS BANK: skipped"; has "...never fails" "$o" "rc=0"
 o=$(ib "$T/ghfail"); has "unreachable repo: one line, kickoff goes on" "$o" "isn't reachable through gh"; has "...never fails" "$o" "rc=0"
 eq "...and leaves nothing half-cloned" "$(ls "$T/dg/.hackathon/ref" 2>/dev/null | grep -c Hack-Ideas)" 0
-o=$(ib "$T/ghok"); has "reachable: the bank is listed for the planner" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (3 lines): Fresh ideas"; has "...exits 0" "$o" "rc=0"
+o=$(ib "$T/ghok"); has "reachable: the bank is listed for the planner" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (3 lines, 1 KB)"; has "...exits 0" "$o" "rc=0"
 [ -f "$T/dg/.hackathon/ref/Hack-Ideas/General/README.md" ] && ok "...cloned into the gitignored .hackathon/ref/" || no "cloned into .hackathon/ref/"
 o=$(ib "$T/ghfail"); has "a copy that can't refresh is still used" "$o" "couldn't refresh it"; has "...and still lists the ideas" "$o" "fresh-ideas.md"
 rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"
@@ -2091,5 +2091,60 @@ has "...which the judge reports" "$(cat "$HARN/agents/judge.md")" 'say "generic 
 has "it sees what a judge sees: sponsor-check, .audit/, UNSLOP.md" "$o" "hk sponsor-check"; has "...no screenshots: run the audit" "$o" "npm --prefix .design run audit"
 has "it never edits code" "$o" "nothing here edits code"; has "it logs one line to the board" "$o" 'hk log "JUDGE-ME'
 has "the judge keeps it to 25 lines with the shortlist call" "$(cat "$HARN/agents/judge.md")" "Top-10% shortlist: yes/no"
+
+echo "# idea bank v2: read by what the bank says about itself, else by discovery"
+FX=$T/ibfx; mkdir -p "$FX"
+mkfx(){ rm -rf "$FX/$1"; mkdir -p "$FX/$1"; }
+rk(){ printf '# Ranking\n\n| Rank | ID | Idea | Overall | judge | Status |\n|---|---|---|---|---|---|\n'; for i in $(seq 1 17); do printf '| %d | G%d-%02d | [Idea %d](ideas/G1-money.md) | **%s** | 4.0 | ok |\n' "$i" $(( (i % 5) + 1 )) "$i" "$i" "$(awk -v i="$i" 'BEGIN { printf "%.2f", 5 - i / 10 }')"; done; }
+# (a) today's layout
+mkfx a; mkdir -p "$FX/a/General/ideas" "$FX/a/General/top" "$FX/a/General/critiques" "$FX/a/Past-Winners" "$FX/a/Lovable-One-Prompt-YFL"
+rk > "$FX/a/General/RANKING-round4.md"; printf '| Rank | ID | Idea | Overall |\n|---|---|---|---|\n| 1 | OLD-01 | Old pick | 1.0 |\n' > "$FX/a/General/RANKING-round3.md"
+{ printf '# Money ideas\n\n## G1-02 Impossible Trades\nCatch payment fraud before it settles, on Stripe.\n\n## G1-03 Budget Buddy\nSavings goals.\n'; for i in $(seq 1 600); do echo "filler line $i about budgeting habits and savings goals for students"; done; } > "$FX/a/General/ideas/G1-money.md"
+printf '# G1-02 Impossible Trades\nDeep dive: payment fraud, scams, Stripe Radar.\n' > "$FX/a/General/top/G1-02-impossible-trades.md"; printf '# G3-26 Bates\nLegal discovery.\n' > "$FX/a/General/top/G3-26-bates.md"
+printf '# Round 1 critique\nfraud fraud stripe payment scams fraud\n' > "$FX/a/General/critiques/round1-judge.md"; printf '# Brief\n' > "$FX/a/General/GENERATION_BRIEF.md"
+printf '# Patterns\nWinners solve one pain.\n' > "$FX/a/Past-Winners/PATTERNS.md"; { echo "# US winners"; for i in $(seq 1 600); do echo "winner $i: a fraud detection app that used stripe payments and won"; done; } > "$FX/a/Past-Winners/01-us.md"
+printf '# Fresh ideas\n- one\n' > "$FX/a/Lovable-One-Prompt-YFL/fresh-ideas.md"
+ibx(){ rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"; (cd "$T/dg" && IDEAS_FX="$FX/$1" PATH="$T/ghok:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"; }
+printf '# Intake: Stop payment fraud (Stripe)\nPasted by @dana at 09:00. Catch scams before money moves.\n\n## Load-bearing sponsor tech\n- Stripe: moves the money\n' > "$T/dg/.hackathon/INTAKE.md"
+o=$(ibx a)
+has "(a) the newest ranking is used (round 4, not 3)" "$o" "Top of General/RANKING-round4.md"; hasnt "...not the older round" "$o" "OLD-01"
+has "(a) the top rows print, parsed from the table" "$o" "  1. G2-01 Idea 1 (overall 4.90)"; has "...up to 15" "$o" "  15. G1-15 Idea 15"; hasnt "...and no more" "$o" "  16. "
+has "(a) a large file is marked" "$o" "General/ideas/G1-money.md (60"; has "...grep it, never read it whole" "$(printf '%s\n' "$o" | grep 'G1-money.md (')" "large: grep it, never read it whole"
+has "(a) deep dives listed" "$o" "General/top/G1-02-impossible-trades.md (2 lines, 1 KB)"; has "(a) the patterns file" "$o" "Patterns (read these):"
+has "(a) the past-winner research" "$o" "Past-Winners/01-us.md"; has "(a) the old lists still listed" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md"
+has "(a) event match picks the themed deep dive" "$o" "General/top/G1-02-impossible-trades.md: "; has "...with its id" "$o" "ids G1-02"
+has "(a) ...and the idea inside the big list" "$o" "General/ideas/G1-money.md: "; hasnt "(a) critiques and research are not matches" "$(printf '%s' "$o" | sed -n '/^Matches/,$p' | grep -v '^What won')" "critiques"
+has "(a) where to grep what won before" "$o" "What won before: grep -ril"; has "(a) exits 0" "$o" "rc=0"
+# (b) the old layout
+mkfx b; mkdir -p "$FX/b/General" "$FX/b/Lovable-One-Prompt-YFL"; printf '# General\n' > "$FX/b/General/README.md"; printf '# Fresh ideas\n- one\n' > "$FX/b/Lovable-One-Prompt-YFL/fresh-ideas.md"
+o=$(ibx b); has "(b) old layout: no ranking, one line" "$o" "no ranking file found"; has "(b) ...the lists still listed" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (2 lines"; has "(b) ...exits 0" "$o" "rc=0"
+hasnt "(b) a missing folder is skipped" "$o" "Deep dives"; hasnt "(b) ...and so is missing research" "$o" "Past-winner research"
+# (c) INDEX.md, (d) AGENTS.md: the bank's own description wins
+mkfx c; cp -R "$FX/a/." "$FX/c/"; printf '# Index\nRanking: General/RANKING-round4.md. Deep dives: General/top/.\n' > "$FX/c/INDEX.md"
+o=$(ibx c); has "(c) INDEX.md is printed" "$o" "The bank describes itself in INDEX.md: follow it"; has "...its text" "$o" "  | Ranking: General/RANKING-round4.md"
+hasnt "(c) ...and replaces the discovered file map" "$o" "Deep dives (read one"; has "(c) ...the top rows still print" "$o" "  1. G2-01 Idea 1"
+mkfx d; cp -R "$FX/c/." "$FX/d/"; printf '# For agents\nStart from TOP.md.\n' > "$FX/d/AGENTS.md"
+o=$(ibx d); has "(d) AGENTS.md takes priority over INDEX.md" "$o" "describes itself in AGENTS.md"; hasnt "(d) ...INDEX.md not printed" "$o" "  | Ranking: General/RANKING-round4.md"
+{ echo "# Big"; for i in $(seq 1 200); do echo "line $i of a long self-description for agents"; done; } > "$FX/d/AGENTS.md"; has "(d) a long self-description is cut at 6 KB" "$(ibx d)" "cut at 6 KB"
+# (e) unreachable
+o=$( (cd "$T/dg" && rm -rf .hackathon/ref/Hack-Ideas && PATH="$T/ghfail:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"); has "(e) unreachable: one line" "$o" "isn't reachable through gh"; has "(e) ...exits 0" "$o" "rc=0"
+# (f) renamed ranking round and deep-dive folder
+mkfx f; mkdir -p "$FX/f/General/shortlist"; rk | sed 's/G\([0-9]\)-/S\1-/' > "$FX/f/General/RANKING-round5.md"; rk > "$FX/f/General/RANKING-round4.md"; printf '# S1-01 One\n' > "$FX/f/General/shortlist/S1-01-one.md"
+o=$(ibx f); has "(f) RANKING-round5 wins over round4" "$o" "Top of General/RANKING-round5.md"; has "(f) ...its rows" "$o" "  1. S2-01 Idea 1"
+has "(f) a renamed deep-dive folder is found" "$o" "General/shortlist/S1-01-one.md"
+# (g) a table with an unusual column order and no RANKING name
+mkfx g; printf '# Scores\n\n| ID | Overall | Idea | Rank |\n|:--|--:|:--|--:|\n| X1-02 | 4.9 | Beta | 2 |\n| X1-01 | 5.0 | Alpha | 1 |\n' > "$FX/g/scores.md"
+o=$(ibx g); has "(g) a table with Overall in any file is the ranking" "$o" "Top of scores.md"; has "(g) columns found by their header, in any order" "$o" "  2. X1-02 Beta (overall 4.9)"
+mkfx h; printf '# Odd\n\n| A | B |\n|---|---|\n| 1 | 2 |\n' > "$FX/h/RANKING.md"; o=$(ibx h); has "(h) a ranking table it can't read: one line" "$o" "has no table with an Overall or Score column"; has "(h) ...exits 0" "$o" "rc=0"
+printf '# Intake: Quantum knitting (Yarnly)\nPasted by @dana. Knit qubits.\n\n## Load-bearing sponsor tech\n- Yarnly: spins\n' > "$T/dg/.hackathon/INTAKE.md"
+has "nothing matches the event: says so, falls back to the top 15" "$(ibx a)" "no idea file mentions its theme or sponsors"
+rm -f "$T/dg/.hackathon/INTAKE.md"; hasnt "no INTAKE.md or theme: no match section" "$(ibx b)" "Matches for this event"
+# privacy: the bank never reaches a commit
+ibx a >/dev/null; (cd "$T/dg" && git check-ignore -q .hackathon/ref/Hack-Ideas/General/RANKING-round4.md) && ok ".hackathon/ref is git-ignored" || no ".hackathon/ref is git-ignored"
+has "...in .git/info/exclude as well as .gitignore" "$(cat "$T/dg/.git/info/exclude")" ".hackathon/ref/"
+(cd "$T/dg" && echo leak > .hackathon/ref/leak.md && git add -f .hackathon/ref/leak.md); has "a staged file under ref: warned, with the fix" "$(ibx b)" "WARNING: 1 file(s) under .hackathon/ref are tracked or staged"
+(cd "$T/dg" && git rm -q --cached .hackathon/ref/leak.md && rm -f .hackathon/ref/leak.md); hasnt "...and quiet once untracked" "$(ibx b)" "WARNING"
+rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"
+has "the planner reads seeds, deep dives only when shortlisted, never pastes bank text" "$(cat "$HARN/agents/planner.md")" "read a deep dive only for an idea you actually shortlist"
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
