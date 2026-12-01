@@ -425,6 +425,14 @@ o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk auto on 2>
 has "agent can't switch autonomous on" "$o" "must be switched on by a human"; eq "agent auto on rc" "$rc" 1
 o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk auto on --me 2>&1); has "agent can't switch it on for itself either" "$o" "by a human"
 o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk solo @bob 2>&1); has "agent can't start solo" "$o" "by a human"
+# settings that widen what agents may do need a human too (the dashboard's settings drawer counts as one); narrowing never does
+o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set config_protect=off 2>&1); rc=$?
+has "agent can't widen a setting" "$o" "by a human"; eq "agent widen rc" "$rc" 1
+has "agent can't take a widening profile" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config profile crunch 2>&1)" "by a human"
+has "agent can't switch fleet on through config" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set fleet=2 2>&1)" "by a human"
+has "agent may still narrow a setting" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set config_protect=on 2>&1)" "CONFIG config_protect=on"
+has "a human (or the dashboard) can widen it" "$(cd "$T/xb" && bash .hackathon/bin/hk config set config_protect=off 2>&1)" "CONFIG config_protect=off"
+(cd "$T/xb" && bash .hackathon/bin/hk config set config_protect=on >/dev/null 2>&1)
 o=$(cd "$T/xb" && CLAUDECODE=1 bash .hackathon/bin/hk auto off 2>&1); has "agent may still turn autonomous off" "$o" "AUTO OFF"
 eq "permit back to silent after agent's auto off" "$(fetchnow xb; prm xb)" ""
 has "settings: human confirms auto on" "$(node -p 'require("'"$T/xa"'/.claude/settings.json").permissions.ask.join(" ")')" "Bash(hk auto on*)"
@@ -1806,6 +1814,67 @@ has "why: the main session's model" "$o" "Model: the main session ran on Opus fo
 has "why: one tool call a turn" "$o" "Batching: 100% of turns came one tool call at a time"
 has "why: outside a recorded project it says so" "$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$T/nowhere" bash .hackathon/bin/hk cost --why 2>&1)" "No Claude Code sessions recorded"
 
+echo "# v5: the orchestrator"
+hk v5a sync >/dev/null; hk v5b sync >/dev/null
+has "nobody orchestrates at first" "$(hk v5a orch)" "nobody orchestrates"
+has "an agent can't take the role" "$(cd "$T/v5a" && HK_HUMAN_TOKEN= CLAUDECODE=1 bash .hackathon/bin/hk orch take 2>&1)" "must be switched on by a human"
+has "a human takes it" "$(hk v5a orch take)" "ORCH @vera"
+hk v5b sync >/dev/null; has "everyone sees who it is" "$(hk v5b orch)" "@vera orchestrates"
+has "a second human needs --take to take it over" "$(hk v5b orch take 2>&1)" "Take over with hk orch take --take"
+has "the orchestrator's agent gets the orchestrator's rules" "$(hk v5a rules team)" "ORCHESTRATOR: your human took the orchestrator role"
+o=$(hk v5b rules team); has "everyone else gets theirs, naming the orchestrator" "$o" "ORCHESTRATED: @vera is the team's orchestrator"; hasnt "with no placeholder left" "$o" "@ORCH"
+hk v5a add or1 "files: src/orch1/; done: x" >/dev/null
+has "the orchestrator doesn't claim" "$(hk v5a claim or1 2>&1)" "you coordinate and don't build"
+pe(){ (cd "$T/$1" && printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}%s}' "$T/$1/$2" "${3:-}" | bash .hackathon/bin/hk pretool); }
+has "nor edits app code" "$(pe v5a src/app.ts)" "ORCHESTRATOR: you coordinate"
+eq "notes and the plan are fine" "$(pe v5a NOTES.md)" ""
+eq "and its subagents may (build-fixer on a broken main)" "$(pe v5a src/app.ts ',"agent_id":"a1"')" ""
+: > "$T/v5a/.git/MERGE_HEAD"; eq "and editing is allowed while it resolves a merge" "$(pe v5a src/app.ts)" ""; rm -f "$T/v5a/.git/MERGE_HEAD"
+eq "teammates edit as before" "$(pe v5b src/app.ts | grep -c ORCHESTRATOR)" 0
+has "only the orchestrator assigns" "$(hk v5b assign or1 @vera 2>&1)" "only the orchestrator assigns"
+has "not to itself" "$(hk v5a assign or1 @vera 2>&1)" "give or1 to a teammate"
+has "nor to someone who isn't on the board" "$(hk v5a assign or1 @nobody 2>&1)" "no teammate @nobody"
+has "the orchestrator assigns a task" "$(hk v5a assign or1 @walt)" "ASSIGNED or1 to @walt"
+eq "it is walt's, in progress" "$(git -C "$T/v5.git" show hackathon-state:BOARD.md | grep '^| or1 ' | cut -d'|' -f3,4 | tr -d ' ')" "@walt|doing"
+fetchnow v5b; o=$(cd "$T/v5b" && bash .hackathon/bin/hk peek 2>&1); has "and the line reaches walt's agent" "$o" "ASSIGNED or1 @walt"
+# questions go to the orchestrator first; finished work goes to it for review and merge
+hk v5b log "BLOCKED or1 needs the API key" >/dev/null; fetchnow v5a
+has "a teammate's BLOCKED is urgent for the orchestrator" "$(cd "$T/v5a" && bash .hackathon/bin/hk peek 2>&1)" "BLOCKED or1 needs the API key"
+has "submitted work goes to the orchestrator for review" "$(hk v5b submit or1 task/or1)" "SUBMITTED or1 r1 to @vera"
+mkdir -p "$T/v5a/.hackathon/notes"; printf '1. SHOULD: name the constant\n' > "$T/v5a/.hackathon/notes/r.md"
+has "the orchestrator approves" "$(hk v5a verdict or1 approve .hackathon/notes/r.md)" "VERDICT or1 r1: approve"
+has "and marks done what it merged" "$(hk v5a done or1 src/orch1/a.ts:1 --no-gate 2>&1)" "DONE or1"
+# the orchestrator's human prompts a teammate's agent: the board carries it into walt's inbox, delivered between turns
+has "an agent can't prompt teammates' agents" "$(cd "$T/v5a" && HK_HUMAN_TOKEN= CLAUDECODE=1 bash .hackathon/bin/hk direct @walt "do x" 2>&1)" "must be switched on by a human"
+has "only the orchestrator's human can" "$(hk v5b direct @vera "do x" 2>&1)" "only the orchestrator's human"
+has "the orchestrator's human sends one" "$(hk v5a direct @walt "Add a /health route, then run the smoke test")" "SENT to @walt's agent"
+WI="$T/v5b/.hackathon/.hh/inbox"; fetchnow v5b; (cd "$T/v5b" && echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1)
+eq "it lands in walt's inbox" "$(ls "$WI"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 1
+hasnt "not as a team line (that would arrive beside a tool's result)" "$(cd "$T/v5b" && bash .hackathon/bin/hk peek 2>&1)" "DIRECT @walt"
+rm -f "$T/w8.rc"; ( cd "$T/v5b" && HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null > "$T/w8.out" 2>&1; echo $? > "$T/w8.rc" ) &
+waitfor '[ -s "$T/w8.rc" ]' 40; eq "walt's idle agent is woken with it" "$(cat "$T/w8.rc" 2>/dev/null)" 2
+has "as the orchestrator's" "$(cat "$T/w8.out")" "FROM @vera, THE TEAM'S ORCHESTRATOR"
+has "whole" "$(cat "$T/w8.out")" "Add a /health route, then run the smoke test"
+(cd "$T/v5b" && echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1); eq "once" "$(ls "$WI"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 0
+rm -rf "$T/v5c"; git clone -q "$T/v5.git" "$T/v5c"; hk v5c init wren >/dev/null 2>&1; hk v5a direct @wren "earlier one" >/dev/null
+rm -rf "$T/v5c/.hackathon/.hh"; (cd "$T/v5c" && bash .hackathon/bin/hk sync >/dev/null 2>&1; echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1)
+eq "a new clone doesn't replay what was sent before it existed" "$(ls "$T/v5c/.hackathon/.hh/inbox"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 0
+has "handing over" "$(hk v5a orch give @walt)" "ORCH @walt (handed over by @vera)"
+hk v5a sync >/dev/null 2>&1; has "the new orchestrator's agent is told" "$(cd "$T/v5b" && bash .hackathon/bin/hk sync >/dev/null 2>&1; bash .hackathon/bin/hk orch)" "@walt orchestrates (you)"
+has "stepping down" "$(hk v5b orch release)" "ORCH OFF"
+has "and vera claims again" "$(hk v5a add or2 'files: src/o2/; done: y' >/dev/null; hk v5a claim or2)" "CLAIMED or2"
+hk v5a release or2 >/dev/null
+
+echo "# v5: the dashboard opens with the session"
+OPN="$T/opened"; printf '#!/bin/sh\necho "$@" >> "%s"\n' "$OPN" > "$T/opener"; chmod +x "$T/opener"
+auto(){ (cd "$T/v5b" && env -u HK_NO_OPEN HK_OPENER="$T/opener" "$@" bash .hackathon/bin/hk ui --auto </dev/null); }
+auto; waitfor '[ -s "$OPN" ]' 40; has "session start opens it in the browser, with the link that carries the token" "$(cat "$OPN" 2>/dev/null)" "/?t="
+auto; sleep 2; eq "not again while it runs" "$(wc -l < "$OPN" | tr -d ' ')" 1
+(cd "$T/v5b" && bash .hackathon/bin/hk ui stop >/dev/null); rm -f "$OPN"
+auto CLAUDE_CODE_ENTRYPOINT=sdk-cli; auto CI=true; sleep 2; [ ! -s "$OPN" ] && [ ! -e "$T/v5b/.hackathon/.ui" ] && ok "not in headless runs or CI" || no "not in headless runs or CI"
+hk v5b config set ui_auto=off >/dev/null; auto; sleep 2; [ ! -s "$OPN" ] && ok "ui_auto=off turns it off" || no "ui_auto=off"; hk v5b config set ui_auto=on >/dev/null
+(cd "$T/v5b" && bash .hackathon/bin/hk ui stop >/dev/null 2>&1)
+
 echo "# v5: each other's usage, at no extra cost"
 mkdir -p "$V/.cost" "$V/.hh"; rm -f "$V/.hh/cost-total" "$V/.hh/tokens"
 printf 'claude-sonnet-4-5\t1000\t2000\t30000\t4600\nclaude-opus-4-1\t10\t20\t300\t1200\n' > "$V/.cost/s1.tsv"
@@ -1847,6 +1916,9 @@ has "usage: how big my session is" "$st" '"ctx":{"tokens":260000,'
 
 has "state: who I am" "$st" '"me":"vera"'; has "state: the tasks" "$st" '"id":"c1"'; has "state: teammates and their versions" "$st" '"ver":"5.'
 has "state: the feed, dated by the day marks" "$st" '"verb":"CLAIM-FILE"'
+has "state: settings come from hk's own list" "$st" '"key":"wake_cap","def":"3","env":"HK_WAKE_CAP"'
+has "state: every profile, for the settings drawer" "$st" '"crunch":{"profile":"crunch"'
+eq "state: one row per hk setting" "$(printf '%s' "$st" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).settings.items.length))')" "$(sed -n '/^CFG_DEFS="/,/"$/p' "$HARN/bin/hk" | tr ' \n' '\n\n' | grep -c ':')"
 has "usage: my own numbers, read live from this machine" "$st" '"name":"@vera","usd":3.75,"models":[{"model":"opus","out":1200,"in":330},{"model":"sonnet","out":5000,"in":33000}],"out":6200,"in":33330,"ageMin":0,"live":true'
 has "usage: what is left of my plan" "$st" '"limits":[{"k":"5h","used":23.5,"resets":1738425600000},{"k":"7d","used":41.2,"resets":1738857600000}]'
 has "usage: a teammate on an older engine is still counted" "$st" '"name":"@olga","usd":null,"models":[{"model":"sonnet","out":120000,"in":null},{"model":"opus","out":1200000,"in":null}],"out":1320000'
@@ -1863,6 +1935,58 @@ o=$(cd "$T/v5a" && CLAUDECODE=1 bash .hackathon/bin/hk ui url)
 has "an agent's shell is shown the address" "$o" "open in your browser"; hasnt "but not the token" "$o" "$K"
 has "a human's shell gets the full link" "$(cd "$T/v5a" && env -u HK_HUMAN_TOKEN bash .hackathon/bin/hk ui url)" "127.0.0.1:$P/"
 has "live updates are streamed" "$(curl -s -m 5 -N "$U/api/events?t=$K" 2>/dev/null | head -c 200)" 'data: {"project"'
+echo "# v5: prompting your agent from the dashboard"
+pp(){ curl -s -X POST -H 'Content-Type: application/json' -H "X-HK-Token: $K" --data "$1" "$U/api/prompt"; }
+IB="$V/.hh/inbox"; rm -rf "$IB"; mkdir -p "$V/.hh/agent"
+has "an empty prompt is refused" "$(pp '{"text":"   "}')" "Type something"
+eq "no token, no prompt" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"text":"x"}' "$U/api/prompt")" 401
+eq "a form post from another site can't send one" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-HK-Token: $K" --data 'text=x' "$U/api/prompt")" 400
+has "a prompt is queued" "$(pp '{"text":"Add a /health route.\nThen run the smoke test."}')" '"ok":true'
+eq "as one file in the local inbox" "$(ls "$IB"/*.txt | wc -l | tr -d ' ')" 1
+# never mid-turn: beside a tool's result it reads as tool output, and the model rightly refuses it (checked live in Claude Code)
+eq "a tool call does not hand it over" "$(cd "$T/v5a" && printf '{"session_id":"s","tool_name":"Read","tool_input":{}}' | bash .hackathon/bin/hk posttool | grep -c 'FROM YOUR HUMAN')" 0
+eq "nor a prompt typed in Claude Code (the watcher hands it over as a turn of its own)" "$(cd "$T/v5a" && echo '{}' | bash .hackathon/bin/hk prompt | grep -c 'FROM YOUR HUMAN')" 0
+eq "nor session start in Claude Code" "$(cd "$T/v5a" && HK_NO_OPEN=1 bash .hackathon/bin/hk session-start --no-rules </dev/null | grep -c 'FROM YOUR HUMAN')" 0
+o=$(cd "$T/v5a" && echo '{}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk prompt)
+has "where nothing can wake the agent (Codex, Devin, wake off) it rides along with the next prompt" "$o" "FROM YOUR HUMAN, typed in the Claudhino dashboard"
+has "whole" "$o" "Then run the smoke test."
+eq "and is delivered once" "$(cd "$T/v5a" && echo '{}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk prompt | grep -c 'FROM YOUR HUMAN')" 0
+[ -f "$IB/taken/$(ls "$IB/taken" | grep '\.txt$' | head -1 | sed 's/\.txt$//').done" ] && ok "the delivery time is kept" || no "the delivery time is kept"
+# the idle watcher: wakes the agent with it within a second, but only between turns
+rm -f "$T/w9.rc"; ( cd "$T/v5a" && HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null > "$T/w9.out" 2>&1; echo $? > "$T/w9.rc" ) &
+sleep 2; : > "$V/.hh/agent/busy"; pp '{"text":"wake me between turns"}' >/dev/null; sleep 3
+[ ! -s "$T/w9.rc" ] && ok "during a turn the watcher holds it" || no "during a turn the watcher holds it" "$(cat "$T/w9.out")"
+st=$(curl -s -H "X-HK-Token: $K" "$U/api/state"); has "the dashboard says the agent is working" "$st" '"agent":{"state":"working"'
+has "and that one is waiting to be delivered" "$st" '"queued":1'
+rm -f "$V/.hh/agent/busy"; waitfor '[ -s "$T/w9.rc" ]' 30
+eq "the turn ends: the watcher wakes the agent (exit 2)" "$(cat "$T/w9.rc" 2>/dev/null)" 2
+has "with the prompt" "$(cat "$T/w9.out")" "wake me between turns"
+# a prompt held while no session ran: the new session's watcher waits until the session is up (a wake in its first seconds is folded into the startup context)
+pp '{"text":"held for the next session"}' >/dev/null; rm -f "$T/w9.rc"
+( cd "$T/v5a" && echo '{"hook_event_name":"SessionStart","source":"startup"}' | HK_PROMPT_HOLD=4 HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch > "$T/w9.out" 2>&1; echo $? > "$T/w9.rc" ) &
+sleep 2; [ ! -s "$T/w9.rc" ] && ok "at session start it waits for the session to be up" || no "at session start it waits" "$(cat "$T/w9.out")"
+waitfor '[ -s "$T/w9.rc" ]' 30; eq "then hands it over as a wake" "$(cat "$T/w9.rc" 2>/dev/null)" 2
+has "the held prompt" "$(cat "$T/w9.out")" "held for the next session"
+pp '{"text":"nobody is there"}' >/dev/null
+o=$(cd "$T/v5a" && CLAUDE_PID=999999 HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null 2>&1; echo "rc=$?")
+has "a watcher whose session is gone stops" "$o" "rc=0"; hasnt "without delivering to nobody" "$o" "nobody is there"
+eq "the prompt stays for the next session" "$(ls "$IB"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 1
+: > "$V/.hh/agent/busy"; (cd "$T/v5a" && bash .hackathon/bin/hk session-end </dev/null)
+[ ! -e "$V/.hh/agent/busy" ] && ok "session end: the dashboard stops saying it is working" || no "session end clears busy"
+st=$(curl -s -H "X-HK-Token: $K" "$U/api/state")
+has "the dashboard lists what was sent from it, delivered or not" "$st" '"who":"dashboard","from":null,"text":"wake me between turns"'
+has "with when it was delivered" "$st" '"delivered":true,"deliveredAt":'
+rm -rf "$IB"
+# what the session said, from Claude Code's own transcript (no tokens)
+CC6="$T/ccfg6"; TD6="$CC6/projects/$(printf '%s' "$(cd "$T/v5a" && pwd -P)" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$TD6"
+printf '%s\n' '{"type":"user","timestamp":"2026-01-01T10:00:00Z","message":{"role":"user","content":"build the login page"}}' \
+  '{"type":"user","timestamp":"2026-01-01T10:00:01Z","isMeta":true,"message":{"role":"user","content":"meta"}}' \
+  '{"type":"assistant","timestamp":"2026-01-01T10:00:05Z","message":{"id":"m1","content":[{"type":"text","text":"Login page done."}]}}' \
+  '{"type":"assistant","timestamp":"2026-01-01T10:00:06Z","message":{"id":"m1","content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}' > "$TD6/s.jsonl"
+o=$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$CC6" node -e 'process.argv.push("--root", process.cwd()); const u = require(process.argv[1]); console.log(JSON.stringify(u.state().agent.timeline))' "$(dirname "$HHJS")/ui.js")
+has "the agent's replies come from the transcript" "$o" '{"who":"agent","text":"Login page done."'
+has "and what was typed in the session" "$o" '{"who":"you","text":"build the login page"'
+hasnt "not the harness's own records" "$o" '"meta"'
 has "hk ui stop" "$(hk v5a ui stop)" "dashboard stopped"
 waitfor '! curl -s -o /dev/null -m 2 "$U/?t=$K"' 40 && ok "the dashboard is gone" || no "the dashboard is gone"
 has "hk ui status afterwards" "$(hk v5a ui status)" "not running"

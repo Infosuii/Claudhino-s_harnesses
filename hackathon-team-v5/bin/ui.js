@@ -93,6 +93,30 @@ function boardStart() {
     const t = Number(o.split('\n')[0]); if (t > 0) startMs = t * 1000; } catch {}
   return startMs;
 }
+// ---------- settings ----------
+// Every setting, its default and the environment variable that overrides it come from hk itself (CFG_DEFS, profile_kv), read
+// once, so the drawer can never list a setting hk doesn't know or miss one it does. Values come from MODE.md on every update.
+let defs = null;
+function cfgDefs() {
+  if (defs) return defs;
+  const src = rd(HK), list = [], profiles = {};
+  const m = src.match(/^CFG_DEFS="([^"]*)"/m);
+  for (const d of (m ? m[1] : '').split(/\s+/).filter(Boolean)) { const p = d.split(':'); list.push({ key: p[0], def: p.slice(1, -1).join(':'), env: p[p.length - 1] }); }
+  for (const pm of src.matchAll(/^\s*(\w+)\)\s+echo "(profile=\1 [^"]*)";;/gm)) {
+    const kv = {}; for (const x of pm[2].split(/\s+/)) { const i = x.indexOf('='); if (i > 0) kv[x.slice(0, i)] = x.slice(i + 1); }
+    profiles[pm[1]] = kv;
+  }
+  return (defs = { list, profiles });
+}
+function settingsView(cfg) {
+  const { list, profiles } = cfgDefs();
+  const items = list.map(d => {
+    const envV = d.env ? (process.env[d.env] || '') : '', team = cfg[d.key] && cfg[d.key] !== '-' ? cfg[d.key] : '';
+    return { key: d.key, def: d.def, env: d.env, value: envV || team || d.def, team, source: envV ? 'env' : team ? 'team' : 'default' };
+  });
+  return { profile: (cfg.profile && cfg.profile !== '-') ? cfg.profile : 'sprint', profiles, items };
+}
+
 function state() {
   const me = first(path.join(H, '.me')).toLowerCase(), nowMs = Date.now(), nowS = Math.floor(nowMs / 1000);
   const cfg = {}; for (const r of table(rd(path.join(WT, 'MODE.md')))) if (r.id) cfg[r.id] = r.value || '';
@@ -151,16 +175,18 @@ function state() {
     modes: { auto, autoUntil: until * 1000, solo, night: cfg.night === 'on', demoFirst: (first(path.join(H, '.demofirst')) || c('demo_first', 'on')) !== 'off', fleet: num(c('fleet', 0), 0),
       profile: c('profile', 'sprint'), paused: fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off')), guard: c('guard', 'off'), gate: c('handoff_gate', 'off') },
     pitch: ((plan.match(/^- *One-line pitch:(.*)$/m) || [])[1] || '').trim().slice(0, 200),
-    tasks, people, usage: usage(me, people, costRows, log, cfg), log: log.slice(-120), decisions: stamped(rd(path.join(WT, 'DECISIONS.md')), me).slice(-40), memory: stamped(rd(path.join(WT, 'MEMORY.md')), me).slice(-60),
+    orch: /^@[a-z0-9_-]+$/.test(cfg.orch || '') ? cfg.orch : null,
+    tasks, people, usage: usage(me, people, costRows, log, cfg), agent: agentView(), log: log.slice(-120), decisions: stamped(rd(path.join(WT, 'DECISIONS.md')), me).slice(-40), memory: stamped(rd(path.join(WT, 'MEMORY.md')), me).slice(-60),
     demo: lastDemo ? { state: /^GREEN/.test(lastDemo.text) ? 'green' : 'red', t: lastDemo.t, at: lastDemo.at, text: lastDemo.text.replace(/^(GREEN|RED)\s*/, '') } : null,
     demos: demos.filter(d => d.at).map(d => ({ at: d.at, green: /^GREEN/.test(d.text) })).slice(-40),
+    settings: settingsView(cfg),
     night, fleet, guard, offline: offAt > 0 && nowS - offAt < 120, fetchedAt: num(first(path.join(H, '.fetched')), 0) * 1000,   // when the board was last fetched from the remote
   };
 }
 
 // ---------- running hk ----------
 // what the page may run: the board commands, and the mode switches a human makes (the page is the human)
-const ALLOW = { sync: 1, claim: 1, release: 1, done: 1, reopen: 1, add: 1, size: 1, budget: 1, log: 1, note: 1, decide: 1, remember: 1, forget: 1, demo: 1, next: 1, digest: 1,
+const ALLOW = { orch: ['take', 'give', 'release', 'show'], assign: 1, direct: 1, sync: 1, claim: 1, release: 1, done: 1, reopen: 1, add: 1, size: 1, budget: 1, log: 1, note: 1, decide: 1, remember: 1, forget: 1, demo: 1, next: 1, digest: 1,
   doctor: 1, status: 1, auto: 1, solo: 1, night: ['stop', 'status', 'report', 'start'], fleet: ['on', 'off', 'status', 'sweep'], config: ['show', 'get', 'set', 'profile'], 'demo-first': 1, pause: 1, resume: 1, repair: ['--check'] };
 function humanToken() {   // hk accepts HK_HUMAN_TOKEN for its humans-only switches: made once per machine, readable by you only
   const f = path.join(GCONF, 'human-token'); let t = first(f);
@@ -182,6 +208,69 @@ function allowed(args) {
   if (args.some(a => typeof a !== 'string' || a.length > 4000 || a.includes('\u0000'))) return false;
   const rule = ALLOW[args[0]]; if (!rule) return false;
   return rule === 1 || rule.includes(args[1] || '');
+}
+
+// ---------- your agent: prompts from this page, and what the session said ----------
+// A prompt is written as its own file in .hackathon/.hh/inbox/; the harness's hooks deliver it (the idle watcher wakes the session
+// within a second; a working agent gets it at its next step) and move it to inbox/taken/. What the agent said is read from Claude
+// Code's own transcript of the session, which costs nothing.
+const HH = path.join(H, '.hh'), AG = path.join(HH, 'agent'), IBD = path.join(HH, 'inbox');   // agent/: busy, idle, watching (touched by the hooks; not watched, the 3-second tick reads them)
+const mtime = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+function sendPrompt(text) {
+  text = String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim();
+  if (!text) return { ok: false, out: 'Type something for your agent first.' };
+  if (text.length > 4000) return { ok: false, out: 'That is longer than 4,000 characters. Put the detail in a file and point your agent to it.' };
+  fs.mkdirSync(IBD, { recursive: true });
+  const id = Date.now() + '-' + crypto.randomBytes(3).toString('hex'), tmp = path.join(IBD, '.' + id + '.tmp');
+  fs.writeFileSync(tmp, text + '\n'); fs.renameSync(tmp, path.join(IBD, id + '.txt'));   // whole or not at all: a hook never reads half a prompt
+  return { ok: true, id };
+}
+function txDir() {   // Claude Code's transcripts for this project (the same folder hk cost reads)
+  const base = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+  const roots = [ROOT]; try { roots.push(fs.realpathSync(ROOT)); } catch {}
+  for (const r of roots) { const d = path.join(base, r.replace(/[^A-Za-z0-9]/g, '-')); if (fs.existsSync(d)) return d; }
+  return null;
+}
+let txCache = { key: '', items: [] };
+function transcript() {   // the newest session's last messages: the human's (typed there) and the agent's text replies
+  const d = txDir(); if (!d) return [];
+  let newest = null; try { for (const f of fs.readdirSync(d)) { if (!f.endsWith('.jsonl')) continue; const m = mtime(path.join(d, f)); if (!newest || m > newest.m) newest = { f: path.join(d, f), m }; } } catch {}
+  if (!newest) return [];
+  let size = 0; try { size = fs.statSync(newest.f).size; } catch {}
+  const key = newest.f + ':' + newest.m + ':' + size; if (key === txCache.key) return txCache.items;
+  const items = [], byId = new Map(), len = Math.min(size, 600000);
+  try {
+    const fd = fs.openSync(newest.f, 'r'), buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
+    const lines = buf.toString('utf8').split('\n'); if (len < size) lines.shift();
+    for (const l of lines) { if (!l) continue; let j; try { j = JSON.parse(l); } catch { continue; }
+      if (j.isSidechain || j.isMeta || !j.message) continue;
+      const at = Date.parse(j.timestamp) || 0, c = j.message.content;
+      if (j.type === 'user') {
+        const t = typeof c === 'string' ? c : Array.isArray(c) && !c.some(b => b.type === 'tool_result') ? c.filter(b => b.type === 'text').map(b => b.text).join('\n') : '';
+        if (t.trim() && !/^\s*</.test(t)) items.push({ who: 'you', text: t.trim(), at });   // not slash-command and system records
+      } else if (j.type === 'assistant' && Array.isArray(c)) {
+        const t = c.filter(b => b.type === 'text').map(b => b.text).join('\n').trim(); if (!t) continue;
+        const id = j.message.id || j.uuid, prev = byId.get(id);   // a message is logged once per content block
+        if (prev) prev.text += '\n' + t; else { const it = { who: 'agent', text: t, at }; byId.set(id, it); items.push(it); }
+      }
+    }
+  } catch {}
+  txCache = { key, items: items.slice(-12) }; return txCache.items;
+}
+function agentView() {
+  const now = Date.now(), busy = mtime(path.join(AG, 'busy')), idle = mtime(path.join(AG, 'idle')), watching = mtime(path.join(AG, 'watching'));
+  const state = busy && now - busy < 15 * 60e3 ? 'working' : now - watching < 20e3 ? 'waiting' : 'none';   // agent/busy exists only while a turn runs
+  const prompts = [];
+  const list = (dir, delivered) => { let fs_ = []; try { fs_ = fs.readdirSync(dir).filter(f => /^\d+-[0-9a-f]+\.txt$/.test(f)); } catch {}
+    for (const f of fs_) { const id = f.slice(0, -4); let text = rd(path.join(dir, f)).trim(), from = null; const m = /^@@from (@[a-z0-9_-]+)\n/.exec(text); if (m) { from = m[1]; text = text.slice(m[0].length); }
+      prompts.push({ id, at: Number(id.split('-')[0]), text: text.slice(0, 1200), from, delivered, deliveredAt: delivered ? mtime(path.join(dir, id + '.done')) || null : null }); } };
+  list(IBD, false); list(path.join(IBD, 'taken'), true);
+  prompts.sort((a, b) => a.at - b.at);
+  const recent = transcript().map(x => Object.assign({}, x, { text: x.text.length > 1500 ? x.text.slice(0, 1500) + '…' : x.text }));
+  const dash = prompts.slice(-8).map(p => ({ who: p.from ? 'orch' : 'dashboard', from: p.from, text: p.text, at: p.at, delivered: p.delivered, deliveredAt: p.deliveredAt }));
+  // the timeline: what the session shows, plus the prompts sent from here (a delivered prompt is in the session too, as hook text: shown once, from here)
+  const timeline = recent.concat(dash).sort((a, b) => a.at - b.at).slice(-10);
+  return { state, timeline, queued: prompts.filter(p => !p.delivered).length, recorded: !!txDir() };
 }
 
 // ---------- live updates ----------
@@ -228,6 +317,17 @@ const server = http.createServer((req, res) => {
     res.write('retry: 2000\n\ndata: ' + JSON.stringify(state()) + '\n\n'); clients.add(res); idleSince = Date.now();
     req.on('close', () => clients.delete(res)); return;
   }
+  if (req.method === 'POST' && u.pathname === '/api/prompt') {   // a prompt for this machine's agent
+    if (!/^application\/json/.test(String(req.headers['content-type'] || '')) || !req.headers['x-hk-token']) return send(res, 400, 'text/plain', 'bad request');
+    let body = ''; req.on('data', d => { body += d; if (body.length > 1e5) req.destroy(); });
+    req.on('end', () => {
+      let t; try { t = JSON.parse(body).text; } catch { return send(res, 400, 'text/plain', 'bad json'); }
+      if (typeof t !== 'string') return send(res, 400, 'text/plain', 'bad request');
+      let r; try { r = sendPrompt(t); } catch (e) { r = { ok: false, out: 'Could not queue it: ' + e.message }; }
+      send(res, r.ok ? 200 : 400, 'application/json', JSON.stringify(r)); push(true);
+    });
+    return;
+  }
   if (req.method === 'POST' && u.pathname === '/api/do') {
     if (!/^application\/json/.test(String(req.headers['content-type'] || '')) || !req.headers['x-hk-token']) return send(res, 400, 'text/plain', 'bad request');
     let body = ''; req.on('data', d => { body += d; if (body.length > 1e5) req.destroy(); });
@@ -244,10 +344,20 @@ server.on('error', e => {
   if (e.code === 'EADDRINUSE' && !server.retried) { server.retried = true; return server.listen(0, '127.0.0.1'); }   // the usual port is taken (another project's dashboard): any free one
   process.stderr.write('hk ui: ' + e.message + '\n'); process.exit(1);
 });
+function openPage(u) {   // started from a session (hk ui --auto): open the page in the browser. HK_OPENER replaces the opener (tests)
+  let cmd, args, verbatim = false;
+  if (process.env.HK_OPENER) { cmd = process.env.HK_OPENER; args = [u]; }
+  else if (process.platform === 'darwin') { cmd = 'open'; args = [u]; }
+  else if (process.platform === 'win32') { cmd = 'cmd'; args = ['/c', 'start', '""', u]; verbatim = true; }
+  else if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) { cmd = 'xdg-open'; args = [u]; }
+  else return;   // no desktop to show it on
+  try { const p = cp.spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: verbatim }); p.on('error', () => {}); p.unref(); } catch {}
+}
 server.on('listening', () => {
   const port = server.address().port;
   try { fs.writeFileSync(UIF, JSON.stringify({ pid: process.pid, port, token: TOKEN, started: Math.floor(Date.now() / 1000) }) + '\n', { mode: 0o600 }); } catch (e) { process.stderr.write('hk ui: ' + e.message + '\n'); process.exit(1); }
   watchAll(); setInterval(tick, 3000);
+  if (argv.includes('--open') && !process.env.HK_NO_OPEN) openPage(`http://127.0.0.1:${port}/?t=${TOKEN}`);
 });
 if (require.main === module) {
   if (!fs.existsSync(H)) { process.stderr.write('hk ui: no .hackathon folder in ' + ROOT + '\n'); process.exit(1); }

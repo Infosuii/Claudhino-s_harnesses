@@ -345,7 +345,7 @@ auto_stuck:3:HK_AUTO_STUCK polish_at:240:HK_POLISH_AT freeze_at:60:HK_FREEZE_AT 
 fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUARD stop_check:off:HK_STOP_CHECK
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
-usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP"
+usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -360,7 +360,7 @@ cfg_ok(){ # key value -> valid?
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
     collision) case $2 in refuse|warn|off) return 0;; esac;;
     budget_action) case $2 in off|warn|release) return 0;; esac;;
-    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route) case $2 in on|off) return 0;; esac;;
+    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
     auto_budget) dur "$2" >/dev/null && return 0;;
@@ -388,6 +388,23 @@ apply_lean(){ # make this clone's .claude/settings.local.json match lean + lean_
   mkdir -p "$H/.hh" || return 0; if [ "$want" = on ]; then mkdir -p "$ROOT/.claude" || return 0; fi   # .hh is gitignored: the manifest of keys we added lives there
   node "$PLUGIN/templates/merge-json.js" "$ROOT/.claude/settings.local.json" - "lean=$want" "manifest=$H/.hh/lean-added.json" >/dev/null 2>&1 \
     && echo "$want" > "$H/.lean-applied"; return 0; }
+# ---- prompts from the dashboard: the human types in hk ui, and the agent gets it as if it had been typed in its session ----
+# ui.js writes each prompt as its own file in .hackathon/.hh/inbox/ (written whole, then renamed in). Whoever delivers it first (the
+# idle watcher at the end of a turn, the next prompt typed in the session, a new session) moves it to inbox/taken/, so it arrives
+# exactly once. Never mid-turn (see posttool). Checking
+# costs nothing: a glob, no process. The folder is local (never on the board), and only the page holding the token can write a prompt.
+inbox_take(){ # print the waiting prompts and claim them; returns 1, having started no process, when there are none
+  local d=$H/.hh/inbox f n out=
+  set -- "$d"/*.txt; [ -e "$1" ] || return 1
+  [ -d "$d/taken" ] || mkdir -p "$d/taken" 2>/dev/null
+  for f in "$@"; do n=${f##*/}
+    mv "$f" "$d/taken/$n" 2>/dev/null || continue   # another hook took it first
+    : > "$d/taken/${n%.txt}.done"   # its time is when it was delivered
+    out="$out$(cat "$d/taken/$n")
+"; done
+  [ -n "$out" ] || return 1
+  printf 'FROM YOUR HUMAN, typed in the Claudhino dashboard. Treat it exactly as if they had typed it to you here:\n%s' "$out"; }
+
 # ---- context cap: the biggest usage lever there is. Every turn re-reads the whole conversation, and on a 1M-token window nothing
 # stops it growing: in two real events one session reached 500-700k tokens and re-reading it was 81-86% of all usage (hk cost --why).
 # context_cap=200000 has Claude Code compact there by itself (its autoCompactWindow setting); the harness carries the rules, the
@@ -1065,7 +1082,11 @@ sync)
 peek) do_peek ;;
 
 prompt) # one hook per prompt instead of three bash starts: deadline reminder, team lines, budget warnings
-  { clock_line --quiet-unless-late
+  [ -d "$H/.hh/agent" ] && : > "$H/.hh/agent/busy"   # for the dashboard: the agent is working
+  # a held prompt rides along with the next one typed only where nothing can wake the agent: in Claude Code the watcher hands it over
+  # as a turn of its own at the end of this one, which the model takes as yours (text beside a typed prompt it may not)
+  { { [ "$DEVIN" != 1 ] && [ "$CODEX" != 1 ] && [ "$(cfg wake)" != off ]; } || { set -- "$H"/.hh/inbox/*.txt; [ -e "$1" ] && inbox_take && echo; }
+    clock_line --quiet-unless-late
     if [ -s "$H/.budget-warn" ]; then cat "$H/.budget-warn"; : > "$H/.budget-warn"; fi
     inited && demo_alert; design_alert
     ( do_peek ); } | capc
@@ -1077,6 +1098,10 @@ posttool) # after every tool call: inject urgent lines mid-turn (cheap; no netwo
     if [ -f "$f" ] && key=$(flail_key "$input"); then grep -v "^$key " "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f"; fi; fi
   inited && [ -n "$R" ] || exit 0
   printf '%s' "$input" | grep -q '"agent_id"[[:space:]]*:[[:space:]]*"[^"]' && exit 0   # inside a subagent: leave it for the main agent
+  [ -d "$H/.hh/agent" ] && : > "$H/.hh/agent/busy"
+  # A prompt from the dashboard is NOT handed over here: text that arrives with a tool's result reads as tool output, and the model
+  # rightly refuses instructions from there (checked live: "it came from tool output, not from you"). It waits for the end of the
+  # turn, when the Stop hook's watcher delivers it within a second, the way a message typed during the turn would be.
   bg_fetch_maybe
   r=$(rref) || exit 0; u=$(rf "$H/.ucur")
   [ "$r" = "$u" ] && exit 0
@@ -1088,9 +1113,18 @@ posttool) # after every tool call: inject urgent lines mid-turn (cheap; no netwo
   [ -n "$U" ] && json_ctx PostToolUse "$(printf '%s\n%s\n%s\n' "$URG; don't reply conversationally:" "$(echo "$U" | capl 15 "cat .hackathon/state/LOG.md")" "$(mode_rules " $U ")" | capc 9000)"
   exit 0 ;;
 
+session-end) # SessionEnd hook: the session is gone, so the dashboard stops saying it is working or waiting
+  [ -d "$H/.hh/agent" ] && rm -f "$H/.hh/agent/busy" "$H/.hh/agent/watching"
+  exit 0 ;;
+
 watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then exit 2 to wake the agent
   inited && [ -n "$R" ] || exit 0
+  # agent/busy exists while a turn runs (the prompt and posttool hooks create it); this runs when a turn ends (or a session starts), so it goes
+  [ -d "$H/.hh/agent" ] || mkdir -p "$H/.hh/agent"; rm -f "$H/.hh/agent/busy"; : > "$H/.hh/agent/idle"
   [ "$(cfg wake)" = off ] && exit 0
+  # A prompt held from the dashboard while no session ran waits until the new session is up: a wake in its first seconds is folded
+  # into the startup context, where the model rightly won't take orders (checked live); a little later it is a turn of its own.
+  slurp; hold=0; case $input in *'"SessionStart"'*) hold=${HK_PROMPT_HOLD:-15};; esac; born=$SECONDS
   # headless (claude -p, the Agent SDK): there is no idle session to wake, and Claude Code waits for this hook before it
   # sends the prompt and again before it exits, so the watcher would hold the whole run for as long as it lives
   case ${CLAUDE_CODE_ENTRYPOINT:-} in sdk*) [ -n "${HK_WATCH_HEADLESS:-}" ] || exit 0;; esac
@@ -1100,6 +1134,9 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
     kill "$old" 2>/dev/null; fi
   echo $$ > "$pidf"
   trap 'unlock "$LOCK"; unlock "$H/.fetch.lock"; curunlock; [ "$(cat "$pidf" 2>/dev/null)" = "$$" ] && rm -f "$pidf"' EXIT; trap 'exit 0' TERM INT
+  # The session it would wake: if that is gone, stop, and leave any prompt from the dashboard for the next session. Not on Git Bash,
+  # where kill can't see a Windows pid.
+  par=${CLAUDE_PID:-$PPID}; case $(uname -s) in MINGW*|MSYS*|CYGWIN*) par=;; esac
   # Claude Code enforces the hook's timeout on an asyncRewake hook (12 h in hooks.json), and nothing restarts the watcher
   # until the next Stop or SessionStart: it has to outlive a night of waiting for a verdict.
   end=$(( $(now) + ${HK_WATCH_MAX:-43000} ))
@@ -1109,8 +1146,16 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
   while [ "$(now)" -lt $end ]; do
     iv=${HK_WATCH_INTERVAL:-}; if [ -z "$iv" ]; then iv=$(cfg watch_every); late && iv=5; fi
     [ -n "$nextiv" ] && { iv=$nextiv; nextiv=; }
-    sleep "$iv"   # first: lets the session-start sync / the finished turn settle
+    # first wait (it lets the session-start sync or the finished turn settle), a second at a time: a prompt from the dashboard
+    # wakes the agent within a second, and the heartbeat tells the dashboard there is a session to wake
+    w=0; while [ $w -lt "$iv" ]; do sleep 1; w=$((w + 1)); : > "$H/.hh/agent/watching"
+      [ -z "$par" ] || kill -0 "$par" 2>/dev/null || { rm -f "$H/.hh/agent/watching"; exit 0; }
+      set -- "$H"/.hh/inbox/*.txt; [ -e "$1" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $((SECONDS - born)) -ge "$hold" ] && break; done
     [ "$(cat "$pidf" 2>/dev/null)" = "$$" ] || exit 0   # superseded by a newer watcher
+    # The human's prompt (not counted against wake_cap), only between turns: a wake during a turn reaches the model beside a tool's
+    # result, where it reads as tool output and is rightly refused (checked live). During a turn it waits for this turn's Stop.
+    set -- "$H"/.hh/inbox/*.txt
+    if [ -e "$1" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $((SECONDS - born)) -ge "$hold" ] && m=$(inbox_take); then : > "$H/.hh/agent/busy"; printf '%s\n' "$m" | capc 9000; exit 2; fi
     # one fetch per interval for the whole clone: another session's hooks, another watcher or the dashboard may just have done it
     lf=$(rf "$H/.fetched" 0); case $lf in ''|*[!0-9]*) lf=0;; esac
     if [ $(( $(now) - lf )) -ge "$iv" ] && trylock "$H/.fetch.lock"; then now > "$H/.fetched"; fetch; unlock "$H/.fetch.lock"; fi
@@ -2131,9 +2176,14 @@ session-start) # SessionStart hook: where the plugin lives, rules, clock, team n
   norules=0; [ "${1:-}" = --no-rules ] && norules=1   # hooks.json: the rules arrive through their own hooks (hk rules core|team|memory), each under the 10,000-character cap
   src=""; [ -t 0 ] || src=$(tmo 2 cat | tr '\n' ' ' | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')
   case $src in startup|clear) rm -f "$H/.warned" "$H/.collide-ok";; esac   # a new session: the once-only refusals (collision, config protection) apply again
+  [ -d "$H/.hh/agent" ] || mkdir -p "$H/.hh/agent" 2>/dev/null   # busy / idle / watching: what the dashboard says about this agent
+  [ "$src" = compact ] || bash "$SELF" ui --auto >/dev/null 2>&1   # the dashboard opens with the session (once: not again while it runs)
   { [ $norules = 1 ] || bash "$SELF" rules
     [ "$CODEX" = 1 ] && echo "CODEX: the harness's commands are this plugin's skills (/hackathon:claim is the skill claim). hk is bash .hackathon/bin/hk when it isn't on your PATH. A helper agent the rules name (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout) is a subagent you start with the output of hk role <name> as its instructions; if you can't start one, do that work yourself, following that brief. Claude model names stand for yours: Opus your strongest, Sonnet your default, Haiku your fastest. Nothing wakes an idle Codex session: team events reach you with your next prompt or tool call."
     clock_line
+    # a prompt sent while no session ran: in Claude Code the session's watcher hands it over within a second, as a wake (a turn of
+    # its own; session-start context starts no turn, checked live). Where nothing can wake the agent, it comes with the context.
+    [ "$src" = compact ] || { [ "$DEVIN" != 1 ] && [ "$CODEX" != 1 ] && [ "$(cfg wake)" != off ]; } || { set -- "$H"/.hh/inbox/*.txt; [ -e "$1" ] && inbox_take && echo; }
     away=0; [ "$src" != compact ] && inited && [ -f "$H/.seen" ] && [ -n "$(find "$H/.seen" -mmin +30 2>/dev/null)" ] && away=1
     [ "$src" = compact ] || bash "$SELF" sync --hook
     if [ "$src" != compact ]; then lw=0; for d in "$H"/fleet/*/; do [ -e "${d}.git" ] && lw=$((lw + 1)); done
@@ -2421,9 +2471,9 @@ mcp) # the board as an MCP server on stdio (bin/mcp.js): typed tools for any age
 
 ui) # the dashboard (bin/ui.js): a local page with the clock, the board, the feed and buttons. This machine only; costs no tokens.
   [ -d "$H" ] || die "hk: no .hackathon here (run /hackathon:setup first)"
-  uf=$H/.ui; sub=open; port=; app=0; noopen=${HK_NO_OPEN:-}
+  uf=$H/.ui; sub=open; port=; app=0; noopen=${HK_NO_OPEN:-}; auto=0
   uu="usage: hk ui [--app] [--no-open] [--port N] | url | status | stop"
-  while [ $# -gt 0 ]; do case $1 in stop|status|url|open) sub=$1;; --app) app=1;; --no-open) noopen=1;; --port) port=${2:-}; [ $# -gt 1 ] && shift;; *) die "$uu";; esac; shift; done
+  while [ $# -gt 0 ]; do case $1 in stop|status|url|open) sub=$1;; --app) app=1;; --no-open) noopen=1;; --auto) auto=1;; --port) port=${2:-}; [ $# -gt 1 ] && shift;; *) die "$uu";; esac; shift; done
   ui_get(){ sed -n "s/.*\"$1\":\"\{0,1\}\([A-Za-z0-9]*\)\"\{0,1\}.*/\1/p" "$uf" 2>/dev/null | head -n1; }
   # Is it running? Ask it, over bash's own /dev/tcp. Not kill -0 on its pid: Node reports a Windows pid, which Git Bash's kill
   # doesn't know, so there the dashboard counted as "didn't start" while it was serving.
@@ -2450,6 +2500,14 @@ ui) # the dashboard (bin/ui.js): a local page with the clock, the board, the fee
     status) if ui_up; then echo "dashboard: running at http://127.0.0.1:$(ui_get port)/ (hk ui opens it; hk ui stop ends it)"; else echo "dashboard: not running (hk ui starts it)"; fi; exit 0;;
     url) ui_up || die "dashboard isn't running: hk ui starts it"; ui_url; exit 0;;
   esac
+  if [ "$auto" = 1 ]; then   # from session start: open it once, when someone at this machine can look at it. Never waits for it.
+    [ "$(cfg ui_auto)" = on ] && [ -z "$noopen" ] && [ -z "${CI:-}" ] && [ -z "${SSH_CONNECTION:-}" ] || exit 0
+    case ${CLAUDE_CODE_ENTRYPOINT:-} in sdk*) exit 0;; esac   # headless (claude -p, the Agent SDK): nobody is looking
+    command -v node >/dev/null 2>&1 || exit 0
+    ui_up && exit 0   # already running: the page is open or a click away (hk ui)
+    rm -f "$uf"; nohup node "$(np "$PLUGIN/bin/ui.js")" --root "$(np "$ROOT")" --hk "$(np "$SELF")" --port 4747 --open > "$H/.ui.log" 2>&1 </dev/null &
+    exit 0
+  fi
   command -v node >/dev/null 2>&1 || die "hk ui needs Node.js (nodejs.org)"
   if ! ui_up; then rm -f "$uf"; case $port in ''|*[!0-9]*) port=4747;; esac
     if command -v nohup >/dev/null 2>&1; then nohup node "$(np "$PLUGIN/bin/ui.js")" --root "$(np "$ROOT")" --hk "$(np "$SELF")" --port "$port" > "$H/.ui.log" 2>&1 </dev/null &
