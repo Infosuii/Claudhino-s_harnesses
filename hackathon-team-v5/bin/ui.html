@@ -272,6 +272,88 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
 #said.bad { background: var(--design-danger-bg); color: var(--design-text); border: 1px solid var(--design-danger); }
 #said button { float: right; margin: -3px -6px 4px 12px; background: transparent; border-color: currentColor; color: inherit; padding: 1px 8px; }
 </style>
+<!-- cockpit -->
+<style>
+.cockpit .bar { align-items: center; }
+.cockpit :is(.c-next, .c-time, .c-team, .c-health, .c-demo-pitch, .c-scores) > h2 { font-size: 15px; }
+.cockpit .c-next { grid-column: span 7; display: flex; flex-direction: column; padding: 17px 20px; }
+.cockpit .c-time { grid-column: span 5; }
+.cockpit :is(.c-team, .c-health, .c-demo-pitch) { grid-column: span 4; }
+.cockpit .c-scores { grid-column: span 12; }
+.cockpit .c-next > h2 code { font-size: 12px; color: var(--design-text-muted); font-weight: 400; }
+.next-main { font: 500 clamp(26px, 2.5vw, 38px)/1.12 var(--design-font-display); overflow-wrap: anywhere; }
+.next-detail { white-space: pre-line; overflow-wrap: anywhere; margin-top: 8px; color: var(--design-text-muted); }
+.next-warning { margin-top: auto; padding-top: 16px; }
+.next-warning p, .hard-stop { border-left: 3px solid var(--design-danger); background: var(--design-danger-bg); padding: 8px 10px; overflow-wrap: anywhere; }
+.hard-stop { font-weight: 700; margin: 10px 0 0; }
+.cockpit .big { font-size: clamp(30px, 3vw, 44px); }
+.wall-ribbon { display: flex; position: relative; height: 6px; margin: 13px 0 10px; background: var(--design-accent-soft); border-radius: 2px; }
+.wall-ribbon span { background: var(--design-accent); border-radius: 2px; }
+.wall-ribbon b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--design-text); }
+.c-time.is-stopped .wall-ribbon { background: var(--design-danger-bg); }
+.c-time.is-stopped .wall-ribbon span, .c-time.is-stopped .wall-ribbon b { background: var(--design-danger); }
+.milestones { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 8px; }
+.milestones li { border-left: 2px solid var(--design-border); padding-left: 7px; line-height: 1.2; }
+.milestones strong { display: block; font-size: 13px; font-weight: 600; }
+.milestones span { font-size: 12px; color: var(--design-text-muted); }
+.milestones .past { border-color: var(--design-accent-mid); }
+.milestones .due { border-color: var(--design-danger); }
+.health-group { margin: 0; padding: 6px 0; border-color: var(--design-border); }
+.health-group:first-child { border-top: 0; padding-top: 0; }
+.health-group summary { color: var(--design-text); font-weight: 600; }
+.health-group summary span { color: var(--design-text-muted); font-weight: 400; }
+.health-rows { max-height: 154px; overflow: auto; scrollbar-gutter: stable; }
+.check-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; gap: 6px; margin-top: 6px; font-size: 13px; }
+.check-row b { color: var(--design-accent); font-size: 12px; }
+.check-row .fix, .problem { color: var(--design-danger); }
+.check-row p, .check-row code { overflow-wrap: anywhere; }
+.check-row code { display: block; background: var(--design-surface-2); margin-top: 3px; padding: 3px 5px; white-space: pre-wrap; font-size: 12px; }
+.check-row button { padding: 2px 6px; }
+.rehearsal { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.rehearsal output { font: 500 31px/1 var(--design-font-display); min-width: 2.15em; margin-right: 3px; }
+.rehearsal button { padding: 3px 7px; }
+.pitch-list, .team-blocks ul { list-style: none; padding: 0; margin: 0; }
+.pitch-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 8px; padding: 4px 0; border-top: 1px solid var(--design-border); }
+.pitch-list li > :last-child:is(p) { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.pitch-list .done { color: var(--design-accent); }
+.team-cockpit > div { padding: 5px 0; line-height: 1.3; }
+.team-cockpit .who, .team-cockpit .sub { overflow-wrap: anywhere; }
+.team-cockpit .sub { grid-column: auto; }
+.team-cockpit .assignment { grid-column: 2; grid-row: 1; text-align: right; color: var(--design-text-muted); overflow-wrap: anywhere; }
+.team-cockpit .last-event { grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-blocks { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--design-border); overflow-wrap: anywhere; }
+.team-blocks h3 { font-size: 13px; color: var(--design-danger); }
+.team-blocks li + li { margin-top: 4px; }
+.score-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.score { background: var(--design-surface-2); border-radius: var(--design-radius-control); padding: 9px 11px; min-width: 0; overflow-wrap: anywhere; }
+.score h3 { font-size: 12px; font-weight: 600; }
+.score-main { font: 500 25px/1.16 var(--design-font-display); margin: 2px 0; }
+.score-trend { color: var(--design-accent); font-size: 12px; margin-left: 7px; }
+.score .note { display: block; }
+.wall .grid > :not(.c-next, .c-time, .c-team), .wall .tools > :not(#wallToggle), .wall #brand, .wall #said { display: none !important; }
+.wall { max-width: 1800px; padding: 24px clamp(16px, 2.6vw, 50px); }
+.wall .grid { gap: 16px; }
+.wall .card { padding: 19px 22px; }
+.wall :is(.c-next, .c-time, .c-team) > h2 { font-size: clamp(19px, 1.65vw, 28px); }
+.wall .c-next h2 code, .wall .c-time h2 small { display: none; }
+.wall .next-main { font-size: clamp(32px, 4.5vw, 76px); }
+.wall .big { font-size: clamp(38px, 5.5vw, 86px); }
+.wall :is(.big small, .next-detail, .next-warning, .hard-stop, .team-cockpit .sub, .team-blocks, .team-blocks h3) { font-size: clamp(16px, 1.52vw, 27px); }
+.wall .milestones strong, .wall .milestones span { font-size: clamp(15px, 1.25vw, 23px); }
+.wall .c-team { grid-column: span 12; }
+.wall .team-cockpit { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; }
+.wall .team-cockpit > div { font-size: clamp(20px, 2vw, 34px); padding: 8px 0; border-top: 1px solid var(--design-border); }
+.wall .team-cockpit .last-event { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+.wall .pitch { font-size: clamp(18px, 1.25vw, 24px); }
+@media (max-width: 980px) {
+  .cockpit :is(.c-next, .c-time, .c-team, .c-health, .c-demo-pitch) { grid-column: span 6; }
+  .wall .c-team, .cockpit .c-demo-pitch { grid-column: span 12; }
+}
+@media (max-width: 720px) {
+  .score-grid, .wall .team-cockpit { grid-template-columns: 1fr; }
+}
+</style>
+<!-- /cockpit -->
 </head>
 <body class="phase-none">
 <header class="bar">
@@ -284,10 +366,21 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
     <button id="addopen">Add a task</button>
     <button id="setopen" aria-haspopup="dialog">Settings</button>
     <button id="theme" class="plain">Dark</button>
+<!-- cockpit -->
+    <button id="wallToggle" type="button" aria-pressed="false">Projector mode</button>
+<!-- /cockpit -->
   </div>
 </header>
 
 <main class="grid">
+<!-- cockpit -->
+  <section class="card c-next" id="cockpitNext" aria-labelledby="h-next">
+    <h2 id="h-next">Next action <code>hk next</code></h2>
+    <p class="next-main" id="nextMain" role="status">Reading the board…</p>
+    <p class="next-detail" id="nextDetail" hidden></p>
+    <div class="next-warning" id="nextWarning" hidden><p id="warningText"></p></div>
+  </section>
+<!-- /cockpit -->
   <section class="card c-time" aria-labelledby="h-time">
     <h2 id="h-time">Time left <small id="tz">times are local</small></h2>
     <p class="big" id="left"></p>
@@ -304,6 +397,30 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
     <h2 id="h-team">Team</h2>
     <div class="rows" id="team"></div>
   </section>
+
+<!-- cockpit -->
+  <section class="card c-health" id="cockpitHealth" aria-labelledby="h-health">
+    <h2 id="h-health">Health <button type="button" id="healthRefresh">Refresh</button></h2>
+    <div class="check-stack" id="healthChecks" aria-live="polite">Checking team and sponsor readiness…</div>
+  </section>
+
+  <section class="card c-demo-pitch" id="cockpitDemo" aria-labelledby="h-demo-pitch">
+    <h2 id="h-demo-pitch">Demo and pitch <small>Rehearsal timer</small></h2>
+    <div class="rehearsal">
+      <output id="rehearsalTime" aria-label="Rehearsal time left" aria-live="off">3:00</output>
+      <button type="button" id="rehearsalStart">Start</button>
+      <button type="button" id="rehearsalPause" disabled>Pause</button>
+      <button type="button" id="rehearsalReset">Reset</button>
+      <button type="button" id="rehearsalLog">Log rehearsal</button>
+    </div>
+    <ul class="pitch-list" id="pitchChecks"></ul>
+  </section>
+
+  <section class="card c-scores" id="cockpitScores" aria-labelledby="h-scores">
+    <h2 id="h-scores">Scores</h2>
+    <div class="score-grid" id="scores"></div>
+  </section>
+<!-- /cockpit -->
 
   <section class="card c-usage" aria-labelledby="h-usage">
     <h2 id="h-usage">Usage <small id="usageTotal"></small></h2>
@@ -411,6 +528,8 @@ const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) for (const k in props) { if (k === 'class') e.className = props[k]; else if (k === 'on') for (const ev in props.on) e.addEventListener(ev, props.on[ev]); else if (props[k] !== undefined && props[k] !== false) e.setAttribute(k, props[k]); }
   for (const k of kids) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
 let S = null, tab = 'log', flt = 'all', sel = '', hoId = '', busy = false, live = false, hoverUsage = '';
+const cockpitMarkup = !!$('cockpitNext');
+let cockpit = cockpitMarkup, wall = cockpit && new URLSearchParams(location.search).get('view') === 'wall';
 const svg = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
 const dur = m => m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
@@ -427,6 +546,7 @@ function said(text, kind) {
 // every button runs one hk command. While it runs the button says so; the outcome is said in hk's own words:
 // done, saved here but not pushed (exit 2), or refused.
 async function hk(args, opt) {
+  if (wall) return null;
   opt = opt || {}; if (opt.ask && !confirm(opt.ask)) return null; if (busy) return null; busy = true;
   const b = opt.btn, was = b && b.textContent; if (b) { b.disabled = true; if (opt.doing) b.textContent = opt.doing; }
   try {
@@ -455,9 +575,13 @@ const cardParts = ref => { const o = {}; let rest = [];
   o.rest = rest.join('; '); return o; };
 
 function renderTop(s) {
-  $('project').textContent = s.project + (s.me ? ', @' + s.me : ''); $('pitch').textContent = s.pitch || '';
+  $('project').textContent = s.project + (s.me ? ', @' + s.me : ''); $('pitch').textContent = s.cockpit?.pitch || s.pitch || '';
   const c = s.clock; document.body.className = 'phase-' + c.phase;
+  document.body.classList.toggle('cockpit', cockpit);
+  document.body.classList.toggle('wall', wall);
   document.title = (c.minsLeft !== null && c.minsLeft > 0 ? dur(c.minsLeft) + ' left, ' : '') + s.project + ' | Claudhino';
+  if (cockpit) return renderCockpitTime(s);
+  $('ribbon').closest('section').classList.remove('is-stopped');
   const words = { build: 'building', polish: 'finish what is open, then polish', freeze: 'feature freeze: demo bugs, README, submission', over: 'the deadline has passed: only submit', none: '' };
   const l = $('left'); l.textContent = '';
   if (c.minsLeft === null) l.append(el('small', { style: 'margin:0' }, 'No deadline set'));
@@ -497,7 +621,10 @@ function renderProgress(s) {
   return n;
 }
 function renderTeam(s) {
+  if (cockpit) return renderCockpitTeam(s);
   const t = $('team'); t.textContent = '';
+  t.classList.remove('team-cockpit');
+  $('teamBlocks')?.remove();
   if (!s.people.length) t.append(el('p', { class: 'empty' }, 'Nobody has joined the board yet. Teammates run the harness setup in their clone.'));
   const mine = (s.people.find(p => p.name === '@' + s.me) || {}).ver || '', mm = v => String(v || '0.0').split('.').slice(0, 2).join('.');
   for (const p of s.people) t.append(el('div', null, el('span', null, dot(p.stale ? '' : 'good'), el('span', { class: 'who' }, p.name), p.name === '@' + s.me ? ' (you)' : '', p.name === s.orch ? el('span', { class: 'badge' }, 'orchestrator') : null), el('span', { class: 'when' }, ago(p.ageMin)),
@@ -686,7 +813,14 @@ function renderModes(s) {
   if (s.guard.length) { $('guardN').textContent = s.guard.length + ' recent'; const g = $('guard'); g.textContent = '';
     for (const x of s.guard.slice().reverse()) g.append(el('li', null, el('time', null, x.at ? hm(x.at) : ''), el('span', { class: 'verb' }, x.decision === 'deny' ? 'refused' : 'asked'), x.what)); }
 }
-function render(s) { S = s; renderTop(s); renderConn(s); const n = renderProgress(s); renderTeam(s); renderNeeds(s); const list = renderQueue(s, n); renderInspector(s, list); if (list.length) renderQueue(s, n); renderFeed(s); renderUsage(s); renderAgent(s); renderModes(s); renderSettings(s, true); }
+function render(s) {
+  S = s; setCockpit(!!s.cockpit); renderTop(s); renderConn(s); renderTeam(s);
+  if (cockpit) { renderCockpitPanels(s); loadCockpitChecks(); }
+  if (wall) return;
+  const n = renderProgress(s); renderNeeds(s); const list = renderQueue(s, n);
+  renderInspector(s, list); if (list.length) renderQueue(s, n);
+  renderFeed(s); renderUsage(s); renderAgent(s); renderModes(s); renderSettings(s, true);
+}
 
 // ---- controls that stay on the page between updates
 $('sync').onclick = e => hk(['sync'], { btn: e.currentTarget, doing: 'Fetching' });
@@ -702,7 +836,7 @@ const HINT = { log: 'BLOCKED on the Stripe test key', ask: 'Which port does the 
 const askText = $('askText'), grow = () => { askText.style.height = 'auto'; askText.style.height = Math.min(askText.scrollHeight, 160) + 'px'; };
 askText.addEventListener('input', grow);
 askText.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); } });
-$('ask').onsubmit = async e => { e.preventDefault(); const text = askText.value.trim(); if (!text || busy) return;
+$('ask').onsubmit = async e => { e.preventDefault(); const text = askText.value.trim(); if (!text || busy || wall) return;
   const b = $('ask').querySelector('button'); busy = true; b.disabled = true;
   try { const to = $('askTo').hidden ? '' : $('askTo').value;
     if (to) { busy = false; const j = await hk(['direct', to, text], { btn: b, doing: 'Sending' }); busy = true; if (j && j.code !== 1) { askText.value = ''; grow(); } return; }
@@ -855,11 +989,282 @@ $('setSave').onclick = async e => {
   if (r && r.code !== 1) { draft = {}; draftBase = {}; renderSettings(S); } };
 applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
+// Cockpit panels share the board stream. Each command has its own response and can fail independently.
+const checks = new Map(), checkRequests = new Map(), lastCheck = new Map();
+const healthSources = { team: 'Team readiness', sponsor: 'Sponsor code', kit: 'Sponsor keys' };
+const healthKeys = () => Object.keys(healthSources).filter(key => key !== 'kit' || S?.cockpit?.kit);
+let lastQuick = -Infinity;
+function loadCockpitChecks() {
+  if (!cockpit || !S?.cockpit || document.hidden) return;
+  if (performance.now() - lastQuick >= 5000) {
+    lastQuick = performance.now();
+    for (const key of ['next', 'pitch']) loadCockpitCheck(key);
+  }
+  for (const key of healthKeys()) if (!lastCheck.has(key)) loadCockpitCheck(key);
+}
+function loadCockpitCheck(key) {
+  if (checkRequests.has(key)) return checkRequests.get(key);
+  lastCheck.set(key, Date.now());
+  const p = fetch('/api/cockpit/' + key, { headers: { 'X-HK-Token': T } })
+    .then(r => r.ok ? r.json() : { status: 'unavailable' })
+    .catch(() => ({ status: 'unavailable' }))
+    .then(result => {
+      const changed = JSON.stringify(checks.get(key)) !== JSON.stringify(result);
+      checks.set(key, result);
+      if (!changed || !cockpit || !S?.cockpit) return;
+      if (key === 'next') renderNext(S);
+      else if (key === 'pitch') renderPitch(S);
+      else { renderHealth(); renderNext(S); }
+    }).finally(() => checkRequests.delete(key));
+  checkRequests.set(key, p);
+  return p;
+}
+
+const HARD_STOP = 'HARD STOP: only fixes for a red demo';
+const featureStop = s => s.clock.deadline !== null && Math.trunc((s.clock.deadline - s.now) / 60000) <= s.cockpit.freezeAt;
+function renderNext(s) {
+  const result = checks.get('next'), main = $('nextMain'), detail = $('nextDetail');
+  const lines = (result?.out || '').split(/\r?\n/).filter(Boolean);
+  const primary = lines.find(l => /^(?:NEXT|NOTHING CLAIMABLE):/.test(l)) || lines[0] || '';
+  const action = /^NEXT: (hk claim \S+)(.*)$/.exec(primary);
+  const none = /^NOTHING CLAIMABLE:\s*(.*)$/.exec(primary);
+  main.textContent = action ? action[1] : none ? 'Nothing claimable' : primary || (result ? 'Next action unavailable' : 'Reading the board…');
+  const context = action ? action[2].trim() : none ? none[1] : '';
+  if (wall && none && featureStop(s)) detail.textContent = s.demo?.state === 'red' ? 'Add a fix-* task for the failing demo step.' : '';
+  else detail.textContent = [context, ...(!wall ? lines.filter(l => l !== primary) : [])].filter(Boolean).join('\n')
+    || (result?.status === 'unavailable' ? 'Try hk next in your terminal.' : '');
+  detail.hidden = !detail.textContent;
+  const c = s.cockpit, claim = c.blocked.find(t => t.claim);
+  const fixes = ['kit', 'team', 'sponsor'].filter(k => k !== 'kit' || c.kit)
+    .flatMap(k => checks.get(k)?.rows || []).filter(row => row.status === 'FIX');
+  const fix = fixes.find(row => /^(model|deploy)$/.test(row.label)) || fixes[0];
+  let warning = '';
+  if (s.clock.deadline !== null && s.now >= s.clock.deadline) warning = 'Deadline passed. Submit now.';
+  else if (s.demo?.state === 'red') warning = 'Last demo check RED' + (s.demo.text ? ' · ' + s.demo.text : '') + '. Run /hackathon:demo-check after the fix.';
+  else if (featureStop(s)) warning = HARD_STOP;
+  else if (s.modes.profile === 'qualifier' && c.start !== null && s.now >= c.start + 36e5 && !c.pitch) warning = 'Idea lock passed. Pick from the shortlist with /hackathon:kickoff.';
+  else if (s.modes.profile === 'qualifier' && c.start !== null && s.now >= c.start + 3 * 36e5 && !c.demo.firstGreen) warning = 'Vertical slice is late. Get one flow working and run /hackathon:demo-check.';
+  else if (claim) warning = 'Blocked claim ' + claim.id + (claim.owner === '-' ? '' : ' · ' + claim.owner) + '. Needs a human.';
+  else if (c.demo.firstGreen && !c.demo.recorded) warning = 'First DEMO GREEN is in. Record the backup video with sound.';
+  else if (fix) warning = 'Health FIX · ' + fix.label + '. ' + (fix.retry ? fix.detail : fix.fix);
+  $('warningText').textContent = warning;
+  $('nextWarning').hidden = !warning;
+}
+
+function renderCockpitTime(s) {
+  const c = s.cockpit, end = s.clock.deadline, stopped = featureStop(s), r = $('ribbon'), l = $('left');
+  $('tz').textContent = 'Local times';
+  l.replaceChildren();
+  if (end === null) l.append(el('small', { style: 'margin:0' }, 'No deadline set'));
+  else {
+    const mins = Math.max(0, Math.ceil((end - s.now) / 60000));
+    const phase = !mins ? 'Deadline passed' : stopped ? 'Feature stop' : mins <= c.polishAt ? 'Polishing' : 'Building';
+    l.append(dur(mins), el('small', null, phase));
+  }
+  r.className = ''; r.removeAttribute('role'); r.removeAttribute('aria-label');
+  r.replaceChildren();
+  r.closest('section').classList.toggle('is-stopped', stopped);
+  const milestones = [];
+  if (s.modes.profile === 'qualifier' || c.start !== null) {
+    milestones.push(['Idea lock (+1h)', c.start === null ? null : c.start + 36e5],
+      ['Vertical slice (+3h)', c.start === null ? null : c.start + 3 * 36e5]);
+  }
+  if (end !== null) milestones.push(['Polish', end - c.polishAt * 60000], ['Feature stop / freeze', end - c.freezeAt * 60000], ['Demo / deadline', end]);
+  if (end !== null) {
+    const start = Math.min(c.start ?? s.clock.start ?? end - 24 * 36e5, end - (Math.max(c.polishAt, c.freezeAt) + 60) * 60000);
+    const pos = Math.max(0, Math.min(100, (s.now - start) * 100 / (end - start)));
+    r.append(el('div', { class: 'wall-ribbon', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pos + '%' }), el('b', { style: 'left:' + pos + '%' })));
+  }
+  milestones.sort((a, b) => (a[1] ?? -Infinity) - (b[1] ?? -Infinity));
+  const current = s.now < (end ?? Infinity) ? milestones.filter(([, at]) => at !== null && at <= s.now).at(-1) : null;
+  if (milestones.length) r.append(el('ol', { class: 'milestones' }, ...milestones.map(m => {
+    const [label, at] = m, when = at === null ? 'Set .hackathon/start' : hm(at) + (new Date(at).toDateString() === new Date(s.now).toDateString() ? '' : ' ' + new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
+    const status = m === current ? 'Now' : at === null ? '' : s.now < at ? 'Upcoming' : 'Past';
+    return el('li', { class: status === 'Now' ? 'due' : status.toLowerCase() }, el('strong', null, label), el('span', null, when + (status ? ' · ' + status : '')));
+  })));
+  if (end === null) r.append(el('p', { class: 'note' }, 'Set .hackathon/deadline to your event deadline.'));
+  if (stopped) r.append(el('p', { class: 'hard-stop' }, HARD_STOP));
+}
+
+function renderCockpitTeam(s) {
+  const t = $('team'), c = s.cockpit, roster = new Map(s.people.map(p => [p.name, p]));
+  for (const name of [s.orch, ...s.tasks.filter(t => t.status !== 'done').map(t => t.owner)]) {
+    if (name?.startsWith('@') && !roster.has(name)) roster.set(name, { name, ageMin: null, stale: true, tasks: s.tasks.filter(t => t.owner === name && t.status !== 'done').map(t => t.id) });
+  }
+  t.classList.add('team-cockpit');
+  t.replaceChildren();
+  $('teamBlocks')?.remove();
+  if (!roster.size) t.append(el('p', { class: 'empty' }, 'Nobody has joined the board yet.'));
+  const people = [...roster.values()].sort((a, b) => Number(b.name === s.orch) - Number(a.name === s.orch));
+  for (const p of people) {
+    const event = Object.hasOwn(c.lastEvent, p.name) ? c.lastEvent[p.name] : null;
+    const assigned = p.tasks.length ? p.tasks.join(', ') : p.name === s.orch ? 'Coordinating' : 'Idle';
+    t.append(el('div', null,
+      el('span', null, dot(p.stale ? '' : 'good'), el('span', { class: 'who' }, p.name),
+        p.name === '@' + s.me && !wall ? ' (you)' : ''),
+      el('span', { class: 'assignment' }, assigned),
+      el('span', { class: 'sub last-event', title: event?.body }, p.name === s.orch ? 'Orchestrator · ' : '',
+        event ? (event.at ? hm(event.at) : event.t + ' UTC') + ' · ' + event.body : 'No event yet',
+        p.ageMin !== null && p.stale ? ' · Inactive' : '')));
+  }
+  if (c.blocked.length) t.after(el('div', { id: 'teamBlocks', class: 'team-blocks' }, el('h3', null, 'Blocked work'),
+    el('ul', null, ...c.blocked.map(b => el('li', null, el('strong', null, b.id), ' · ' + b.reason)))));
+}
+
+function renderHealth() {
+  const box = $('healthChecks');
+  const views = new Map([...box.querySelectorAll('details[data-ready]')].map(d =>
+    [d.dataset.check, { open: d.open, scroll: d.querySelector('.health-rows')?.scrollTop || 0 }]));
+  box.replaceChildren();
+  for (const key of healthKeys()) {
+    const result = checks.get(key), rows = result?.rows || [], fixes = rows.filter(row => row.status === 'FIX');
+    const status = !result ? 'Checking…' : result.status === 'unavailable' ? 'Unavailable' : fixes.length ? fixes.length + ' to fix' : 'OK';
+    const cmd = { team: 'hk team-check', sponsor: 'hk sponsor-check', kit: 'hk kit check' }[key];
+    const group = el('details', { class: 'health-group', 'data-check': key, 'data-ready': result ? '' : undefined },
+      el('summary', null, healthSources[key], ' ', el('span', null, status)));
+    const body = el('div', { class: 'health-rows' });
+    group.open = views.get(key)?.open ?? fixes.length > 0;
+    if (!rows.length) body.append(el('p', { class: 'note' }, result ? 'Try ' + cmd + ' in your terminal.' : 'Running ' + cmd + '.'));
+    for (const row of [...fixes, ...rows.filter(row => row.status === 'OK')]) {
+      const copy = row.fix && el('button', { 'aria-label': 'Copy ' + (row.retry ? 'check' : 'fix') + ' command for ' + row.label, on: { click: async e => {
+        const button = e.currentTarget;
+        try { await navigator.clipboard.writeText(row.fix); button.textContent = 'Copied'; }
+        catch { said('Select and copy the command shown in Health.', 'warn'); }
+      } } }, 'Copy');
+      body.append(el('div', { class: 'check-row' }, el('b', { class: row.status.toLowerCase() }, row.status),
+        el('div', null, el('strong', null, row.label), el('p', { class: 'note' }, row.detail),
+          row.fix ? el('code', null, (row.retry ? 'Recheck: ' : '') + row.fix) : null), copy));
+    }
+    group.append(body); box.append(group); body.scrollTop = views.get(key)?.scroll || 0;
+  }
+}
+
+const scoreDelta = n => (n > 0 ? '+' : n < 0 ? '−' : '') + String(Math.round(Math.abs(n) * 100) / 100);
+function renderScores(scores) {
+  const box = $('scores');
+  box.replaceChildren();
+  for (const [key, label, command] of [['judge', 'Judge score', 'judge-me'], ['polish', 'Polish', 'polish'], ['originality', 'Originality', 'originality']]) {
+    const [latest, prev] = scores[key].slice().reverse();
+    const card = el('article', { class: 'score', 'data-score': key }, el('h3', null, label));
+    if (!latest) card.append(el('p', { class: 'note' }, el('code', null, '/hackathon:' + command)));
+    else {
+      let title, detail, trend;
+      if (key === 'judge') { title = latest.score + '/5'; detail = 'Top gap · ' + latest.gap; trend = prev && scoreDelta(latest.score - prev.score) + ' vs previous'; }
+      if (key === 'polish') { title = latest.before + ' → ' + latest.after + '/100'; detail = latest.fix === 'clean' ? 'Clean' : latest.fix; trend = scoreDelta(latest.after - latest.before) + ' in ' + latest.rounds + (latest.rounds === 1 ? ' round' : ' rounds'); }
+      if (key === 'originality') { title = latest.verdict; detail = latest.idea + ' · ' + latest.overlap; trend = prev && prev.verdict !== latest.verdict ? 'Was ' + prev.verdict : ''; }
+      card.append(el('p', null, el('span', { class: 'score-main' }, title), trend && el('span', { class: 'score-trend' }, trend)), el('p', { class: 'note' }, detail));
+    }
+    box.append(card);
+  }
+}
+
+let slotSeconds = 180, rehearsalLeft = 180000, rehearsalEnd = 0, rehearsalTick = null;
+function renderRehearsal() {
+  if (rehearsalEnd) {
+    rehearsalLeft = Math.max(0, rehearsalEnd - performance.now());
+    if (!rehearsalLeft) stopRehearsal();
+  }
+  const seconds = Math.ceil(rehearsalLeft / 1000);
+  $('rehearsalTime').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  $('rehearsalStart').disabled = !!rehearsalEnd || !rehearsalLeft;
+  $('rehearsalPause').disabled = !rehearsalEnd;
+}
+function stopRehearsal() {
+  rehearsalEnd = 0; clearInterval(rehearsalTick); rehearsalTick = null;
+}
+function renderPitch(s) {
+  const d = s.cockpit.demo, gate = checks.get('pitch');
+  if (slotSeconds !== d.slotSeconds) {
+    if (!rehearsalEnd && rehearsalLeft === slotSeconds * 1000) rehearsalLeft = d.slotSeconds * 1000;
+    slotSeconds = d.slotSeconds;
+  }
+  renderRehearsal();
+  const status = gate?.status === 'unavailable' ? 'Unavailable' : gate?.status === 'fix' ? 'FIX' : gate?.status === 'ok' ? 'OK' : 'Checking…';
+  const greenAt = d.firstGreen ? (d.firstGreen.at ? hm(d.firstGreen.at) : d.firstGreen.t + ' UTC') : '';
+  const row = (label, value, done, detail) => el('li', null, el('span', null, label),
+    el('strong', { class: done ? 'done' : '' }, value), detail ? el('p', { class: 'note' }, detail) : null);
+  $('pitchChecks').replaceChildren(
+    row('First DEMO GREEN', greenAt || 'Pending', !!greenAt),
+    row('Backup video', d.recorded ? 'Recorded' : 'Pending', d.recorded),
+    row('Rehearsals', d.rehearsals ? String(d.rehearsals) + ' logged' : 'Pending', d.rehearsals > 0),
+    row('Q&A sheet', d.qa ? 'Present' : 'Missing', d.qa),
+    row('Pitch gate', status, status === 'OK', status === 'FIX' ? gate.out : status === 'Unavailable' ? 'Try hk pitch-check in your terminal.' : ''));
+}
+
+function renderCockpitPanels(s) {
+  renderNext(s);
+  if (wall) return;
+  if ($('healthChecks').children.length !== healthKeys().length) renderHealth();
+  renderScores(s.cockpit.scores);
+  renderPitch(s);
+}
+function setCockpit(enabled) {
+  if (!cockpitMarkup) return;
+  cockpit = enabled;
+  wall = enabled && new URLSearchParams(location.search).get('view') === 'wall';
+  const toggle = $('wallToggle');
+  for (const id of ['cockpitNext', 'cockpitHealth', 'cockpitDemo', 'cockpitScores', 'wallToggle']) $(id).hidden = !enabled;
+  toggle.textContent = wall ? 'Exit projector mode' : 'Projector mode';
+  toggle.setAttribute('aria-pressed', String(wall));
+  const team = $('team').closest('section'), prog = $('bars').closest('section'), time = $('ribbon').closest('section');
+  if (enabled && prog.previousElementSibling !== $('cockpitScores')) {
+    $('cockpitHealth').before(team);
+    $('cockpitScores').after(prog);
+  } else if (!enabled && time.nextElementSibling !== prog) {
+    time.after(prog);
+    prog.after(team);
+  }
+  if (wall && $('settings').open) $('settings').close();
+}
+if (cockpitMarkup) {
+  setCockpit(true);
+  document.body.classList.add('cockpit');
+  document.body.classList.toggle('wall', wall);
+  $('wallToggle').onclick = () => {
+    const u = new URL(location.href);
+    if (wall) u.searchParams.delete('view'); else u.searchParams.set('view', 'wall');
+    history.replaceState(null, '', u);
+    if (S) render(S); else location.replace(u);
+  };
+  $('healthRefresh').onclick = async e => {
+    if (document.hidden || wall) return;
+    const button = e.currentTarget;
+    button.disabled = true; button.textContent = 'Checking…';
+    await Promise.all(healthKeys().map(loadCockpitCheck));
+    button.textContent = 'Refresh'; button.disabled = false;
+  };
+  $('rehearsalStart').onclick = () => {
+    rehearsalEnd = performance.now() + rehearsalLeft;
+    rehearsalTick = setInterval(() => { if (!document.hidden && !wall) renderRehearsal(); }, 200);
+    renderRehearsal();
+  };
+  $('rehearsalPause').onclick = () => { renderRehearsal(); stopRehearsal(); renderRehearsal(); };
+  $('rehearsalReset').onclick = () => { stopRehearsal(); rehearsalLeft = slotSeconds * 1000; renderRehearsal(); };
+  $('rehearsalLog').onclick = e => hk(['demo', 'rehearsed'], { btn: e.currentTarget, doing: 'Logging…' });
+}
+
 if (!T) said('This page needs the link that hk ui opens. Run hk ui in your terminal.', 'bad');
-else { const es = new EventSource('/api/events?t=' + encodeURIComponent(T));
-  es.onmessage = m => { live = true; try { render(JSON.parse(m.data)); } catch (e) { console.error(e); } };
-  es.onerror = () => { live = false; if (S) renderConn(S); };
-  setInterval(() => { if (!S) return; S.now = Date.now(); if (S.clock.deadline !== null) S.clock.minsLeft = Math.floor((S.clock.deadline - S.now) / 60000); renderTop(S); renderConn(S); }, 10000); }
+else {
+  let es;
+  function connect() {
+    if (es) return;
+    es = new EventSource('/api/events?t=' + encodeURIComponent(T));
+    es.onmessage = m => { live = true; try { render(JSON.parse(m.data)); } catch (e) { console.error(e); } };
+    es.onerror = () => { live = false; if (S) renderConn(S); };
+  }
+  if (!cockpitMarkup || !document.hidden) connect();
+  if (cockpitMarkup) document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { es?.close(); es = null; }
+    else { connect(); if (S?.cockpit && !wall) renderRehearsal(); }
+  });
+  setInterval(() => {
+    if (!S || (cockpitMarkup && document.hidden)) return;
+    S.now = Date.now();
+    if (S.clock.deadline !== null) S.clock.minsLeft = Math.floor((S.clock.deadline - S.now) / 60000);
+    renderTop(S); renderConn(S);
+    if (cockpit) { renderNext(S); loadCockpitChecks(); }
+  }, cockpitMarkup ? 5000 : 10000);
+}
 </script>
 </body>
 </html>
