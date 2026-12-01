@@ -36,6 +36,7 @@ const ENGINE = ['hk', 'hh.js', 'hhw', 'ui.js', 'ui.html', 'mcp.js', 'preflight.j
 function engine(host) {
   for (const f of ENGINE) { const s = path.join(SRC, 'bin', f); put(path.join(ROOT, host, 'bin', f), fs.readFileSync(s), fs.statSync(s).mode & 0o777); }
   for (const d of ['templates', 'agents', 'playbook']) mirror(path.join(SRC, d), path.join(ROOT, host, d));
+  if (fs.existsSync(path.join(SRC, 'bin', 'ext'))) mirror(path.join(SRC, 'bin', 'ext'), path.join(ROOT, host, 'bin', 'ext'));   // teammates' hk extensions
 }
 
 // ---- devin.v1: the engine as it is; the rules with the front matter Devin's rule files carry
