@@ -1,8 +1,6 @@
 // Next.js route handler: POST /api/aws-bedrock {"prompt": "..."} -> {"text": "..."}
 import { askBedrock } from "./client";
 
-export const runtime = "nodejs";
-
 export async function POST(req: Request) {
   try {
     const { prompt } = await req.json().catch(() => ({}));

@@ -1,12 +1,12 @@
-// Next.js route handler for the "items" table: GET /api/supabase -> latest rows; POST {"title": "..."} -> the new row.
+// Next.js route handler for the "items" table: GET /api/supabase[?limit=20] -> latest rows; POST {"title": "..."} -> the new row.
 import { insertRow, listRows } from "./client";
 
-export const runtime = "nodejs";
 const TABLE = "items";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    return Response.json(await listRows(TABLE));
+    const limit = Math.min(100, Number(new URL(req.url).searchParams.get("limit")) || 20); // reading the request keeps it dynamic
+    return Response.json(await listRows(TABLE, limit));
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

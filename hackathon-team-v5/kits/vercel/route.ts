@@ -1,8 +1,6 @@
 // Next.js route handler: POST /api/vercel {"prompt": "...", "model"?: "openai/gpt-5-nano"} -> {"text": "..."}
 import { askGateway } from "./client";
 
-export const runtime = "nodejs";
-
 export async function POST(req: Request) {
   try {
     const { prompt, model } = await req.json().catch(() => ({}));

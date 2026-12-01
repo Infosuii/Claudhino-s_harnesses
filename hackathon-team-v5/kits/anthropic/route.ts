@@ -1,8 +1,6 @@
 // Next.js route handler: POST /api/anthropic {"prompt": "..."} -> {"text": "..."}
 import { askClaude } from "./client";
 
-export const runtime = "nodejs";
-
 export async function POST(req: Request) {
   try {
     const { prompt } = await req.json().catch(() => ({}));

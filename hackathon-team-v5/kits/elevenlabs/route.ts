@@ -1,8 +1,6 @@
 // Next.js route handler: GET /api/elevenlabs?text=Hello -> audio/mpeg. In the page: new Audio("/api/elevenlabs?text=Hello").play()
 import { speak } from "./client";
 
-export const runtime = "nodejs";
-
 export async function GET(req: Request) {
   const text = new URL(req.url).searchParams.get("text")?.slice(0, 1000);
   if (!text) return Response.json({ error: "add ?text=..." }, { status: 400 });

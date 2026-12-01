@@ -2,7 +2,6 @@
 // Runs whatever command it's given in a throwaway VM: keep it behind your own auth or a fixed command list.
 import { runInSandbox } from "./client";
 
-export const runtime = "nodejs";
 export const maxDuration = 120;
 
 export async function POST(req: Request) {

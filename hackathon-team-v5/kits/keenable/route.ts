@@ -1,8 +1,6 @@
 // Next.js route handler: POST /api/keenable {"query": "..."} -> {"results": [{title, url, snippet}]}
 import { keenableSearch } from "./client";
 
-export const runtime = "nodejs";
-
 export async function POST(req: Request) {
   try {
     const { query } = await req.json().catch(() => ({}));

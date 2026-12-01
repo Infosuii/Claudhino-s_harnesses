@@ -77,8 +77,9 @@ class Schedule {
   end(t) { return Math.max(t, this.free - GAP) + TAIL; }
 }
 function plan(steps, durs) { // offline estimate, with typical action times
-  const s = new Schedule(); let t = 0, i = 0;
+  const s = new Schedule(); let t = 0, i = 0, first = true; // the clock starts when the first page has loaded, as in a real run
   for (const st of steps) {
+    if (st.verb === 'goto' && first) { first = false; continue; }
     if (st.verb === 'say') t = s.say(t, durs[i++] || 0, st.text);
     else if (st.verb === 'wait') t += st.seconds;
     else t += st.verb === 'goto' ? 2 : st.verb === 'click' ? 1 : st.verb === 'type' ? 0.8 + st.text.length * 0.05 : 0.3;

@@ -2,8 +2,6 @@
 // Price and product are set here on the server: never trust an amount sent by the browser.
 import { createCheckout } from "./client";
 
-export const runtime = "nodejs";
-
 export async function POST(req: Request) {
   try {
     const origin = new URL(req.url).origin;

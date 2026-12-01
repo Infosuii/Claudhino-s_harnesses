@@ -1,8 +1,6 @@
 // Next.js route handler: POST /api/creem {"email"?: "..."} -> {"url": "<Creem checkout>"}; send the browser there.
 import { createCheckout } from "./client";
 
-export const runtime = "nodejs";
-
 export async function POST(req: Request) {
   try {
     const { email } = await req.json().catch(() => ({}));

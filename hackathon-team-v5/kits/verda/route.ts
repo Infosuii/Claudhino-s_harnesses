@@ -1,8 +1,6 @@
 // Next.js route handler: POST /api/verda {"prompt": "..."} -> {"text": "..."}
 import { askVerda } from "./client";
 
-export const runtime = "nodejs";
-
 export async function POST(req: Request) {
   try {
     const { prompt } = await req.json().catch(() => ({}));
