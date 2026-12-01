@@ -61,12 +61,14 @@
 # Hooks        session-start, rules, peek, prompt, posttool, pretool, watch (exit 2 = wake), permit,
 #              autostop, contract, _cost, _beat, _bgfetch, _post, _mergeboard
 #
+# Extensions  any executable bin/ext/<name> runs as `hk <name>` with HK_BIN, HK_PLUGIN, HK_ROOT, HK_DIR set (built-ins win)
+#
 # Exit codes: 0 ok, 1 refused/failed (nothing changed remotely), 2 saved locally but NOT pushed.
 set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.11.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.11.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -2607,5 +2609,12 @@ next) need; [ -f "$WT/TASKMETA.md" ] || { lock; ensure_layout; unlock "$LOCK"; }
 
 digest) need; digest "$@" ;;
 
-*) sed -n '2,/^# Exit codes/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+*) # extensions: an executable bin/ext/<name> is `hk <name>` (built-ins always win: they matched above). A teammate adds a
+   # command as a new file, never by editing hk. The name check keeps paths out.
+   x=$PLUGIN/bin/ext/$CMD
+   case $CMD in ''|*[!a-z0-9-]*|-*) x=;; esac
+   if [ -n "$x" ] && [ -f "$x" ] && [ -x "$x" ]; then
+     HK_BIN=$SELF HK_PLUGIN=$PLUGIN HK_ROOT=$ROOT HK_DIR=$H; export HK_BIN HK_PLUGIN HK_ROOT HK_DIR; exec "$x" "$@"
+   fi
+   sed -n '2,/^# Exit codes/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

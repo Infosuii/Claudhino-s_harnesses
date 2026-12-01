@@ -2276,4 +2276,21 @@ has "...in .git/info/exclude as well as .gitignore" "$(cat "$T/dg/.git/info/excl
 rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"
 has "the planner reads seeds, deep dives only when shortlisted, never pastes bank text" "$(cat "$HARN/agents/planner.md")" "read a deep dive only for an idea you actually shortlist"
 
+echo "# extension seam: bin/ext/<name> is hk <name>"
+EXT=$HARN/bin/ext; mkd=; [ -d "$EXT" ] || { mkdir -p "$EXT"; mkd=1; }
+printf '#!/bin/sh\necho "EXT $HK_BIN|$HK_PLUGIN|$HK_ROOT|$HK_DIR|$*"\n' > "$EXT/zz-test-ext"; chmod +x "$EXT/zz-test-ext"
+printf '#!/bin/sh\necho SHADOW\n' > "$EXT/status"; chmod +x "$EXT/status"
+printf '#!/bin/sh\necho NOEXEC\n' > "$EXT/zz-noexec"
+xo=$(cd "$T/v5b" && bash "$HARN/bin/hk" zz-test-ext a "b c" 2>&1)
+has "an ext runs with its arguments" "$xo" "|a b c"
+has "...and HK_BIN, HK_PLUGIN, HK_ROOT, HK_DIR set" "$xo" "/bin/hk|$(cd "$HARN" && pwd -P)|$(cd "$T/v5b" && pwd -P)|$(cd "$T/v5b" && pwd -P)/.hackathon|"
+hasnt "a built-in can't be shadowed" "$(cd "$T/v5b" && bash "$HARN/bin/hk" status 2>&1)" "SHADOW"
+hasnt "a non-executable file is ignored" "$(cd "$T/v5b" && bash "$HARN/bin/hk" zz-noexec 2>&1)" "NOEXEC"
+(cd "$T/v5b" && bash "$HARN/bin/hk" ../ext/zz-test-ext >/dev/null 2>&1); eq "a path is refused (usage, exit 1)" "$?" 1
+(cd "$T/v5b" && bash "$HARN/bin/hk" no-such-ext >/dev/null 2>&1); eq "an unknown name still prints the usage, exit 1" "$?" 1
+rm -f "$EXT/zz-test-ext" "$EXT/status" "$EXT/zz-noexec"; [ -n "$mkd" ] && rmdir "$EXT" 2>/dev/null
+echo "# extension tests: tests/ext/*.sh (one check per file)"
+for xt in "$HARN"/tests/ext/*.sh; do [ -f "$xt" ] || continue
+  xout=$(bash "$xt" 2>&1) && ok "ext test $(basename "$xt")" || no "ext test $(basename "$xt")" "$(printf '%s' "$xout" | grep -E 'FAIL|rror' | head -n 6)"; done
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
