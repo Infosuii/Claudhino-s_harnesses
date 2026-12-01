@@ -425,6 +425,14 @@ o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk auto on 2>
 has "agent can't switch autonomous on" "$o" "must be switched on by a human"; eq "agent auto on rc" "$rc" 1
 o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk auto on --me 2>&1); has "agent can't switch it on for itself either" "$o" "by a human"
 o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk solo @bob 2>&1); has "agent can't start solo" "$o" "by a human"
+# settings that widen what agents may do need a human too (the dashboard's settings drawer counts as one); narrowing never does
+o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set config_protect=off 2>&1); rc=$?
+has "agent can't widen a setting" "$o" "by a human"; eq "agent widen rc" "$rc" 1
+has "agent can't take a widening profile" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config profile crunch 2>&1)" "by a human"
+has "agent can't switch fleet on through config" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set fleet=2 2>&1)" "by a human"
+has "agent may still narrow a setting" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set config_protect=on 2>&1)" "CONFIG config_protect=on"
+has "a human (or the dashboard) can widen it" "$(cd "$T/xb" && bash .hackathon/bin/hk config set config_protect=off 2>&1)" "CONFIG config_protect=off"
+(cd "$T/xb" && bash .hackathon/bin/hk config set config_protect=on >/dev/null 2>&1)
 o=$(cd "$T/xb" && CLAUDECODE=1 bash .hackathon/bin/hk auto off 2>&1); has "agent may still turn autonomous off" "$o" "AUTO OFF"
 eq "permit back to silent after agent's auto off" "$(fetchnow xb; prm xb)" ""
 has "settings: human confirms auto on" "$(node -p 'require("'"$T/xa"'/.claude/settings.json").permissions.ask.join(" ")')" "Bash(hk auto on*)"
@@ -1811,6 +1819,67 @@ has "why: the main session's model" "$o" "Model: the main session ran on Opus fo
 has "why: one tool call a turn" "$o" "Batching: 100% of turns came one tool call at a time"
 has "why: outside a recorded project it says so" "$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$T/nowhere" bash .hackathon/bin/hk cost --why 2>&1)" "No Claude Code sessions recorded"
 
+echo "# v5: the orchestrator"
+hk v5a sync >/dev/null; hk v5b sync >/dev/null
+has "nobody orchestrates at first" "$(hk v5a orch)" "nobody orchestrates"
+has "an agent can't take the role" "$(cd "$T/v5a" && HK_HUMAN_TOKEN= CLAUDECODE=1 bash .hackathon/bin/hk orch take 2>&1)" "must be switched on by a human"
+has "a human takes it" "$(hk v5a orch take)" "ORCH @vera"
+hk v5b sync >/dev/null; has "everyone sees who it is" "$(hk v5b orch)" "@vera orchestrates"
+has "a second human needs --take to take it over" "$(hk v5b orch take 2>&1)" "Take over with hk orch take --take"
+has "the orchestrator's agent gets the orchestrator's rules" "$(hk v5a rules team)" "ORCHESTRATOR: your human took the orchestrator role"
+o=$(hk v5b rules team); has "everyone else gets theirs, naming the orchestrator" "$o" "ORCHESTRATED: @vera is the team's orchestrator"; hasnt "with no placeholder left" "$o" "@ORCH"
+hk v5a add or1 "files: src/orch1/; done: x" >/dev/null
+has "the orchestrator doesn't claim" "$(hk v5a claim or1 2>&1)" "you coordinate and don't build"
+pe(){ (cd "$T/$1" && printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}%s}' "$T/$1/$2" "${3:-}" | bash .hackathon/bin/hk pretool); }
+has "nor edits app code" "$(pe v5a src/app.ts)" "ORCHESTRATOR: you coordinate"
+eq "notes and the plan are fine" "$(pe v5a NOTES.md)" ""
+eq "and its subagents may (build-fixer on a broken main)" "$(pe v5a src/app.ts ',"agent_id":"a1"')" ""
+: > "$T/v5a/.git/MERGE_HEAD"; eq "and editing is allowed while it resolves a merge" "$(pe v5a src/app.ts)" ""; rm -f "$T/v5a/.git/MERGE_HEAD"
+eq "teammates edit as before" "$(pe v5b src/app.ts | grep -c ORCHESTRATOR)" 0
+has "only the orchestrator assigns" "$(hk v5b assign or1 @vera 2>&1)" "only the orchestrator assigns"
+has "not to itself" "$(hk v5a assign or1 @vera 2>&1)" "give or1 to a teammate"
+has "nor to someone who isn't on the board" "$(hk v5a assign or1 @nobody 2>&1)" "no teammate @nobody"
+has "the orchestrator assigns a task" "$(hk v5a assign or1 @walt)" "ASSIGNED or1 to @walt"
+eq "it is walt's, in progress" "$(git -C "$T/v5.git" show hackathon-state:BOARD.md | grep '^| or1 ' | cut -d'|' -f3,4 | tr -d ' ')" "@walt|doing"
+fetchnow v5b; o=$(cd "$T/v5b" && bash .hackathon/bin/hk peek 2>&1); has "and the line reaches walt's agent" "$o" "ASSIGNED or1 @walt"
+# questions go to the orchestrator first; finished work goes to it for review and merge
+hk v5b log "BLOCKED or1 needs the API key" >/dev/null; fetchnow v5a
+has "a teammate's BLOCKED is urgent for the orchestrator" "$(cd "$T/v5a" && bash .hackathon/bin/hk peek 2>&1)" "BLOCKED or1 needs the API key"
+has "submitted work goes to the orchestrator for review" "$(hk v5b submit or1 task/or1)" "SUBMITTED or1 r1 to @vera"
+mkdir -p "$T/v5a/.hackathon/notes"; printf '1. SHOULD: name the constant\n' > "$T/v5a/.hackathon/notes/r.md"
+has "the orchestrator approves" "$(hk v5a verdict or1 approve .hackathon/notes/r.md)" "VERDICT or1 r1: approve"
+has "and marks done what it merged" "$(hk v5a done or1 src/orch1/a.ts:1 --no-gate 2>&1)" "DONE or1"
+# the orchestrator's human prompts a teammate's agent: the board carries it into walt's inbox, delivered between turns
+has "an agent can't prompt teammates' agents" "$(cd "$T/v5a" && HK_HUMAN_TOKEN= CLAUDECODE=1 bash .hackathon/bin/hk direct @walt "do x" 2>&1)" "must be switched on by a human"
+has "only the orchestrator's human can" "$(hk v5b direct @vera "do x" 2>&1)" "only the orchestrator's human"
+has "the orchestrator's human sends one" "$(hk v5a direct @walt "Add a /health route, then run the smoke test")" "SENT to @walt's agent"
+WI="$T/v5b/.hackathon/.hh/inbox"; fetchnow v5b; (cd "$T/v5b" && echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1)
+eq "it lands in walt's inbox" "$(ls "$WI"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 1
+hasnt "not as a team line (that would arrive beside a tool's result)" "$(cd "$T/v5b" && bash .hackathon/bin/hk peek 2>&1)" "DIRECT @walt"
+rm -f "$T/w8.rc"; ( cd "$T/v5b" && HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null > "$T/w8.out" 2>&1; echo $? > "$T/w8.rc" ) &
+waitfor '[ -s "$T/w8.rc" ]' 40; eq "walt's idle agent is woken with it" "$(cat "$T/w8.rc" 2>/dev/null)" 2
+has "as the orchestrator's" "$(cat "$T/w8.out")" "FROM @vera, THE TEAM'S ORCHESTRATOR"
+has "whole" "$(cat "$T/w8.out")" "Add a /health route, then run the smoke test"
+(cd "$T/v5b" && echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1); eq "once" "$(ls "$WI"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 0
+rm -rf "$T/v5c"; git clone -q "$T/v5.git" "$T/v5c"; hk v5c init wren >/dev/null 2>&1; hk v5a direct @wren "earlier one" >/dev/null
+rm -rf "$T/v5c/.hackathon/.hh"; (cd "$T/v5c" && bash .hackathon/bin/hk sync >/dev/null 2>&1; echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1)
+eq "a new clone doesn't replay what was sent before it existed" "$(ls "$T/v5c/.hackathon/.hh/inbox"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 0
+has "handing over" "$(hk v5a orch give @walt)" "ORCH @walt (handed over by @vera)"
+hk v5a sync >/dev/null 2>&1; has "the new orchestrator's agent is told" "$(cd "$T/v5b" && bash .hackathon/bin/hk sync >/dev/null 2>&1; bash .hackathon/bin/hk orch)" "@walt orchestrates (you)"
+has "stepping down" "$(hk v5b orch release)" "ORCH OFF"
+has "and vera claims again" "$(hk v5a add or2 'files: src/o2/; done: y' >/dev/null; hk v5a claim or2)" "CLAIMED or2"
+hk v5a release or2 >/dev/null
+
+echo "# v5: the dashboard opens with the session"
+OPN="$T/opened"; printf '#!/bin/sh\necho "$@" >> "%s"\n' "$OPN" > "$T/opener"; chmod +x "$T/opener"
+auto(){ (cd "$T/v5b" && env -u HK_NO_OPEN -u CI -u SSH_CONNECTION -u CLAUDE_CODE_ENTRYPOINT HK_OPENER="$T/opener" "$@" bash .hackathon/bin/hk ui --auto </dev/null); }
+auto; waitfor '[ -s "$OPN" ]' 40; has "session start opens it in the browser, with the link that carries the token" "$(cat "$OPN" 2>/dev/null)" "/?t="
+auto; sleep 2; eq "not again while it runs" "$(wc -l < "$OPN" | tr -d ' ')" 1
+(cd "$T/v5b" && bash .hackathon/bin/hk ui stop >/dev/null); rm -f "$OPN"
+auto CLAUDE_CODE_ENTRYPOINT=sdk-cli; auto CI=true; sleep 2; [ ! -s "$OPN" ] && [ ! -e "$T/v5b/.hackathon/.ui" ] && ok "not in headless runs or CI" || no "not in headless runs or CI"
+hk v5b config set ui_auto=off >/dev/null; auto; sleep 2; [ ! -s "$OPN" ] && ok "ui_auto=off turns it off" || no "ui_auto=off"; hk v5b config set ui_auto=on >/dev/null
+(cd "$T/v5b" && bash .hackathon/bin/hk ui stop >/dev/null 2>&1)
+
 echo "# v5: each other's usage, at no extra cost"
 mkdir -p "$V/.cost" "$V/.hh"; rm -f "$V/.hh/cost-total" "$V/.hh/tokens"
 printf 'claude-sonnet-4-5\t1000\t2000\t30000\t4600\nclaude-opus-4-1\t10\t20\t300\t1200\n' > "$V/.cost/s1.tsv"
@@ -1852,6 +1921,9 @@ has "usage: how big my session is" "$st" '"ctx":{"tokens":260000,'
 
 has "state: who I am" "$st" '"me":"vera"'; has "state: the tasks" "$st" '"id":"c1"'; has "state: teammates and their versions" "$st" '"ver":"5.'
 has "state: the feed, dated by the day marks" "$st" '"verb":"CLAIM-FILE"'
+has "state: settings come from hk's own list" "$st" '"key":"wake_cap","def":"3","env":"HK_WAKE_CAP"'
+has "state: every profile, for the settings drawer" "$st" '"crunch":{"profile":"crunch"'
+eq "state: one row per hk setting" "$(printf '%s' "$st" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).settings.items.length))')" "$(sed -n '/^CFG_DEFS="/,/"$/p' "$HARN/bin/hk" | tr ' \n' '\n\n' | grep -c ':')"
 has "usage: my own numbers, read live from this machine" "$st" '"name":"@vera","usd":3.75,"models":[{"model":"opus","out":1200,"in":330},{"model":"sonnet","out":5000,"in":33000}],"out":6200,"in":33330,"ageMin":0,"live":true'
 has "usage: what is left of my plan" "$st" '"limits":[{"k":"5h","used":23.5,"resets":1738425600000},{"k":"7d","used":41.2,"resets":1738857600000}]'
 has "usage: a teammate on an older engine is still counted" "$st" '"name":"@olga","usd":null,"models":[{"model":"sonnet","out":120000,"in":null},{"model":"opus","out":1200000,"in":null}],"out":1320000'
@@ -1868,6 +1940,58 @@ o=$(cd "$T/v5a" && CLAUDECODE=1 bash .hackathon/bin/hk ui url)
 has "an agent's shell is shown the address" "$o" "open in your browser"; hasnt "but not the token" "$o" "$K"
 has "a human's shell gets the full link" "$(cd "$T/v5a" && env -u HK_HUMAN_TOKEN bash .hackathon/bin/hk ui url)" "127.0.0.1:$P/"
 has "live updates are streamed" "$(curl -s -m 5 -N "$U/api/events?t=$K" 2>/dev/null | head -c 200)" 'data: {"project"'
+echo "# v5: prompting your agent from the dashboard"
+pp(){ curl -s -X POST -H 'Content-Type: application/json' -H "X-HK-Token: $K" --data "$1" "$U/api/prompt"; }
+IB="$V/.hh/inbox"; rm -rf "$IB"; mkdir -p "$V/.hh/agent"
+has "an empty prompt is refused" "$(pp '{"text":"   "}')" "Type something"
+eq "no token, no prompt" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"text":"x"}' "$U/api/prompt")" 401
+eq "a form post from another site can't send one" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-HK-Token: $K" --data 'text=x' "$U/api/prompt")" 400
+has "a prompt is queued" "$(pp '{"text":"Add a /health route.\nThen run the smoke test."}')" '"ok":true'
+eq "as one file in the local inbox" "$(ls "$IB"/*.txt | wc -l | tr -d ' ')" 1
+# never mid-turn: beside a tool's result it reads as tool output, and the model rightly refuses it (checked live in Claude Code)
+eq "a tool call does not hand it over" "$(cd "$T/v5a" && printf '{"session_id":"s","tool_name":"Read","tool_input":{}}' | bash .hackathon/bin/hk posttool | grep -c 'FROM YOUR HUMAN')" 0
+eq "nor a prompt typed in Claude Code (the watcher hands it over as a turn of its own)" "$(cd "$T/v5a" && echo '{}' | bash .hackathon/bin/hk prompt | grep -c 'FROM YOUR HUMAN')" 0
+eq "nor session start in Claude Code" "$(cd "$T/v5a" && HK_NO_OPEN=1 bash .hackathon/bin/hk session-start --no-rules </dev/null | grep -c 'FROM YOUR HUMAN')" 0
+o=$(cd "$T/v5a" && echo '{}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk prompt)
+has "where nothing can wake the agent (Codex, Devin, wake off) it rides along with the next prompt" "$o" "FROM YOUR HUMAN, typed in the Claudhino dashboard"
+has "whole" "$o" "Then run the smoke test."
+eq "and is delivered once" "$(cd "$T/v5a" && echo '{}' | HK_HOOK_FORMAT=codex bash .hackathon/bin/hk prompt | grep -c 'FROM YOUR HUMAN')" 0
+[ -f "$IB/taken/$(ls "$IB/taken" | grep '\.txt$' | head -1 | sed 's/\.txt$//').done" ] && ok "the delivery time is kept" || no "the delivery time is kept"
+# the idle watcher: wakes the agent with it within a second, but only between turns
+rm -f "$T/w9.rc"; ( cd "$T/v5a" && HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null > "$T/w9.out" 2>&1; echo $? > "$T/w9.rc" ) &
+sleep 2; : > "$V/.hh/agent/busy"; pp '{"text":"wake me between turns"}' >/dev/null; sleep 3
+[ ! -s "$T/w9.rc" ] && ok "during a turn the watcher holds it" || no "during a turn the watcher holds it" "$(cat "$T/w9.out")"
+st=$(curl -s -H "X-HK-Token: $K" "$U/api/state"); has "the dashboard says the agent is working" "$st" '"agent":{"state":"working"'
+has "and that one is waiting to be delivered" "$st" '"queued":1'
+rm -f "$V/.hh/agent/busy"; waitfor '[ -s "$T/w9.rc" ]' 30
+eq "the turn ends: the watcher wakes the agent (exit 2)" "$(cat "$T/w9.rc" 2>/dev/null)" 2
+has "with the prompt" "$(cat "$T/w9.out")" "wake me between turns"
+# a prompt held while no session ran: the new session's watcher waits until the session is up (a wake in its first seconds is folded into the startup context)
+pp '{"text":"held for the next session"}' >/dev/null; rm -f "$T/w9.rc"
+( cd "$T/v5a" && echo '{"hook_event_name":"SessionStart","source":"startup"}' | HK_PROMPT_HOLD=4 HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch > "$T/w9.out" 2>&1; echo $? > "$T/w9.rc" ) &
+sleep 2; [ ! -s "$T/w9.rc" ] && ok "at session start it waits for the session to be up" || no "at session start it waits" "$(cat "$T/w9.out")"
+waitfor '[ -s "$T/w9.rc" ]' 30; eq "then hands it over as a wake" "$(cat "$T/w9.rc" 2>/dev/null)" 2
+has "the held prompt" "$(cat "$T/w9.out")" "held for the next session"
+pp '{"text":"nobody is there"}' >/dev/null
+o=$(cd "$T/v5a" && CLAUDE_PID=999999 HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null 2>&1; echo "rc=$?")
+has "a watcher whose session is gone stops" "$o" "rc=0"; hasnt "without delivering to nobody" "$o" "nobody is there"
+eq "the prompt stays for the next session" "$(ls "$IB"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 1
+: > "$V/.hh/agent/busy"; (cd "$T/v5a" && bash .hackathon/bin/hk session-end </dev/null)
+[ ! -e "$V/.hh/agent/busy" ] && ok "session end: the dashboard stops saying it is working" || no "session end clears busy"
+st=$(curl -s -H "X-HK-Token: $K" "$U/api/state")
+has "the dashboard lists what was sent from it, delivered or not" "$st" '"who":"dashboard","from":null,"text":"wake me between turns"'
+has "with when it was delivered" "$st" '"delivered":true,"deliveredAt":'
+rm -rf "$IB"
+# what the session said, from Claude Code's own transcript (no tokens)
+CC6="$T/ccfg6"; TD6="$CC6/projects/$(printf '%s' "$(cd "$T/v5a" && pwd -P)" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$TD6"
+printf '%s\n' '{"type":"user","timestamp":"2026-01-01T10:00:00Z","message":{"role":"user","content":"build the login page"}}' \
+  '{"type":"user","timestamp":"2026-01-01T10:00:01Z","isMeta":true,"message":{"role":"user","content":"meta"}}' \
+  '{"type":"assistant","timestamp":"2026-01-01T10:00:05Z","message":{"id":"m1","content":[{"type":"text","text":"Login page done."}]}}' \
+  '{"type":"assistant","timestamp":"2026-01-01T10:00:06Z","message":{"id":"m1","content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}' > "$TD6/s.jsonl"
+o=$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$CC6" node -e 'process.argv.push("--root", process.cwd()); const u = require(process.argv[1]); console.log(JSON.stringify(u.state().agent.timeline))' "$(dirname "$HHJS")/ui.js")
+has "the agent's replies come from the transcript" "$o" '{"who":"agent","text":"Login page done."'
+has "and what was typed in the session" "$o" '{"who":"you","text":"build the login page"'
+hasnt "not the harness's own records" "$o" '"meta"'
 has "hk ui stop" "$(hk v5a ui stop)" "dashboard stopped"
 waitfor '! curl -s -o /dev/null -m 2 "$U/?t=$K"' 40 && ok "the dashboard is gone" || no "the dashboard is gone"
 has "hk ui status afterwards" "$(hk v5a ui status)" "not running"
@@ -1968,14 +2092,14 @@ cp "$T/plan.keep" "$PP"
 echo "# idea bank: kickoff seeds from CriticalRegion/Hack-Ideas when gh reaches it, and goes on without it when not"
 mkdir -p "$T/nogh" "$T/ghfail" "$T/ghok" "$T/ideasfx/General" "$T/ideasfx/Lovable-One-Prompt-YFL"; ln -sf "$(command -v node)" "$T/nogh/node"
 printf '#!/usr/bin/env bash\necho "HTTP 404: Not Found" >&2; exit 1\n' > "$T/ghfail/gh"
-printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$T/ideasfx" > "$T/ghok/gh"; chmod +x "$T/ghfail/gh" "$T/ghok/gh"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "${IDEAS_FX:-%s}" "$4" && git -C "$4" init -q\n' "$T/ideasfx" > "$T/ghok/gh"; chmod +x "$T/ghfail/gh" "$T/ghok/gh"
 printf '# Fresh ideas\n- one\n- two\n' > "$T/ideasfx/Lovable-One-Prompt-YFL/fresh-ideas.md"; printf '# General\n' > "$T/ideasfx/General/README.md"
 ib(){ (cd "$T/dg" && PATH="$1:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"; }
 o=$( (cd "$T/dg" && HK_GH="$T/nogh/gh" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?")
 has "no gh: one line, kickoff goes on" "$o" "IDEAS BANK: skipped"; has "...never fails" "$o" "rc=0"
 o=$(ib "$T/ghfail"); has "unreachable repo: one line, kickoff goes on" "$o" "isn't reachable through gh"; has "...never fails" "$o" "rc=0"
 eq "...and leaves nothing half-cloned" "$(ls "$T/dg/.hackathon/ref" 2>/dev/null | grep -c Hack-Ideas)" 0
-o=$(ib "$T/ghok"); has "reachable: the bank is listed for the planner" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (3 lines): Fresh ideas"; has "...exits 0" "$o" "rc=0"
+o=$(ib "$T/ghok"); has "reachable: the bank is listed for the planner" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (3 lines, 1 KB)"; has "...exits 0" "$o" "rc=0"
 [ -f "$T/dg/.hackathon/ref/Hack-Ideas/General/README.md" ] && ok "...cloned into the gitignored .hackathon/ref/" || no "cloned into .hackathon/ref/"
 o=$(ib "$T/ghfail"); has "a copy that can't refresh is still used" "$o" "couldn't refresh it"; has "...and still lists the ideas" "$o" "fresh-ideas.md"
 rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"
@@ -2096,5 +2220,60 @@ has "...which the judge reports" "$(cat "$HARN/agents/judge.md")" 'say "generic 
 has "it sees what a judge sees: sponsor-check, .audit/, UNSLOP.md" "$o" "hk sponsor-check"; has "...no screenshots: run the audit" "$o" "npm --prefix .design run audit"
 has "it never edits code" "$o" "nothing here edits code"; has "it logs one line to the board" "$o" 'hk log "JUDGE-ME'
 has "the judge keeps it to 25 lines with the shortlist call" "$(cat "$HARN/agents/judge.md")" "Top-10% shortlist: yes/no"
+
+echo "# idea bank v2: read by what the bank says about itself, else by discovery"
+FX=$T/ibfx; mkdir -p "$FX"
+mkfx(){ rm -rf "$FX/$1"; mkdir -p "$FX/$1"; }
+rk(){ printf '# Ranking\n\n| Rank | ID | Idea | Overall | judge | Status |\n|---|---|---|---|---|---|\n'; for i in $(seq 1 17); do printf '| %d | G%d-%02d | [Idea %d](ideas/G1-money.md) | **%s** | 4.0 | ok |\n' "$i" $(( (i % 5) + 1 )) "$i" "$i" "$(awk -v i="$i" 'BEGIN { printf "%.2f", 5 - i / 10 }')"; done; }
+# (a) today's layout
+mkfx a; mkdir -p "$FX/a/General/ideas" "$FX/a/General/top" "$FX/a/General/critiques" "$FX/a/Past-Winners" "$FX/a/Lovable-One-Prompt-YFL"
+rk > "$FX/a/General/RANKING-round4.md"; printf '| Rank | ID | Idea | Overall |\n|---|---|---|---|\n| 1 | OLD-01 | Old pick | 1.0 |\n' > "$FX/a/General/RANKING-round3.md"
+{ printf '# Money ideas\n\n## G1-02 Impossible Trades\nCatch payment fraud before it settles, on Stripe.\n\n## G1-03 Budget Buddy\nSavings goals.\n'; for i in $(seq 1 600); do echo "filler line $i about budgeting habits and savings goals for students"; done; } > "$FX/a/General/ideas/G1-money.md"
+printf '# G1-02 Impossible Trades\nDeep dive: payment fraud, scams, Stripe Radar.\n' > "$FX/a/General/top/G1-02-impossible-trades.md"; printf '# G3-26 Bates\nLegal discovery.\n' > "$FX/a/General/top/G3-26-bates.md"
+printf '# Round 1 critique\nfraud fraud stripe payment scams fraud\n' > "$FX/a/General/critiques/round1-judge.md"; printf '# Brief\n' > "$FX/a/General/GENERATION_BRIEF.md"
+printf '# Patterns\nWinners solve one pain.\n' > "$FX/a/Past-Winners/PATTERNS.md"; { echo "# US winners"; for i in $(seq 1 600); do echo "winner $i: a fraud detection app that used stripe payments and won"; done; } > "$FX/a/Past-Winners/01-us.md"
+printf '# Fresh ideas\n- one\n' > "$FX/a/Lovable-One-Prompt-YFL/fresh-ideas.md"
+ibx(){ rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"; (cd "$T/dg" && IDEAS_FX="$FX/$1" PATH="$T/ghok:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"; }
+printf '# Intake: Stop payment fraud (Stripe)\nPasted by @dana at 09:00. Catch scams before money moves.\n\n## Load-bearing sponsor tech\n- Stripe: moves the money\n' > "$T/dg/.hackathon/INTAKE.md"
+o=$(ibx a)
+has "(a) the newest ranking is used (round 4, not 3)" "$o" "Top of General/RANKING-round4.md"; hasnt "...not the older round" "$o" "OLD-01"
+has "(a) the top rows print, parsed from the table" "$o" "  1. G2-01 Idea 1 (overall 4.90)"; has "...up to 15" "$o" "  15. G1-15 Idea 15"; hasnt "...and no more" "$o" "  16. "
+has "(a) a large file is marked" "$o" "General/ideas/G1-money.md (60"; has "...grep it, never read it whole" "$(printf '%s\n' "$o" | grep 'G1-money.md (')" "large: grep it, never read it whole"
+has "(a) deep dives listed" "$o" "General/top/G1-02-impossible-trades.md (2 lines, 1 KB)"; has "(a) the patterns file" "$o" "Patterns (read these):"
+has "(a) the past-winner research" "$o" "Past-Winners/01-us.md"; has "(a) the old lists still listed" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md"
+has "(a) event match picks the themed deep dive" "$o" "General/top/G1-02-impossible-trades.md: "; has "...with its id" "$o" "ids G1-02"
+has "(a) ...and the idea inside the big list" "$o" "General/ideas/G1-money.md: "; hasnt "(a) critiques and research are not matches" "$(printf '%s' "$o" | sed -n '/^Matches/,$p' | grep -v '^What won')" "critiques"
+has "(a) where to grep what won before" "$o" "What won before: grep -ril"; has "(a) exits 0" "$o" "rc=0"
+# (b) the old layout
+mkfx b; mkdir -p "$FX/b/General" "$FX/b/Lovable-One-Prompt-YFL"; printf '# General\n' > "$FX/b/General/README.md"; printf '# Fresh ideas\n- one\n' > "$FX/b/Lovable-One-Prompt-YFL/fresh-ideas.md"
+o=$(ibx b); has "(b) old layout: no ranking, one line" "$o" "no ranking file found"; has "(b) ...the lists still listed" "$o" "Lovable-One-Prompt-YFL/fresh-ideas.md (2 lines"; has "(b) ...exits 0" "$o" "rc=0"
+hasnt "(b) a missing folder is skipped" "$o" "Deep dives"; hasnt "(b) ...and so is missing research" "$o" "Past-winner research"
+# (c) INDEX.md, (d) AGENTS.md: the bank's own description wins
+mkfx c; cp -R "$FX/a/." "$FX/c/"; printf '# Index\nRanking: General/RANKING-round4.md. Deep dives: General/top/.\n' > "$FX/c/INDEX.md"
+o=$(ibx c); has "(c) INDEX.md is printed" "$o" "The bank describes itself in INDEX.md: follow it"; has "...its text" "$o" "  | Ranking: General/RANKING-round4.md"
+hasnt "(c) ...and replaces the discovered file map" "$o" "Deep dives (read one"; has "(c) ...the top rows still print" "$o" "  1. G2-01 Idea 1"
+mkfx d; cp -R "$FX/c/." "$FX/d/"; printf '# For agents\nStart from TOP.md.\n' > "$FX/d/AGENTS.md"
+o=$(ibx d); has "(d) AGENTS.md takes priority over INDEX.md" "$o" "describes itself in AGENTS.md"; hasnt "(d) ...INDEX.md not printed" "$o" "  | Ranking: General/RANKING-round4.md"
+{ echo "# Big"; for i in $(seq 1 200); do echo "line $i of a long self-description for agents"; done; } > "$FX/d/AGENTS.md"; has "(d) a long self-description is cut at 6 KB" "$(ibx d)" "cut at 6 KB"
+# (e) unreachable
+o=$( (cd "$T/dg" && rm -rf .hackathon/ref/Hack-Ideas && PATH="$T/ghfail:$PATH" bash .hackathon/bin/hk ideas 2>&1); echo "rc=$?"); has "(e) unreachable: one line" "$o" "isn't reachable through gh"; has "(e) ...exits 0" "$o" "rc=0"
+# (f) renamed ranking round and deep-dive folder
+mkfx f; mkdir -p "$FX/f/General/shortlist"; rk | sed 's/G\([0-9]\)-/S\1-/' > "$FX/f/General/RANKING-round5.md"; rk > "$FX/f/General/RANKING-round4.md"; printf '# S1-01 One\n' > "$FX/f/General/shortlist/S1-01-one.md"
+o=$(ibx f); has "(f) RANKING-round5 wins over round4" "$o" "Top of General/RANKING-round5.md"; has "(f) ...its rows" "$o" "  1. S2-01 Idea 1"
+has "(f) a renamed deep-dive folder is found" "$o" "General/shortlist/S1-01-one.md"
+# (g) a table with an unusual column order and no RANKING name
+mkfx g; printf '# Scores\n\n| ID | Overall | Idea | Rank |\n|:--|--:|:--|--:|\n| X1-02 | 4.9 | Beta | 2 |\n| X1-01 | 5.0 | Alpha | 1 |\n' > "$FX/g/scores.md"
+o=$(ibx g); has "(g) a table with Overall in any file is the ranking" "$o" "Top of scores.md"; has "(g) columns found by their header, in any order" "$o" "  2. X1-02 Beta (overall 4.9)"
+mkfx h; printf '# Odd\n\n| A | B |\n|---|---|\n| 1 | 2 |\n' > "$FX/h/RANKING.md"; o=$(ibx h); has "(h) a ranking table it can't read: one line" "$o" "has no table with an Overall or Score column"; has "(h) ...exits 0" "$o" "rc=0"
+printf '# Intake: Quantum knitting (Yarnly)\nPasted by @dana. Knit qubits.\n\n## Load-bearing sponsor tech\n- Yarnly: spins\n' > "$T/dg/.hackathon/INTAKE.md"
+has "nothing matches the event: says so, falls back to the top 15" "$(ibx a)" "no idea file mentions its theme or sponsors"
+rm -f "$T/dg/.hackathon/INTAKE.md"; hasnt "no INTAKE.md or theme: no match section" "$(ibx b)" "Matches for this event"
+# privacy: the bank never reaches a commit
+ibx a >/dev/null; (cd "$T/dg" && git check-ignore -q .hackathon/ref/Hack-Ideas/General/RANKING-round4.md) && ok ".hackathon/ref is git-ignored" || no ".hackathon/ref is git-ignored"
+has "...in .git/info/exclude as well as .gitignore" "$(cat "$T/dg/.git/info/exclude")" ".hackathon/ref/"
+(cd "$T/dg" && echo leak > .hackathon/ref/leak.md && git add -f .hackathon/ref/leak.md); has "a staged file under ref: warned, with the fix" "$(ibx b)" "WARNING: 1 file(s) under .hackathon/ref are tracked or staged"
+(cd "$T/dg" && git rm -q --cached .hackathon/ref/leak.md && rm -f .hackathon/ref/leak.md); hasnt "...and quiet once untracked" "$(ibx b)" "WARNING"
+rm -rf "$T/dg/.hackathon/ref/Hack-Ideas"
+has "the planner reads seeds, deep dives only when shortlisted, never pastes bank text" "$(cat "$HARN/agents/planner.md")" "read a deep dive only for an idea you actually shortlist"
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
