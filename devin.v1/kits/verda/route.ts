@@ -1,0 +1,12 @@
+// Next.js route handler: POST /api/verda {"prompt": "..."} -> {"text": "..."}
+import { askVerda } from "./client";
+
+export async function POST(req: Request) {
+  try {
+    const { prompt } = await req.json().catch(() => ({}));
+    if (typeof prompt !== "string" || !prompt.trim()) return Response.json({ error: 'send {"prompt": "..."}' }, { status: 400 });
+    return Response.json({ text: await askVerda(prompt) });
+  } catch (e) {
+    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+  }
+}

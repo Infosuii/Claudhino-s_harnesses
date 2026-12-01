@@ -1,0 +1,37 @@
+# Creem
+
+A Merchant of Record for SaaS and digital products: hosted checkout, subscriptions, license keys, and it handles global VAT and sales tax for you.
+Checked 2026-12-01 against the official docs (docs.creem.io).
+
+## The 3 most demo-able things
+1. **Real checkout in one call**: `POST /v1/checkouts` returns a `checkout_url`. Pay with a test card on stage and the app unlocks.
+2. **Subscriptions and trials**: `trial_period_days`, plus webhooks that grant or revoke access. This makes the business model visible.
+3. **License keys**: a paid desktop app or API gets a key issued by Creem on purchase.
+
+## Key
+- `CREEM_API_KEY` (required): dashboard > Developers. Use **test mode**: test keys start with `creem_test_` and only work on `https://test-api.creem.io`. The snippets pick the host from the key.
+- `CREEM_PRODUCT_ID` (required): create a product in the dashboard (test mode) and copy its ID (`prod_...`).
+- `CREEM_WEBHOOK_SECRET` (optional): to verify the `creem-signature` header (HMAC-SHA256 of the raw body).
+
+## Free tier and limits (2026-12-01)
+- No monthly fee: Creem takes a fee per transaction (see creem.io/pricing; the API docs don't state it). Test mode is free.
+- Test cards: `4111 1111 1111 1111` succeeds; `4507 9900 0000 0028` is declined. Any future expiry, any CVC.
+- No published rate limits. Webhooks retry 5 times (up to 6 h) and need a 2xx within 15 s.
+
+## Quickest load-bearing use
+Put the paywall on the demo path: the free result is shown, the "Unlock" button calls `createCheckout()`, Creem's page takes a test card, and `success_url` brings the user back to the unlocked feature. That's the commercial line in action, not a logo in the footer.
+
+## Add it
+`hk kit add creem` copies `client.ts` (`createCheckout()`) and, in a Next.js app, `app/api/creem/route.ts` (POST > `{ url }`; redirect the browser to it).
+Smoke test the key: `hk kit check creem` (reads your product: free). The snippets use fetch and the standard library. Creem's SDK is `npm i creem` (webhook helpers in `creem/webhooks`).
+
+## Gotchas
+1. Test and live keys only work on their own host (`test-api.creem.io` vs `api.creem.io`). A 401 with a good key usually means the wrong host.
+2. Prices are in cents and currencies are upper-case ISO codes (`1000` = $10.00, `USD`). `custom_price` works only on one-time products.
+3. Don't unlock on the `success_url` alone (anyone can open it). Unlock on the `checkout.completed` webhook, or fetch the checkout status first.
+
+## Docs
+- API introduction: https://docs.creem.io/api-reference/introduction
+- Create checkout: https://docs.creem.io/api-reference/endpoint/create-checkout
+- Quickstart: https://docs.creem.io/getting-started/quickstart
+- Webhooks: https://docs.creem.io/code/webhooks

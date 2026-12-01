@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+'use strict';
+// hk originality "<idea in 1-3 sentences>" [--json]
+// Heuristic originality radar: how close is this idea to ~1,200 sourced past hackathon winners and to our own idea bank?
+// Reads the bank at $HK_DIR/ref/Hack-Ideas (Past-Winners/*.md, General/ideas/*.md, General/RANKING-round*.md).
+// No dependencies: TF-IDF cosine blended with idf-weighted coverage over the whole corpus, light stemming, "shape" words boosted.
+// Fail-safe: any problem prints one line (what failed + the fix) and exits 0. Off: `hk config set originality off` or HK_OFF_originality=1.
+const fs = require('fs');
+const path = require('path');
+const cp = require('child_process');
+
+const DISTINCT_MAX = Number(process.env.HK_ORIG_DISTINCT) || 35; // best winner match under this: DISTINCT
+const CLONE_MIN = Number(process.env.HK_ORIG_CLONE) || 60;       // over this: CLONE; in between: OVERLAPS
+
+function say(msg) { process.stdout.write(msg + '\n'); }
+function done(msg) { if (msg) say(msg); process.exit(0); }
+
+// ---- stop words, stemming, shape words ----
+const STOP = new Set(('a about above after again all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its just like me more most my no nor not now of off on once only or other our out over own same she should so some such than that the their them then there these they this those through to too under until up us very was we were what when where which while who whom why will with would you your yours '
+  + 'app apps tool tools platform system systems use used uses using user users built build builds building make makes made making new get gets want wants need needs one two three first help helps helping let lets via per every anyone people person thing things way ways based create creates created allows allow lets give gives show shows ai powered power real time live demo project hackathon team').split(/\s+/));
+
+const SHAPE = new Set(('voice call phone agent scam fraud bank patient hospital doctor nurse clinic health medic drug pharmacy elder dementia care carer blind deaf accessib disab vision camera photo video image audio sensor hardware drone robot satellite climate energy solar flood water waste sewage council civic government vote election school student teacher educat learn child kid parent family language translat legal court law contract invoice payment pay refund insurance claim receipt ticket grocery food restaurant travel flight hotel transit bus train job resume hire recruit worker employ wage code developer security privacy encrypt wallet crypto blockchain defi token nft game play music art creator content news journal misinform fake deepfake clone simulat sandbox browser extension plugin chatbot search map location navigat emergency 911 disaster wildfire fire safety crime police court housing rent landlord mortgage loan credit tax account audit compliance regulat report complain review rating price deal negotiat shopping retail inventory supply logistic farm agricult crop soil forest ocean wildlife recycl carbon emission battery grid vehicle car driv traffic parking mental therapy sleep fitness exercise diet nutrition diabet cancer genom protein drug lab science research paper citation academic').split(/\s+/));
+
+function stem(w) {
+  if (w.length <= 3) return w;
+  if (/ies$/.test(w) && w.length > 4) w = w.slice(0, -3) + 'y';
+  else if (/sses$/.test(w)) w = w.slice(0, -2);
+  else if (/ing$/.test(w) && w.length > 5) w = w.slice(0, -3);
+  else if (/ed$/.test(w) && w.length > 4) w = w.slice(0, -2);
+  else if (/ers$/.test(w) && w.length > 5) w = w.slice(0, -3);
+  else if (/er$/.test(w) && w.length > 4) w = w.slice(0, -2);
+  else if (/ly$/.test(w) && w.length > 5) w = w.slice(0, -2);
+  else if (/s$/.test(w) && !/ss$/.test(w) && !/us$/.test(w)) w = w.slice(0, -1);
+  if (w.length > 3 && /([bcdfgklmnprtz])\1$/.test(w)) w = w.slice(0, -1); // scamm -> scam
+  if (w.length > 4 && /e$/.test(w)) w = w.slice(0, -1);
+  return w;
+}
+function isShape(t) { for (const s of SHAPE) if (t.startsWith(stem(s)) || t === stem(s)) return true; return false; }
+const shapeCache = new Map();
+function shape(t) { let v = shapeCache.get(t); if (v === undefined) { v = isShape(t); shapeCache.set(t, v); } return v; }
+
+function tokens(s) {
+  const out = [];
+  const words = String(s).toLowerCase().replace(/[`*_#>\[\]()|]/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[^a-z0-9]+/g, ' ').split(' ');
+  for (const w of words) {
+    if (w.length < 2 || STOP.has(w) || /^\d+$/.test(w)) continue;
+    const t = stem(w);
+    if (t.length < 2 || STOP.has(t)) continue;
+    out.push(t);
+  }
+  return out;
+}
+
+// ---- bank parsing ----
+function read(f) { try { return fs.readFileSync(f, 'utf8').replace(/\r/g, ''); } catch (e) { return ''; } }
+function ls(d) { try { return fs.readdirSync(d); } catch (e) { return []; } }
+
+function parseWinners(bank) {
+  const dir = path.join(bank, 'Past-Winners');
+  const out = [];
+  for (const f of ls(dir).sort()) {
+    if (!/\.md$/i.test(f) || /^(README|PATTERNS)/i.test(f)) continue;
+    let section = '';
+    for (const line of read(path.join(dir, f)).split('\n')) {
+      let m = line.match(/^#{2,3}\s+(.*)/);
+      if (m) { section = m[1].replace(/\s*[\(—–].*$/, '').trim(); continue; }
+      m = line.match(/^[-*]\s+\*\*(.+?)\*\*\s*(.*)$/);
+      if (!m) continue;
+      const name = m[1].replace(/\\\*/g, '*').replace(/\*/g, '').trim();
+      const rest = m[2];
+      const di = rest.search(/\s[—–]\s/);
+      if (di < 0) continue; // advice bullets and notes have no "name (event) — description"
+      const meta = rest.slice(0, di).trim().replace(/^\(/, '').replace(/\)$/, '');
+      let desc = rest.slice(di).replace(/^\s[—–]\s/, '');
+      const link = (desc.match(/\]\((https?:\/\/[^)\s]+)\)/) || [])[1] || '';
+      desc = desc.replace(/\[[^\]]*\]\(https?:[^)]*\)/g, ' ');
+      let why = '', tech = '';
+      let i = desc.search(/\*Tech:\*/); if (i >= 0) { tech = desc.slice(i + 7); desc = desc.slice(0, i); }
+      i = desc.search(/\*[A-Z][A-Za-z' ]{2,24}:\*/); if (i >= 0) { why = desc.slice(i).replace(/\*[A-Z][A-Za-z' ]{2,24}:\*/g, ' '); desc = desc.slice(0, i); }
+      if (!why && tech === '' && desc.length < 25) continue;
+      let event = '', year = '';
+      const seg = meta.split(/,\s+/)[0] || '';
+      const ym = seg.match(/^(.*?)\s*\b((?:19|20)\d\d)\b/);
+      if (ym) { event = ym[1].trim(); year = ym[2]; }
+      else { event = seg.trim(); const y2 = meta.match(/\b((?:19|20)\d\d)\b/); if (y2) year = y2[1]; }
+      if (!event) event = section;
+      out.push({ kind: 'winner', file: f, project: name, event, year, line: desc.trim().replace(/\s+/g, ' ').replace(/[\s;,.—–-]+$/, ''), why: why.trim(), tech: tech.trim(), link, section });
+    }
+  }
+  return out;
+}
+
+function parseIdeas(bank) {
+  const dir = path.join(bank, 'General', 'ideas');
+  const out = [];
+  for (const f of ls(dir).sort()) {
+    if (!/\.md$/i.test(f)) continue;
+    let cur = null;
+    const flush = () => { if (cur) out.push(cur); cur = null; };
+    for (const line of read(path.join(dir, f)).split('\n')) {
+      let m = line.match(/^###\s+([A-Z][A-Z0-9]*-\d+)\.?\s+(.*)$/);
+      if (m) { flush(); cur = { kind: 'idea', file: f, id: m[1], name: m[2].trim(), parts: {} }; continue; }
+      if (/^#{1,3}\s/.test(line)) { flush(); continue; }
+      if (!cur) continue;
+      m = line.match(/^[-*]\s+\*\*([^:*]+):\*\*\s*(.*)$/);
+      if (m) cur.parts[m[1].trim().toLowerCase()] = m[2];
+    }
+    flush();
+  }
+  return out;
+}
+
+function parseRanking(bank) {
+  const gen = path.join(bank, 'General');
+  const files = ls(gen).filter(x => /^RANKING.*\.md$/i.test(x))
+    .map(x => ({ x, n: Number((x.match(/(\d+)/) || [0, 0])[1]) })).sort((a, b) => b.n - a.n);
+  const map = {};
+  if (!files.length) return map;
+  for (const line of read(path.join(gen, files[0].x)).split('\n')) {
+    if (!/^\|/.test(line)) continue;
+    const c = line.split('|').map(s => s.trim());
+    const id = (c.find(s => /^[A-Z][A-Z0-9]*-\d+$/.test(s)));
+    const ov = c.map(s => s.replace(/\*/g, '')).find((s, i) => i > 2 && /^\d\.\d{1,2}$/.test(s));
+    if (id && ov) map[id] = { overall: ov, rank: c[1] };
+  }
+  return map;
+}
+
+// ---- scoring ----
+function build(docs) {
+  const N = docs.length, df = new Map();
+  for (const d of docs) for (const t of new Set(d.tf.keys())) df.set(t, (df.get(t) || 0) + 1);
+  const idf = new Map();
+  for (const [t, n] of df) idf.set(t, Math.log((N - n + 0.5) / (n + 0.5) + 1) * (shape(t) ? 1.35 : 1));
+  const w = t => idf.get(t) || Math.log(N + 1) * (shape(t) ? 1.35 : 1); // unseen words: rare
+  for (const d of docs) {
+    let norm = 0; d.w = new Map();
+    for (const [t, c] of d.tf) { const x = (1 + Math.log(c)) * w(t); d.w.set(t, x); norm += x * x; }
+    d.norm = Math.sqrt(norm) || 1;
+  }
+  return { N, w, docs };
+}
+function tfOf(parts) { // parts: [{text, boost}]
+  const tf = new Map();
+  for (const p of parts) for (const t of tokens(p.text)) tf.set(t, (tf.get(t) || 0) + (p.boost || 1));
+  return tf;
+}
+function score(q, d, w) {
+  let dot = 0, qn = 0, cov = 0, qmass = 0, common = 0;
+  for (const [t, c] of q.tf) {
+    const x = (1 + Math.log(c)) * w(t); qn += x * x; qmass += w(t);
+    const y = d.w.get(t);
+    if (y) { dot += x * y; cov += w(t); common++; }
+  }
+  qn = Math.sqrt(qn) || 1;
+  const cosine = dot / (qn * d.norm);
+  const coverage = qmass ? cov / qmass : 0;
+  // a real overlap needs more than one shared word; coverage alone rewards long documents, cosine alone punishes them
+  const s = (0.55 * Math.min(1, cosine * 2.3) + 0.45 * coverage * Math.min(1, common / 4)) * 100;
+  return { pct: Math.max(0, Math.min(100, Math.round(s))), cosine, coverage, common };
+}
+
+function cut(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s; }
+
+function main() {
+  const argv = process.argv.slice(2);
+  let json = false, debug = false; const words = [];
+  for (const a of argv) { if (a === '--json') json = true; else if (a === '--debug') debug = true; else words.push(a); }
+  const idea = words.join(' ').trim();
+
+  // off switch: env first, then the team's setting
+  if (process.env.HK_OFF_originality === '1' || process.env.HK_OFF_ORIGINALITY === '1') done(json ? JSON.stringify({ off: true }) : 'originality: off (HK_OFF_originality=1); skipping.');
+  const bin = process.env.HK_BIN;
+  if (bin) {
+    try {
+      const r = cp.spawnSync(bin, ['config', 'get', 'originality'], { encoding: 'utf8', timeout: 5000 });
+      if (r.status === 0 && /^\s*off\s*$/i.test(r.stdout || '')) done(json ? JSON.stringify({ off: true }) : 'originality: off (hk config set originality on to enable); skipping.');
+    } catch (e) { /* on */ }
+  }
+  if (!idea) done('originality: give the idea in 1-3 sentences, e.g. hk originality "an agent that phones landlords about damp"');
+
+  const hkdir = process.env.HK_DIR || path.join(process.env.HK_ROOT || process.cwd(), '.hackathon');
+  const bank = path.join(hkdir, 'ref', 'Hack-Ideas');
+  const have = () => fs.existsSync(path.join(bank, 'Past-Winners'));
+  if (!have() && bin) { try { cp.spawnSync(bin, ['ideas'], { stdio: 'ignore', timeout: 70000 }); } catch (e) { /* below */ } }
+  if (!have()) done(json ? JSON.stringify({ error: 'bank missing' }) : 'originality: the idea bank is not in .hackathon/ref/Hack-Ideas (needs gh access to CriticalRegion/Hack-Ideas); run `hk ideas` once, then retry. Skipping the check.');
+
+  const winners = parseWinners(bank), ideas = parseIdeas(bank), rank = parseRanking(bank);
+  if (!winners.length) done('originality: no past-winner entries found in the bank (Past-Winners/*.md); skipping the check.');
+
+  const docs = [];
+  for (const wn of winners) { wn.tf = tfOf([{ text: wn.project, boost: 2 }, { text: wn.line, boost: 1 }, { text: wn.why, boost: 0.4 }, { text: wn.tech, boost: 0.3 }]); docs.push(wn); }
+  for (const id of ideas) {
+    const p = id.parts;
+    id.tf = tfOf([{ text: id.name, boost: 2 }, { text: p['one-liner'], boost: 1.2 }, { text: p['pain'], boost: 0.6 }, { text: p['twist'], boost: 0.8 }, { text: p['demo moment'], boost: 0.5 }, { text: p['fits tracks'], boost: 0.3 }]);
+    docs.push(id);
+  }
+  const idx = build(docs);
+  const q = { tf: tfOf([{ text: idea, boost: 1 }]) };
+  if (q.tf.size < 2) done('originality: the idea is too short to compare; say who it serves, what it does and how, in 1-3 sentences.');
+
+  const seen = new Set(); // the same project is listed in more than one file: show it once, at its best score
+  const sw = winners.map(d => Object.assign({ d }, score(q, d, idx.w))).sort((a, b) => b.pct - a.pct || b.cosine - a.cosine)
+    .filter(x => { const k = x.d.project.toLowerCase().replace(/[^a-z0-9]+/g, ''); if (seen.has(k)) return false; seen.add(k); return true; });
+  const si = ideas.map(d => Object.assign({ d }, score(q, d, idx.w))).sort((a, b) => b.pct - a.pct || b.cosine - a.cosine);
+  const top = sw.slice(0, 8), topI = si.slice(0, 3);
+  const best = top[0];
+  const verdict = best.pct > CLONE_MIN ? 'CLONE' : best.pct >= DISTINCT_MAX ? 'OVERLAPS' : 'DISTINCT';
+  const label = x => `${x.d.project}${x.d.event ? ' (' + x.d.event + (x.d.year ? ' ' + x.d.year : '') + ')' : ''}`;
+  let sentence;
+  if (verdict === 'DISTINCT') sentence = `no past winner is close; nearest is ${label(best)} at ${best.pct}%.`;
+  else if (verdict === 'OVERLAPS') sentence = `strongest overlap: ${label(best)}, ${cut(best.d.line, 90)}`;
+  else sentence = `this looks like ${label(best)}: ${cut(best.d.line, 90)}`;
+  const selfIdea = topI[0] && topI[0].pct >= 85 ? topI[0] : null;
+
+  if (json) {
+    const j = {
+      heuristic: true, verdict, thresholds: { distinct_below: DISTINCT_MAX, clone_above: CLONE_MIN },
+      summary: sentence, strongest_overlap: { project: best.d.project, event: best.d.event, year: best.d.year, similarity: best.pct, link: best.d.link },
+      winners: top.map(x => ({ project: x.d.project, event: x.d.event, year: x.d.year, line: cut(x.d.line, 160), link: x.d.link, similarity: x.pct })),
+      ideas: topI.map(x => ({ id: x.d.id, name: x.d.name, similarity: x.pct, overall: (rank[x.d.id] || {}).overall || null })),
+      bank: { winners: winners.length, ideas: ideas.length }
+    };
+    done(JSON.stringify(j));
+  }
+
+  const out = [];
+  out.push(`ORIGINALITY RADAR (heuristic keyword match, not a judge) over ${winners.length} past winners and ${ideas.length} bank ideas`);
+  out.push('Closest past winners:');
+  top.forEach((x, i) => {
+    const w = x.d;
+    out.push(` ${i + 1}. ${String(x.pct).padStart(3)}%  ${w.project}${w.event ? ' (' + w.event + (w.year ? ' ' + w.year : '') + ')' : ''}: ${cut(w.line, 110)}${w.link ? '  ' + w.link : ''}`);
+  });
+  out.push('Closest bank ideas:');
+  topI.forEach((x, i) => out.push(` ${i + 1}. ${String(x.pct).padStart(3)}%  ${x.d.id} ${x.d.name}${rank[x.d.id] ? ' (overall ' + rank[x.d.id].overall + ')' : ''}${i === 0 && selfIdea ? '  <- this is that bank idea' : ''}`));
+  out.push(`VERDICT: ${verdict} (best winner match ${best.pct}%; DISTINCT <${DISTINCT_MAX}, CLONE >${CLONE_MIN}): ${sentence}`);
+  if (debug) out.push(`debug: cosine=${best.cosine.toFixed(3)} coverage=${best.coverage.toFixed(3)} common=${best.common} qterms=${[...q.tf.keys()].join(',')}`);
+  say(out.join('\n'));
+  process.exit(0);
+}
+
+try { main(); } catch (e) { say('originality: could not run the check (' + String(e && e.message || e).split('\n')[0].slice(0, 120) + '); skipping. Retry: hk originality "<idea>"'); process.exit(0); }

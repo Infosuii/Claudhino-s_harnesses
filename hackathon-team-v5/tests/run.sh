@@ -2363,7 +2363,7 @@ git clone -q "$T/core2.git" "$T/oa"; git clone -q "$T/core2.git" "$T/ob"; hk oa 
 OA=$T/oa/.hackathon; NG=$(date +%s); fmt $(( NG - 32*60 - 20 )) > "$OA/start"; golog(){ git -C "$T/core2.git" show hackathon-state:LOG.md; }
 printf '# Intake: Rail planner (Verda)\nPasted by @olga at 09:40.\n\n## Judging criteria\n- Problem fit: 60%% (given)\n- Demo: 40%% (guess)\n\n## Load-bearing sponsor tech\n- Verda: runs the model\n\n## Questions for the judges and mentors\n1. Live demo or video?\n2. How long is the slot?\n3. What won last year?\n\n## One-sentence pitch\nFor students who miss the cheap trains, Railmate lets them book in one message with Verda.\n' > "$OA/INTAKE.md"
 o=$(hk oa go); has "INTAKE.md present: intake is skipped" "$o" "intake  done  .hackathon/INTAKE.md"; has "...ideas is NEXT" "$o" "ideas   NEXT"
-has "EXTRAS: a teammate's command that isn't installed says no" "$o" "hk-originality=no"
+has "EXTRAS: a command that isn't installed says no" "$(HK_EXTRAS_ALSO=zz-not-installed hk oa go)" "hk-zz-not-installed=no"
 o=$(hk oa go done intake "Rail planner: problem fit 60%"); has "the GO line, with minutes since .hackathon/start" "$(printf '%s' "$o" | grep -cE '^GO intake done at \+3[23]m: Rail planner: problem fit 60%$')" 1
 eq "...on the team's board" "$(golog | grep -cE '@olga GO intake done at \+3[23]m: Rail planner')" 1
 has "a phase is logged once" "$(hk oa go done intake "again")" "ALREADY: GO intake done at +3"; eq "...not twice" "$(golog | grep -c 'GO intake done')" 1
@@ -2440,7 +2440,7 @@ o=$(cd "$T/gonb" 2>/dev/null || { git init -q "$T/gonb"; mkdir -p "$T/gonb/.hack
 echo "# hk rehearse: the whole event day in under a minute, stub agents, no network"
 RMAX=60; [ -n "${GITHUB_ACTIONS:-}" ] && RMAX=300   # shared CI runners stall for seconds at a time; on a laptop the limit is the real one
 rb=$(ls -d "${TMPDIR:-/tmp}"/hk-rehearse.* 2>/dev/null | sort)
-o=$(cd "$T" && HK_REHEARSE_MAX=$RMAX bash "$HARN/bin/hk" rehearse 2>&1); rc=$?
+o=$(cd "$T" && HK_EXTRAS_ALSO=zz-not-installed HK_REHEARSE_MAX=$RMAX bash "$HARN/bin/hk" rehearse 2>&1); rc=$?
 eq "hk rehearse passes, from outside any project" "$rc" 0; has "...every step passed" "$o" ", 0 failed in "; hasnt "...no FAIL line" "$o" "FAIL  "
 has "...an 8-hour event on the qualifier profile" "$o" "PASS  8h  setup: profile qualifier, for the whole team"; has "...then a 3-day event" "$o" "PASS  3d  setup: profile sprint, for the whole team"
 for s in "intake: INTAKE.md passes hk intake check" "ideas: the bank's ranking is printed" "ideas: an unreachable bank is one line, and kickoff goes on" "go: all five phases done; a re-run skips them" \
@@ -2448,7 +2448,7 @@ for s in "intake: INTAKE.md passes hk intake check" "ideas: the bank's ranking i
   "sponsor-check: the sponsor's SDK on the demo path is LOAD-BEARING" "team-check: never fails the session" "hooks: session-start, prompt, posttool and peek exit 0"; do
   eq "rehearsal step, both events: $s" "$(printf '%s\n' "$o" | grep -cF "$s")" 2; done
 has "...the extension seam" "$o" "PASS  ext seam: a file in bin/ext runs as hk <name>"; has "...inside the time limit" "$o" "PASS  all the whole rehearsal took"
-has "...a teammate command that isn't installed is skipped" "$o" "SKIP  ext hk originality: not installed"
+has "...a command that isn't installed is skipped" "$o" "SKIP  ext hk zz-not-installed: not installed"
 eq "it cleans up its temp folder" "$(ls -d "${TMPDIR:-/tmp}"/hk-rehearse.* 2>/dev/null | sort)" "$rb"
 has "a bad --hours is refused" "$(cd "$T" && bash "$HARN/bin/hk" rehearse --hours 0 2>&1)" "--hours takes 1 to 48"; has "an unknown option prints the usage" "$(cd "$T" && bash "$HARN/bin/hk" rehearse --fast 2>&1)" "usage: hk rehearse"
 # teammates' extensions, on a copy of the plugin (the real bin/ext is never written to): switched off, each must print one line and exit 0
@@ -2534,5 +2534,30 @@ hasnt "...the scattered file is not ahead of it" "$(printf '%s\n' "$o" | sed -n 
 has "...a file scores by its best single idea" "$o" "General/ideas/X9-everything.md: 2 of the event's words in one idea"
 has "a sponsor every idea names doesn't decide the order" "$(printf '%s\n' "$o" | sed -n 2p)" "H2-07"
 rm -rf "$T/g8/.hackathon/ref/Hack-Ideas"
+
+echo "# 5.12.0 integration: round-2 switches, DEMO-GUARD is FYI, the stop's collision hint, the intake pitch"
+git init -q --bare "$T/core4.git"; git -C "$T/seed" push -q "$T/core4.git" main
+git clone -q "$T/core4.git" "$T/ia"; git clone -q "$T/core4.git" "$T/ib2"; hk ia init ines >/dev/null; hk ib2 init ivo >/dev/null
+for k in env demo_guard; do eq "$k: an on|off setting, on by default" "$(hk ia config get $k)" on; done
+has "hk config set demo_guard=off works" "$(hk ia config set demo_guard=off)" "demo_guard=off"; eq "...and reads back" "$(hk ia config get demo_guard)" off; hk ia config set demo_guard=on >/dev/null
+fetchnow ib2; hk ib2 peek >/dev/null; pt ib2 >/dev/null
+hk ia log "DEMO-GUARD replay ready: 6 steps cached, @ivo's route covered" >/dev/null; fetchnow ib2
+eq "a DEMO-GUARD line is FYI, even when it names you" "$(pt ib2)" ""; has "...and arrives at the next prompt" "$(hk ib2 peek)" "DEMO-GUARD replay ready"
+# after the feature stop, a demo fix in someone else's files: the refusal names the owner and the line to send
+hk ia add i1-api "files: api/; done: route answers" >/dev/null; hk ia claim i1-api >/dev/null; hk ia add fix-pay "files: api/pay.js; do: fix step 2" >/dev/null
+hk ib2 sync >/dev/null; o=$(hk ib2 claim fix-pay); has "before the stop: the collision, as before" "$o" "COLLISION: fix-pay overlaps"; hasnt "...with no stop hint" "$o" "After the feature stop"
+fmt $(( $(date +%s) + 30*60 + 59 )) > "$T/ib2/.hackathon/deadline"; hk ia demo red "step 2 pay 500" >/dev/null; hk ib2 sync >/dev/null
+rm -f "$T/ib2/.hackathon/.collide-ok"; o=$(hk ib2 claim fix-pay)
+has "after the stop: the refusal names the files' owner" "$o" "this fix belongs to the files' owner, @ines"; has "...and the exact line to send" "$o" 'hk log "ASK @ines: the demo is RED and fix-pay is in your files (api)'
+hasnt "...nothing was claimed" "$(git -C "$T/core4.git" show hackathon-state:BOARD.md)" "| fix-pay | @ivo"
+echo "YYYY-MM-DDTHH:MM" > "$T/ib2/.hackathon/deadline"
+# hk intake check: a pitch that is still the template fails
+printf '# Intake: Rail (Verda)\n\n## Judging criteria\n- Fit: 60%% (given)\n- Demo: 40%% (guess)\n\n## Load-bearing sponsor tech\n- Verda: runs the model\n\n## Questions for the judges and mentors\n1. Live?\n2. Slot?\n3. Last year?\n\n## One-sentence pitch\nFor <one user> who <one pain>, <product> lets them <one action> with <the sponsor tech>.\nCheck it: hk pitch-check "<sentence>" "<user>" "<pain>" "<action>"\n' > "$T/ia/.hackathon/INTAKE.md"
+o=$(hk ia intake check); has "an INTAKE.md whose pitch is still the template fails" "$o" "the One-sentence pitch is still the template"; eq "...exit 1" "$(hkrc ia intake check)" 1
+sed -i.bak 's/^For <one user>.*/For students who miss the cheap trains, Railmate lets them book in one message with Verda./' "$T/ia/.hackathon/INTAKE.md"; rm -f "$T/ia/.hackathon/INTAKE.md.bak"
+has "...filled in, it passes (the Check it line is not a pitch)" "$(hk ia intake check)" "INTAKE OK"
+# caches never ship
+has "the project gitignore keeps Python caches out" "$(cat "$HARN/templates/gitignore")" "__pycache__/"
+eq "no cache file is tracked in the plugin" "$(cd "$HARN" && git ls-files 2>/dev/null | grep -c '__pycache__\|\.pyc$')" 0
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

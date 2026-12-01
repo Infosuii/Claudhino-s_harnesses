@@ -135,7 +135,7 @@ flow "$HOURS" qualifier "${HOURS}h"
 TAG=ext; mkdir -p "$R/plug/bin/ext"; cp "$HK" "$R/plug/bin/hk"; printf '#!/bin/sh\necho "REHEARSAL-EXT $HK_DIR $*"\n' > "$R/plug/bin/ext/zz-rehearsal"; chmod +x "$R/plug/bin/ext/zz-rehearsal"
 has "seam: a file in bin/ext runs as hk <name>, with its arguments" "$(cd "$R/${HOURS}h/ann" && HK_PLUGIN_ROOT= bash "$R/plug/bin/hk" zz-rehearsal a b 2>&1)" "REHEARSAL-EXT $(cd "$R/${HOURS}h/ann" && pwd -P)/.hackathon a b"
 # --- each teammate extension that is installed: switched off, it prints one line and exits 0
-for x in originality kit demo-video; do k=$x; a=; case $x in kit) k=kits; a=check;; demo-video) k=demo_video;; originality) a="a rehearsal idea";; esac
+for x in originality kit demo-video env demo-guard ${HK_EXTRAS_ALSO:-}; do k=$x; a=; case $x in kit) k=kits; a=check;; demo-video) k=demo_video;; demo-guard) k=demo_guard;; originality) a="a rehearsal idea";; esac
   if [ -f "$PLUGIN/bin/ext/$x" ] && [ -x "$PLUGIN/bin/ext/$x" ]; then
     hk "$R/${HOURS}h/ann" config set "$k=off" >/dev/null; o=$(cd "$R/${HOURS}h/ann" && bash "$HK" $x $a 2>&1 </dev/null; echo "rc=$?"); hk "$R/${HOURS}h/ann" config set "$k=on" >/dev/null
     case $o in *"rc=0") [ "$(printf '%s\n' "$o" | sed '$d' | grep -c .)" = 1 ] && P "hk $x: switched off ($k=off), one line and exit 0" || F "hk $x: switched off, it must print exactly one line" "$o";; *) F "hk $x: switched off, it must exit 0" "$o";; esac
