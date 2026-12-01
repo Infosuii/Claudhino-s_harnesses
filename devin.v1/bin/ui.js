@@ -93,6 +93,30 @@ function boardStart() {
     const t = Number(o.split('\n')[0]); if (t > 0) startMs = t * 1000; } catch {}
   return startMs;
 }
+// ---------- settings ----------
+// Every setting, its default and the environment variable that overrides it come from hk itself (CFG_DEFS, profile_kv), read
+// once, so the drawer can never list a setting hk doesn't know or miss one it does. Values come from MODE.md on every update.
+let defs = null;
+function cfgDefs() {
+  if (defs) return defs;
+  const src = rd(HK), list = [], profiles = {};
+  const m = src.match(/^CFG_DEFS="([^"]*)"/m);
+  for (const d of (m ? m[1] : '').split(/\s+/).filter(Boolean)) { const p = d.split(':'); list.push({ key: p[0], def: p.slice(1, -1).join(':'), env: p[p.length - 1] }); }
+  for (const pm of src.matchAll(/^\s*(\w+)\)\s+echo "(profile=\1 [^"]*)";;/gm)) {
+    const kv = {}; for (const x of pm[2].split(/\s+/)) { const i = x.indexOf('='); if (i > 0) kv[x.slice(0, i)] = x.slice(i + 1); }
+    profiles[pm[1]] = kv;
+  }
+  return (defs = { list, profiles });
+}
+function settingsView(cfg) {
+  const { list, profiles } = cfgDefs();
+  const items = list.map(d => {
+    const envV = d.env ? (process.env[d.env] || '') : '', team = cfg[d.key] && cfg[d.key] !== '-' ? cfg[d.key] : '';
+    return { key: d.key, def: d.def, env: d.env, value: envV || team || d.def, team, source: envV ? 'env' : team ? 'team' : 'default' };
+  });
+  return { profile: (cfg.profile && cfg.profile !== '-') ? cfg.profile : 'sprint', profiles, items };
+}
+
 function state() {
   const me = first(path.join(H, '.me')).toLowerCase(), nowMs = Date.now(), nowS = Math.floor(nowMs / 1000);
   const cfg = {}; for (const r of table(rd(path.join(WT, 'MODE.md')))) if (r.id) cfg[r.id] = r.value || '';
@@ -151,16 +175,18 @@ function state() {
     modes: { auto, autoUntil: until * 1000, solo, night: cfg.night === 'on', demoFirst: (first(path.join(H, '.demofirst')) || c('demo_first', 'on')) !== 'off', fleet: num(c('fleet', 0), 0),
       profile: c('profile', 'sprint'), paused: fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off')), guard: c('guard', 'off'), gate: c('handoff_gate', 'off') },
     pitch: ((plan.match(/^- *One-line pitch:(.*)$/m) || [])[1] || '').trim().slice(0, 200),
+    orch: /^@[a-z0-9_-]+$/.test(cfg.orch || '') ? cfg.orch : null,
     tasks, people, usage: usage(me, people, costRows, log, cfg), agent: agentView(), log: log.slice(-120), decisions: stamped(rd(path.join(WT, 'DECISIONS.md')), me).slice(-40), memory: stamped(rd(path.join(WT, 'MEMORY.md')), me).slice(-60),
     demo: lastDemo ? { state: /^GREEN/.test(lastDemo.text) ? 'green' : 'red', t: lastDemo.t, at: lastDemo.at, text: lastDemo.text.replace(/^(GREEN|RED)\s*/, '') } : null,
     demos: demos.filter(d => d.at).map(d => ({ at: d.at, green: /^GREEN/.test(d.text) })).slice(-40),
+    settings: settingsView(cfg),
     night, fleet, guard, offline: offAt > 0 && nowS - offAt < 120, fetchedAt: num(first(path.join(H, '.fetched')), 0) * 1000,   // when the board was last fetched from the remote
   };
 }
 
 // ---------- running hk ----------
 // what the page may run: the board commands, and the mode switches a human makes (the page is the human)
-const ALLOW = { sync: 1, claim: 1, release: 1, done: 1, reopen: 1, add: 1, size: 1, budget: 1, log: 1, note: 1, decide: 1, remember: 1, forget: 1, demo: 1, next: 1, digest: 1,
+const ALLOW = { orch: ['take', 'give', 'release', 'show'], assign: 1, direct: 1, sync: 1, claim: 1, release: 1, done: 1, reopen: 1, add: 1, size: 1, budget: 1, log: 1, note: 1, decide: 1, remember: 1, forget: 1, demo: 1, next: 1, digest: 1,
   doctor: 1, status: 1, auto: 1, solo: 1, night: ['stop', 'status', 'report', 'start'], fleet: ['on', 'off', 'status', 'sweep'], config: ['show', 'get', 'set', 'profile'], 'demo-first': 1, pause: 1, resume: 1, repair: ['--check'] };
 function humanToken() {   // hk accepts HK_HUMAN_TOKEN for its humans-only switches: made once per machine, readable by you only
   const f = path.join(GCONF, 'human-token'); let t = first(f);
@@ -236,11 +262,12 @@ function agentView() {
   const state = busy && now - busy < 15 * 60e3 ? 'working' : now - watching < 20e3 ? 'waiting' : 'none';   // agent/busy exists only while a turn runs
   const prompts = [];
   const list = (dir, delivered) => { let fs_ = []; try { fs_ = fs.readdirSync(dir).filter(f => /^\d+-[0-9a-f]+\.txt$/.test(f)); } catch {}
-    for (const f of fs_) { const id = f.slice(0, -4); prompts.push({ id, at: Number(id.split('-')[0]), text: rd(path.join(dir, f)).trim().slice(0, 1200), delivered, deliveredAt: delivered ? mtime(path.join(dir, id + '.done')) || null : null }); } };
+    for (const f of fs_) { const id = f.slice(0, -4); let text = rd(path.join(dir, f)).trim(), from = null; const m = /^@@from (@[a-z0-9_-]+)\n/.exec(text); if (m) { from = m[1]; text = text.slice(m[0].length); }
+      prompts.push({ id, at: Number(id.split('-')[0]), text: text.slice(0, 1200), from, delivered, deliveredAt: delivered ? mtime(path.join(dir, id + '.done')) || null : null }); } };
   list(IBD, false); list(path.join(IBD, 'taken'), true);
   prompts.sort((a, b) => a.at - b.at);
   const recent = transcript().map(x => Object.assign({}, x, { text: x.text.length > 1500 ? x.text.slice(0, 1500) + '…' : x.text }));
-  const dash = prompts.slice(-8).map(p => ({ who: 'dashboard', text: p.text, at: p.at, delivered: p.delivered, deliveredAt: p.deliveredAt }));
+  const dash = prompts.slice(-8).map(p => ({ who: p.from ? 'orch' : 'dashboard', from: p.from, text: p.text, at: p.at, delivered: p.delivered, deliveredAt: p.deliveredAt }));
   // the timeline: what the session shows, plus the prompts sent from here (a delivered prompt is in the session too, as hook text: shown once, from here)
   const timeline = recent.concat(dash).sort((a, b) => a.at - b.at).slice(-10);
   return { state, timeline, queued: prompts.filter(p => !p.delivered).length, recorded: !!txDir() };
