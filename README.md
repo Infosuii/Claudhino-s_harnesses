@@ -8,6 +8,32 @@ Claude Code harnesses: drop-in project configs (rules, hooks, agents, slash comm
 
 Claudhino is a hackathon harness for teams of 1-4 people, each running their own coding agent. It keeps every agent on the demo path, watches the clock, and coordinates the team through a board on its own git branch, so agents share **events, not conversation**. It plans with Opus and builds with Sonnet. Every UI comes from the team's design registry, and the project is checked against the judging criteria before the judges see it. It runs in Claude Code, Devin and Codex on the same board, and it can be paused or turned off per project, so Claude goes back to normal.
 
+## The repos it's linked to
+
+The harness draws on two of the team's private repos. `hk team-check` says whether your `gh` login can read them. Without access, the harness fails soft: it builds and ideates without them and never blocks.
+
+### [Hack-Design](https://github.com/CriticalRegion/Hack-Design): the design registry
+
+A shared design library that every UI is built from, cloned into a project at `.design/`.
+- **Registry**: 139 copy-in React 19 + Tailwind v4 entries (components, page blocks, animations, backgrounds). They're harvested from the best open-source libraries and re-skinned onto one token system, so pieces from different sources look like one product. Token names match shadcn/ui.
+- **Themes**: six themes (`ledger`, `signal`, `civic`, `atelier`, `studio`, `neutral`), each in light and dark and all WCAG AA. `npm run theme` generates a brand's own theme from one colour, adjusted until every contrast pair passes.
+- **Command-line tools**: `find` ranks entries for a need, with use-when and avoid-when. `use` copies entries into a project with their dependencies and themes, or starts a new one with `--init`. `audit` checks a running page for console errors, overflow at 390px, accessibility, layout shift and motion under reduced motion, and saves screenshots.
+- **Banks**:
+  - `fonts`: 2,000+ open typefaces, 178 hand-picked for 26 occasions.
+  - `fx`: 71 interaction touches such as cursor trails, easter eggs and interface sounds.
+  - `mobile`: 30 mobile patterns with the iOS, Android and mobile-web convention for each, and 163 sources.
+  - `3d`: a 3D guide with 20 specialised classes, the 15 causes of slop and 132 sources.
+- **Beyond the registry**: `docs/REFERENCES.md` has about 60 real products and design systems to study, each with the screen or file to open (Salt, Primer, GOV.UK, Plane, Grafana, Midday and more). `docs/SOURCES.md` has about 30 libraries to harvest from, each with a may-copy licence verdict.
+- **Taste checks**: `UNSLOP.md` and `MOTION.md` keep generated UI from looking generated. The repo also has a gallery (`npm run dev`) with live demos in every theme.
+
+### [Hack-Ideas](https://github.com/CriticalRegion/Hack-Ideas): the idea bank
+
+The team's idea research, which `/hackathon:kickoff` seeds from and `hk ideas` reads. It's cloned to `.hackathon/ref/` and kept out of git.
+- **General idea bank** in five themes: money, health access, agents at work, civic and climate, and consumer and play. It was ranked over four rounds, with critiques of each idea and deep briefs for the 13 top ideas.
+- **Past winners**: research on winning projects across US college, UK and European, AI-company, web3, fintech and retail, social-impact, online sponsor-challenge and other hackathons, plus the ones that became companies. `PATTERNS.md` lists what the winners have in common.
+- **Event-specific sets**, such as the Lovable one-prompt ideas.
+- **In the harness**: `hk ideas` prints the top 15 and the ideas that match the event's theme and sponsors from `INTAKE.md`. Kickoff uses them as starting candidates, and the Opus judge scores each one before you pick.
+
 ## Current: [`hackathon-team-v5`](hackathon-team-v5/) (Claude Code plugin, 5.11.0)
 
 ### What it does
