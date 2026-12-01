@@ -14,7 +14,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -33,6 +33,17 @@ jobs:
           ln -sf /usr/bin/awk "$RUNNER_TEMP/stock/awk"
           echo "$RUNNER_TEMP/stock" >> "$GITHUB_PATH"
 
+      - name: Plugin version bumped (pull requests that change the plugin)
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        run: |
+          git fetch -q --depth=1 origin "$GITHUB_BASE_REF"
+          p=$(node -p 'require("./.claude-plugin/marketplace.json").plugins.find(x => x.name === "hackathon").source.replace(/^\.\//, "")')   # the folder the marketplace installs
+          if git diff --quiet FETCH_HEAD -- "$p"; then echo "plugin unchanged"; exit 0; fi
+          old=$(git show "FETCH_HEAD:$p/.claude-plugin/plugin.json" 2>/dev/null | grep '"version"' || true)
+          new=$(grep '"version"' "$p/.claude-plugin/plugin.json")
+          echo "$p  base: $old  this PR: $new"
+          [ "$old" != "$new" ] || { echo "::error::$p changed but its plugin.json version didn't; bump it so installed copies update"; exit 1; }
+
       - name: Tool versions
         run: |
           bash --version | head -n1
@@ -43,5 +54,20 @@ jobs:
           timeout --version 2>/dev/null | head -n1 || echo "no coreutils timeout"
           command -v nohup cygpath curl || true
 
-      - name: hackathon-team-v3 end-to-end tests
+      - name: hackathon-team-v5 (plugin) end-to-end tests
+        run: bash hackathon-team-v5/tests/run.sh
+
+      - name: hackathon-team-v4 (previous release, 4.7.1) end-to-end tests
+        run: bash hackathon-team-v4/tests/run.sh
+
+      - name: hackathon-team-v3 (legacy) end-to-end tests
         run: bash hackathon-team-v3/tests/run.sh
+
+      - name: devin.v1 (Devin plugin) checks
+        run: bash devin.v1/tests/run.sh
+      - name: devin.v1 mixed-team stress test (4 Devin + 4 Claude agents)
+        run: bash devin.v1/tests/stress.sh
+
+      - name: codex.v1 (Codex / ChatGPT plugin) checks, and that devin.v1 and codex.v1 match hackathon-team-v5
+        if: runner.os != 'Windows'
+        run: bash codex.v1/tests/run.sh

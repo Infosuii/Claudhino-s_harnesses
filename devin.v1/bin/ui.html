@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claudhino</title>
+<style>
+/* Tokens, named as in the team's design library (Hack-Design: canvas, surface, text, border, accent, status pairs). */
+:root {
+  color-scheme: light;
+  --design-canvas: #F0EEE6; --design-surface: #FAF9F5; --design-surface-2: #F3F1E9;
+  --design-text: #141413; --design-text-muted: #5E5D59; --design-text-faint: #7F7E77;
+  --design-border: #E1DED3; --design-border-control: #8F8D83;
+  --design-accent: #2B5C92; --design-accent-soft: #D5E1EF; --design-accent-mid: #7FA3CC; --design-on-accent: #FAF9F5;
+  --design-danger: #B0502D; --design-danger-bg: #F2DBCF; --design-sand: #E7D9C1; --design-ochre: #B58B3D;
+  --design-focus: #2B5C92;
+  --design-font-display: "Tiempos Headline", "Tiempos Text", "Anthropic Serif", "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --design-font-body: "Styrene B", "Styrene A", "Anthropic Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --design-radius-control: 6px; --design-radius-panel: 10px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --design-canvas: #11111B; --design-surface: #1E1E2E; --design-surface-2: #313244;
+  --design-text: #CDD6F4; --design-text-muted: #A6ADC8; --design-text-faint: #7F849C;
+  --design-border: #313244; --design-border-control: #585B70;
+  --design-accent: #89B4FA; --design-accent-soft: #2C3A5C; --design-accent-mid: #B4BEFE; --design-on-accent: #11111B;
+  --design-danger: #F38BA8; --design-danger-bg: #4B2A3A; --design-sand: #4D4A3A; --design-ochre: #FAB387; --design-focus: #B4BEFE; } }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --design-canvas: #11111B; --design-surface: #1E1E2E; --design-surface-2: #313244;
+  --design-text: #CDD6F4; --design-text-muted: #A6ADC8; --design-text-faint: #7F849C;
+  --design-border: #313244; --design-border-control: #585B70;
+  --design-accent: #89B4FA; --design-accent-soft: #2C3A5C; --design-accent-mid: #B4BEFE; --design-on-accent: #11111B;
+  --design-danger: #F38BA8; --design-danger-bg: #4B2A3A; --design-sand: #4D4A3A; --design-ochre: #FAB387; --design-focus: #B4BEFE; }
+
+/* Dark is Catppuccin Mocha: crust, base and surface for the layers, mauve for the name, the primary buttons and what is yours,
+   blue and lavender for progress, green for what is fine, red and peach for what needs a look, yellow for what is ready. */
+:root[data-theme="dark"] button.primary { background: #CBA6F7; border-color: #CBA6F7; color: #11111B; }
+:root[data-theme="dark"] button.primary:hover { background: #B4BEFE; border-color: #B4BEFE; }
+:root[data-theme="dark"] .bar h1 { color: #CBA6F7; }
+:root[data-theme="dark"] .dot.good { background: #A6E3A1; }
+:root[data-theme="dark"] .v-DONE .verb, :root[data-theme="dark"] .v-GREEN .verb { color: #A6E3A1; }
+:root[data-theme="dark"] .f-mine { background: #CBA6F7 !important; }
+:root[data-theme="dark"] .f-ready { background: #F9E2AF !important; }
+:root[data-theme="dark"] tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 #CBA6F7; }
+:root[data-theme="dark"] .feed li.me { border-left-color: #CBA6F7; }
+
+/* "Larp": the same page as a terminal. Greens on black with white for headings and names, one monospace face, square corners; the layout does not change. */
+:root[data-theme="larp"] {
+  color-scheme: dark; font-size: 13px;
+  --design-canvas: #000000; --design-surface: #040a06; --design-surface-2: #0b1a11;
+  --design-text: #3dff7c; --design-text-muted: #2bc463; --design-text-faint: #1f9a4c;
+  --design-border: #12512b; --design-border-control: #23a455;
+  /* greenscale: brightness carries the meaning. Mint for what is fine, mid and dark green for the rest, white for what needs a look */
+  --design-accent: #8dffb4; --design-accent-soft: #0f3a20; --design-accent-mid: #2fae62; --design-on-accent: #000000;
+  --design-danger: #ffffff; --design-danger-bg: #24362b; --design-sand: #17592f; --design-ochre: #d4ffe2; --design-focus: #ffffff;
+  --design-font-display: "SF Mono", "JetBrains Mono", "Fira Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --design-font-body: "SF Mono", "JetBrains Mono", "Fira Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --design-radius-control: 2px; --design-radius-panel: 2px; }
+:root[data-theme="larp"] .card > h2, :root[data-theme="larp"] .bar h1, :root[data-theme="larp"] .who, :root[data-theme="larp"] td.id button, :root[data-theme="larp"] .c-insp h3 { color: #f4fff6; }
+:root[data-theme="larp"] .bar h1, :root[data-theme="larp"] .big, :root[data-theme="larp"] .c-insp h3 { letter-spacing: 0; }
+:root[data-theme="larp"] .pop { box-shadow: 0 0 0 1px #12512b, 0 10px 26px rgba(61, 255, 124, .10); }
+
+* { box-sizing: border-box; }
+html { background: var(--design-canvas); color: var(--design-text); font: 14px/1.45 var(--design-font-body); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+body { margin: 0 auto; padding: 22px 24px 72px; max-width: 1560px; }
+h1, h2, h3, p { margin: 0; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--design-surface); border: 1px solid var(--design-border-control); border-radius: var(--design-radius-control); padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--design-surface-2); }
+button.primary { background: var(--design-text); border-color: var(--design-text); color: var(--design-canvas); font-weight: 600; }
+button.primary:hover { background: var(--design-accent); border-color: var(--design-accent); color: var(--design-on-accent); }
+button.plain { border-color: transparent; background: transparent; color: var(--design-text-muted); padding: 4px 6px; }
+button.plain:hover { color: var(--design-text); background: var(--design-surface-2); }
+button:disabled { opacity: .55; cursor: default; }
+input, select { background: var(--design-surface); border: 1px solid var(--design-border-control); border-radius: var(--design-radius-control); padding: 5px 8px; min-width: 0; }
+:focus-visible { outline: 2px solid var(--design-focus); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+/* top bar: the project in the display face, the connection and the few global actions */
+.bar { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.bar h1 { font: 500 26px/1.15 var(--design-font-display); letter-spacing: -0.01em; }
+.brand { all: unset; cursor: pointer; } .brand:focus-visible { outline: 2px solid var(--design-focus); outline-offset: 3px; }
+dialog { background: var(--design-surface); color: var(--design-text); border: 1px solid var(--design-border-control); border-radius: var(--design-radius-panel); padding: 16px 18px; width: min(420px, calc(100% - 32px)); }
+dialog::backdrop { background: rgba(20, 20, 19, .4); }
+dialog h2 { font: 600 13px/1.3 var(--design-font-body); margin-bottom: 12px; }
+.bar .pitch { color: var(--design-text-muted); flex: 1 1 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .pitch b { color: var(--design-text); font-weight: 600; margin-right: 6px; }
+.tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.conn { color: var(--design-text-muted); font-size: 13px; margin-right: 6px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--design-text-faint); margin-right: 6px; vertical-align: 1px; }
+.dot.good { background: var(--design-accent); } .dot.bad { background: var(--design-danger); } .dot.open { background: transparent; box-shadow: inset 0 0 0 2px var(--design-accent-mid); }
+
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.card { background: var(--design-surface); border: 1px solid var(--design-border); border-radius: var(--design-radius-panel); padding: 14px 16px 16px; min-width: 0; }
+.card > h2 { font: 600 13px/1.3 var(--design-font-body); display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.card > h2 small { font-weight: 400; color: var(--design-text-muted); font-size: 13px; }
+.c-time { grid-column: span 4; } .c-prog, .c-usage { grid-column: span 3; } .c-team { grid-column: span 2; } .c-needs { grid-column: span 12; }
+.c-queue { grid-column: span 5; } .c-insp { grid-column: span 3; } .c-feed { grid-column: span 4; }
+.c-modes, .c-night, .c-guard { grid-column: span 4; }
+@media (max-width: 1180px) { .c-time { grid-column: span 12; } .c-prog, .c-team, .c-insp, .c-feed, .c-usage, .c-modes, .c-night, .c-guard { grid-column: span 6; } .c-queue { grid-column: span 12; } }
+@media (max-width: 720px) { body { padding: 14px 12px 84px; } .grid > * { grid-column: span 12 !important; } }
+
+/* time left: one number, then the event as a ribbon from its start to the deadline */
+.big { font: 400 44px/1 var(--design-font-display); letter-spacing: -0.02em; }
+.big small { font: 400 14px var(--design-font-body); color: var(--design-text-muted); letter-spacing: 0; margin-left: 8px; }
+.phase-polish .big, .phase-freeze .big, .phase-over .big { color: var(--design-danger); }
+.ribbon { position: relative; margin: 30px 0 26px; height: 22px; }
+.track { position: absolute; left: 0; right: 0; top: 8px; height: 8px; display: flex; border-radius: 4px; overflow: hidden; }
+.track i { display: block; height: 100%; }
+.z-build { background: var(--design-accent-soft); } .z-polish { background: var(--design-sand); } .z-freeze { background: var(--design-danger-bg); }
+.gone { position: absolute; left: 0; top: 8px; height: 8px; background: var(--design-accent); border-radius: 4px 0 0 4px; }
+.nowm { position: absolute; top: 2px; width: 2px; height: 20px; background: var(--design-text); border-radius: 1px; }
+.tick { position: absolute; top: -3px; width: 9px; height: 9px; margin-left: -4px; border-radius: 50%; border: 2px solid var(--design-surface); background: var(--design-accent); }
+.tick.r { background: var(--design-danger); }
+.mark { position: absolute; top: 24px; font-size: 12px; color: var(--design-text-muted); transform: translateX(-50%); white-space: nowrap; }
+.mark.end { transform: translateX(-100%); top: -16px; color: var(--design-text); } .mark.start { transform: none; }   /* the deadline sits above the track: below it, it would run into the freeze mark */
+.note { color: var(--design-text-muted); font-size: 13px; }
+
+/* progress: one bar per state; a bar is also the filter for the task list */
+.bars { display: grid; gap: 2px; }
+.bars button { display: grid; grid-template-columns: 92px 1fr 26px; align-items: center; gap: 8px; border: 0; background: transparent; padding: 4px 4px; text-align: left; border-radius: 4px; }
+.bars button:hover, .bars button[aria-pressed="true"] { background: var(--design-surface-2); }
+.bars .bar-t { height: 8px; background: var(--design-surface-2); border-radius: 2px; overflow: hidden; }
+.bars button:hover .bar-t, .bars button[aria-pressed="true"] .bar-t { background: var(--design-border); }
+.bars .bar-f { display: block; height: 100%; border-radius: 2px; background: var(--design-accent); }
+.bars .n { text-align: right; }
+.f-doing { background: var(--design-accent-mid) !important; } .f-ready { background: var(--design-sand) !important; } .f-waiting { background: var(--design-danger-bg) !important; } .f-mine { background: var(--design-text) !important; }
+.demo { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--design-border); font-size: 13px; color: var(--design-text-muted); }
+
+.rows { display: grid; }
+.rows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 7px 0; border-top: 1px solid var(--design-border); }
+.rows > div:first-child { border-top: 0; padding-top: 0; }
+.rows .sub { grid-column: 1 / -1; color: var(--design-text-muted); font-size: 13px; }
+.rows .when { color: var(--design-text-muted); font-size: 13px; text-align: right; }
+.who { font-weight: 600; }
+
+/* usage: one row a person, the bar is their share of the largest output so far */
+.urow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(50px, 34%) 48px; gap: 2px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--design-border); }
+.urow:first-child { border-top: 0; padding-top: 0; }
+.urow .bar-t { height: 8px; background: var(--design-surface-2); border-radius: 2px; overflow: hidden; }
+.urow .bar-f { display: block; height: 100%; border-radius: 2px; background: var(--design-accent); }
+.urow .n { text-align: right; }
+.urow .sub { grid-column: 1 / -1; color: var(--design-text-muted); font-size: 13px; }
+.ringwrap { position: relative; }
+.rings { display: flex; flex-wrap: wrap; gap: 6px 4px; }
+button.person { display: grid; justify-items: center; gap: 1px; width: 84px; padding: 6px 2px 5px; border: 0; background: transparent; border-radius: 8px; font-size: 13px; cursor: default; }
+button.person:hover, button.person.on { background: var(--design-surface-2); }
+.ring { width: 58px; height: 58px; overflow: visible; }
+.ring-bg { fill: none; stroke: var(--design-surface-2); stroke-width: 6; }
+button.person:hover .ring-bg, button.person.on .ring-bg { stroke: var(--design-border); }
+.ring-bg.none { stroke-dasharray: 2 4; stroke: var(--design-border-control); }
+.seg { fill: none; stroke-width: 6; transition: stroke-width .12s ease-out; }
+button.person:hover .seg, button.person.on .seg { stroke-width: 8; }
+.ring-n { font: 400 15px var(--design-font-display); fill: var(--design-text); }
+.ring-l { font-size: 12px; color: var(--design-text-muted); }
+.person .who { max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop { position: absolute; left: 0; right: 0; top: 100%; margin-top: 6px; z-index: 2; background: var(--design-surface); border: 1px solid var(--design-border-control); border-radius: 8px; padding: 10px 12px; font-size: 13px; box-shadow: 0 8px 22px rgba(20, 20, 19, .12); pointer-events: none; }
+.pop b { display: block; margin-bottom: 3px; } .pop span { display: block; color: var(--design-text-muted); }
+@media (prefers-reduced-motion: reduce) { .seg { transition: none; } }
+details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--design-border); }
+summary { cursor: pointer; color: var(--design-text-muted); font-size: 13px; }
+.needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.needs li { padding-left: 12px; border-left: 3px solid var(--design-accent-mid); }
+.needs li.bad { border-left-color: var(--design-danger); }
+
+/* the task list: a queue, sorted by what needs you first, with one record open beside it */
+.pills { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 10px; }
+.pills button { border-color: transparent; background: transparent; color: var(--design-text-muted); padding: 2px 9px; border-radius: 14px; font-size: 13px; }
+.pills button[aria-pressed="true"] { border-color: var(--design-border-control); color: var(--design-text); background: var(--design-surface); }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 400; font-size: 12px; color: var(--design-text-muted); padding: 0 8px 6px 0; border-bottom: 1px solid var(--design-border); }
+td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--design-border); vertical-align: baseline; }
+tr:last-child td { border-bottom: 0; }
+td:last-child, th:last-child { padding-right: 0; text-align: right; }
+tr[aria-selected="true"] td { background: var(--design-surface-2); }
+tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--design-text); }
+td.id button { border: 0; background: transparent; padding: 0 0 0 8px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--design-border-control); text-underline-offset: 3px; }
+td.what { color: var(--design-text-muted); overflow-wrap: anywhere; font-size: 13px; }
+td.state { white-space: nowrap; font-size: 13px; }
+.empty { color: var(--design-text-muted); padding: 6px 0; }
+form.line { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; padding: 10px; background: var(--design-surface-2); border-radius: var(--design-radius-control); }
+form.line input { flex: 1 1 130px; } form.line input.short { flex: 0 1 96px; } form.line select { flex: 0 0 auto; max-width: 12em; }
+form.line label { flex: 1 1 100%; font-size: 13px; color: var(--design-text-muted); }
+
+.ident { font-size: 12px; color: var(--design-text-muted); }
+.c-insp h3 { font: 500 22px/1.2 var(--design-font-display); margin: 2px 0 6px; overflow-wrap: anywhere; }
+dl { margin: 12px 0; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 5px 10px; font-size: 13px; }
+dt { color: var(--design-text-muted); } dd { margin: 0; overflow-wrap: anywhere; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+.hist { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.hist li { padding: 5px 0; border-top: 1px solid var(--design-border); overflow-wrap: anywhere; }
+.sub-h { font-size: 12px; color: var(--design-text-muted); margin: 14px 0 4px; }
+
+.feed { list-style: none; margin: 0; padding: 0; max-height: 56vh; overflow: auto; font-size: 13px; }
+.feed li { padding: 5px 0 5px 9px; border-left: 3px solid transparent; overflow-wrap: anywhere; }
+.feed li.me { border-left-color: var(--design-accent); background: var(--design-surface-2); }
+.feed li.day { color: var(--design-text-muted); font-size: 12px; padding-top: 10px; }
+time { color: var(--design-text-muted); margin-right: 6px; }
+.verb { font-weight: 600; margin: 0 5px; }
+.v-BLOCKED .verb, .v-STUCK .verb, .v-ESCALATE .verb, .v-RED .verb { color: var(--design-danger); }
+.v-DONE .verb, .v-ASK .verb, .v-NOTE .verb, .v-GOAL .verb, .v-GREEN .verb { color: var(--design-accent); }
+
+.mode { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--design-border); }
+.mode:first-child { border-top: 0; padding-top: 0; }
+.mode span { color: var(--design-text-muted); font-size: 13px; display: block; }
+.mode .ctl { display: flex; gap: 6px; align-items: center; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; background: var(--design-surface-2); padding: 10px; border-radius: var(--design-radius-control); max-height: 44vh; overflow: auto; margin: 10px 0 0; }
+
+#said { position: fixed; left: 24px; bottom: 20px; max-width: min(720px, calc(100% - 48px)); padding: 10px 14px; background: var(--design-text); color: var(--design-canvas); border-radius: var(--design-radius-panel); white-space: pre-wrap; max-height: 34vh; overflow: auto; font-size: 13px; }
+#said.warn { background: var(--design-sand); color: var(--design-text); border: 1px solid var(--design-border-control); }
+#said.bad { background: var(--design-danger-bg); color: var(--design-text); border: 1px solid var(--design-danger); }
+#said button { float: right; margin: -3px -6px 4px 12px; background: transparent; border-color: currentColor; color: inherit; padding: 1px 8px; }
+</style>
+</head>
+<body class="phase-none">
+<header class="bar">
+  <h1><button id="brand" class="brand" title="Settings">Claudhino</button></h1>
+  <p class="pitch"><b id="project"></b> <span id="pitch"></span></p>
+  <div class="tools">
+    <span class="conn" id="conn" role="status"></span>
+    <button id="sync" title="Fetch teammates' changes now">Fetch now</button>
+    <button id="addopen">Add a task</button>
+    <button id="theme" class="plain">Dark</button>
+  </div>
+</header>
+
+<main class="grid">
+  <section class="card c-time" aria-labelledby="h-time">
+    <h2 id="h-time">Time left <small id="tz">times are local</small></h2>
+    <p class="big" id="left"></p>
+    <div id="ribbon"></div>
+  </section>
+
+  <section class="card c-prog" aria-labelledby="h-prog">
+    <h2 id="h-prog">Progress <small id="total"></small></h2>
+    <div class="bars" id="bars"></div>
+    <p class="demo" id="demo"></p>
+  </section>
+
+  <section class="card c-team" aria-labelledby="h-team">
+    <h2 id="h-team">Team</h2>
+    <div class="rows" id="team"></div>
+  </section>
+
+  <section class="card c-usage" aria-labelledby="h-usage">
+    <h2 id="h-usage">Usage <small id="usageTotal"></small></h2>
+    <div id="usage"></div>
+    <details id="usageMore"><summary>By task, and how this is counted</summary><div id="usageDetail"></div></details>
+  </section>
+
+  <section class="card c-needs" id="needsCard" aria-labelledby="h-needs" hidden>
+    <h2 id="h-needs">Needs you</h2>
+    <ul class="needs" id="needs"></ul>
+  </section>
+
+  <section class="card c-queue" aria-labelledby="h-queue">
+    <h2 id="h-queue">Tasks <small id="shown"></small></h2>
+    <form class="line" id="add" hidden>
+      <input class="short" id="adId" placeholder="t5-pay" required autocomplete="off" aria-label="Task id">
+      <input id="adCard" placeholder="files: src/pay/; done: checkout returns 200" autocomplete="off" aria-label="Task card: files and when it is done">
+      <input class="short" id="adAfter" placeholder="after t2,t3" autocomplete="off" aria-label="Tasks it waits for">
+      <select id="adSize" aria-label="Size"><option value="">size</option><option value="s">small</option><option value="m">medium</option><option value="h">hard</option></select>
+      <button class="primary">Add task</button><button type="button" class="plain" id="adCancel">Cancel</button>
+    </form>
+    <div class="pills" id="pills" role="group" aria-label="Show"></div>
+    <div id="queue"></div>
+  </section>
+
+  <section class="card c-insp" id="inspector" aria-label="Selected task">
+    <div id="insp"></div>
+    <form class="line" id="handoff" hidden>
+      <label for="hoRef" id="hoLabel"></label>
+      <input id="hoRef" placeholder="src/api/pay.ts:40" autocomplete="off">
+      <button class="primary">Mark done</button><button type="button" class="plain" id="hoCancel">Cancel</button>
+    </form>
+    <div id="hist"></div>
+  </section>
+
+  <section class="card c-feed" aria-label="Team feed">
+    <h2><span class="pills" role="tablist" style="margin:0"><button role="tab" data-tab="log" aria-pressed="true">Feed</button><button role="tab" data-tab="decisions" aria-pressed="false">Decisions</button><button role="tab" data-tab="memory" aria-pressed="false">Memory</button></span></h2>
+    <form class="line" id="say">
+      <select id="sayKind" aria-label="Kind of line">
+        <option value="log">Log</option><option value="ask">Ask</option><option value="note">Note to an agent</option><option value="decide">Decision</option><option value="remember">Team memory</option>
+      </select>
+      <select id="sayTo" aria-label="To" hidden></select>
+      <input id="sayText" placeholder="BLOCKED on the Stripe test key" autocomplete="off" aria-label="Text" required>
+      <button class="primary">Post</button>
+    </form>
+    <ul class="feed" id="feed"></ul>
+  </section>
+
+  <section class="card c-modes" aria-labelledby="h-modes">
+    <h2 id="h-modes">Modes <small id="profile"></small></h2>
+    <div id="modes"></div>
+  </section>
+  <section class="card c-night" id="nightCard" aria-labelledby="h-night" hidden>
+    <h2 id="h-night">Night shift</h2>
+    <div id="night"></div>
+  </section>
+  <section class="card c-guard" id="guardCard" aria-labelledby="h-guard" hidden>
+    <h2 id="h-guard">Safety guard <small id="guardN"></small></h2>
+    <ul class="hist" id="guard"></ul>
+  </section>
+</main>
+<dialog id="settings" aria-labelledby="h-settings">
+  <h2 id="h-settings">Settings</h2>
+  <div class="mode"><div>Larp mode<span>The dashboard as a terminal: greens on black, one monospace face.</span></div><div class="ctl"><button id="larp" aria-pressed="false">Turn on</button></div></div>
+  <div class="acts" style="justify-content:flex-end;margin-bottom:0"><button id="settingsClose" class="primary">Done</button></div>
+</dialog>
+<div id="said" hidden role="status"></div>
+
+<script>
+'use strict';
+const T = new URLSearchParams(location.search).get('t') || '';
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = document.createElement(tag); if (props) for (const k in props) { if (k === 'class') e.className = props[k]; else if (k === 'on') for (const ev in props.on) e.addEventListener(ev, props.on[ev]); else if (props[k] !== undefined && props[k] !== false) e.setAttribute(k, props[k]); }
+  for (const k of kids) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
+let S = null, tab = 'log', flt = 'all', sel = '', hoId = '', busy = false, live = false, hoverUsage = '';
+const svg = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+const dur = m => m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+const ago = m => m === null ? 'never' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + ' d ago';
+const hm = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const dot = kind => el('span', { class: 'dot ' + kind, 'aria-hidden': 'true' });
+
+function said(text, kind) {
+  const b = $('said'); b.textContent = ''; b.className = kind || ''; b.hidden = false;
+  b.append(el('button', { on: { click: () => { b.hidden = true; } } }, 'Close'), text);
+  clearTimeout(said.t); if (!kind) said.t = setTimeout(() => { b.hidden = true; }, 7000);
+}
+// every button runs one hk command. While it runs the button says so; the outcome is said in hk's own words:
+// done, saved here but not pushed (exit 2), or refused.
+async function hk(args, opt) {
+  opt = opt || {}; if (opt.ask && !confirm(opt.ask)) return null; if (busy) return null; busy = true;
+  const b = opt.btn, was = b && b.textContent; if (b) { b.disabled = true; if (opt.doing) b.textContent = opt.doing; }
+  try {
+    const r = await fetch('/api/do', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HK-Token': T }, body: JSON.stringify({ args }) });
+    const j = await r.json(), text = j.out.trim() || (j.code ? 'hk ' + args[0] + ' did not go through.' : 'Done.');
+    said(text, j.code === 0 ? '' : j.code === 2 ? 'warn' : 'bad'); return j;
+  } catch (e) { said('The dashboard is not running any more. Run hk ui again.', 'bad'); return null; }
+  finally { busy = false; if (b && b.isConnected) { b.disabled = false; b.textContent = was; } }
+}
+
+// ---- what a task is, in the words the page uses
+function stateOf(t) {
+  if (t.status === 'done') return ['done', 'Done', ''];
+  if (t.status === 'blocked') return ['waiting', 'Blocked: needs a human', 'bad'];
+  if (t.stale) return ['doing', 'Owner inactive', 'bad'];
+  if (t.status === 'review') return ['doing', 'In review' + (t.review ? ', round ' + t.review.round : ''), 'good'];
+  if (t.mine) return ['mine', 'Yours', 'good'];
+  if (t.owner !== '-') return ['doing', 'In progress', 'good'];
+  if (t.ready) return ['ready', 'Ready', 'open'];
+  return ['waiting', t.waiting.length ? 'Waits for ' + t.waiting.join(', ') : 'Waiting', ''];
+}
+const ORDER = { mine: 0, ready: 1, doing: 2, waiting: 3, done: 4 };
+const groupOf = t => (t.mine && t.status !== 'done') ? 'mine' : stateOf(t)[0];
+const cardParts = ref => { const o = {}; let rest = [];
+  for (const p of String(ref || '').split(';')) { const m = p.match(/^\s*(files|done|do)\s*:\s*(.*)$/i); if (m) o[m[1].toLowerCase() === 'files' ? 'files' : 'done'] = m[2].trim(); else if (p.trim() && p.trim() !== '-') rest.push(p.trim()); }
+  o.rest = rest.join('; '); return o; };
+
+function renderTop(s) {
+  $('project').textContent = s.project + (s.me ? ', @' + s.me : ''); $('pitch').textContent = s.pitch || '';
+  const c = s.clock; document.body.className = 'phase-' + c.phase;
+  document.title = (c.minsLeft !== null && c.minsLeft > 0 ? dur(c.minsLeft) + ' left, ' : '') + s.project + ' | Claudhino';
+  const words = { build: 'building', polish: 'finish what is open, then polish', freeze: 'feature freeze: demo bugs, README, submission', over: 'the deadline has passed: only submit', none: '' };
+  const l = $('left'); l.textContent = '';
+  if (c.minsLeft === null) l.append(el('small', { style: 'margin:0' }, 'No deadline set'));
+  else l.append(c.minsLeft <= 0 ? '0m' : dur(c.minsLeft), el('small', null, words[c.phase]));
+  const r = $('ribbon'); r.textContent = '';
+  if (c.deadline === null) { r.className = 'note'; r.textContent = 'Write the deadline on the first line of .hackathon/deadline, like 2026-11-30T12:00. Add +01:00 or Z if the team is in different time zones.'; return; }
+  r.className = 'ribbon'; r.setAttribute('role', 'img');
+  const end = c.deadline, start = Math.min(c.start || end - 24 * 36e5, end - (c.polishAt + 60) * 6e4), span = end - start, pos = t => Math.max(0, Math.min(100, (t - start) / span * 100));
+  const pol = end - c.polishAt * 6e4, frz = end - c.freezeAt * 6e4;
+  r.setAttribute('aria-label', 'Started ' + hm(start) + ', polish from ' + hm(pol) + ', feature freeze from ' + hm(frz) + ', deadline ' + hm(end) + '.');
+  r.append(el('div', { class: 'track' }, el('i', { class: 'z-build', style: 'width:' + pos(pol) + '%' }), el('i', { class: 'z-polish', style: 'width:' + (pos(frz) - pos(pol)) + '%' }), el('i', { class: 'z-freeze', style: 'width:' + (100 - pos(frz)) + '%' })),
+    el('div', { class: 'gone', style: 'width:' + pos(s.now) + '%' }), el('div', { class: 'nowm', style: 'left:' + pos(s.now) + '%' }));
+  for (const d of s.demos) if (d.at >= start) r.append(el('div', { class: 'tick' + (d.green ? '' : ' r'), style: 'left:' + pos(d.at) + '%', title: 'Demo ' + (d.green ? 'green' : 'red') + ' at ' + hm(d.at) }));
+  $('tz').textContent = 'started ' + hm(start) + ', times are local';
+  r.append(el('div', { class: 'mark', style: 'left:' + pos(pol) + '%' }, 'polish ' + hm(pol)),
+    el('div', { class: 'mark', style: 'left:' + pos(frz) + '%' }, 'freeze ' + hm(frz)), el('div', { class: 'mark end', style: 'left:100%' }, 'deadline ' + hm(end)));
+}
+function renderConn(s) {   // is this live, and how old is the board it shows
+  const c = $('conn'); c.textContent = '';
+  const age = s.fetchedAt ? Math.max(0, Math.round((Date.now() - s.fetchedAt) / 1000)) : null;
+  const when = age === null ? '' : age < 90 ? 'board fetched ' + age + ' s ago' : 'board fetched at ' + hm(s.fetchedAt);
+  if (!live) c.append(dot('bad'), 'Reconnecting to the dashboard');
+  else if (s.offline) c.append(dot('bad'), 'Offline: the remote can\'t be reached' + (when ? ', ' + when : ''));
+  else c.append(dot('good'), 'Live' + (when ? ', ' + when : ''));
+}
+function renderProgress(s) {
+  const n = { mine: 0, ready: 0, doing: 0, waiting: 0, done: 0 }; for (const t of s.tasks) n[groupOf(t)]++;
+  const total = s.tasks.length; $('total').textContent = total ? n.done + ' of ' + total + ' done' : '';
+  const b = $('bars'); b.textContent = '';
+  for (const [k, label] of [['done', 'Done'], ['doing', 'In progress'], ['mine', 'Yours'], ['ready', 'Ready'], ['waiting', 'Waiting']])
+    b.append(el('button', { 'aria-pressed': String(flt === k), title: 'Show these tasks', on: { click: () => { flt = flt === k ? 'all' : k; render(S); } } },
+      el('span', null, label), el('span', { class: 'bar-t' }, el('span', { class: 'bar-f f-' + k, style: 'width:' + (total ? n[k] / total * 100 : 0) + '%' })), el('span', { class: 'n' }, String(n[k]))));
+  const d = $('demo'); d.textContent = '';
+  if (!s.demo) d.append(dot(''), 'No demo check yet. Run /hackathon:demo-check once the demo path works.');
+  else if (s.demo.state === 'green') d.append(dot('good'), 'Demo green at ' + (s.demo.at ? hm(s.demo.at) : s.demo.t) + (s.demo.text ? ': ' + s.demo.text : ''));
+  else d.append(dot('bad'), 'Demo red since ' + (s.demo.at ? hm(s.demo.at) : s.demo.t) + (s.demo.text ? ': ' + s.demo.text : ''));
+  return n;
+}
+function renderTeam(s) {
+  const t = $('team'); t.textContent = '';
+  if (!s.people.length) t.append(el('p', { class: 'empty' }, 'Nobody has joined the board yet. Teammates run the harness setup in their clone.'));
+  const mine = (s.people.find(p => p.name === '@' + s.me) || {}).ver || '', mm = v => String(v || '0.0').split('.').slice(0, 2).join('.');
+  for (const p of s.people) t.append(el('div', null, el('span', null, dot(p.stale ? '' : 'good'), el('span', { class: 'who' }, p.name), p.name === '@' + s.me ? ' (you)' : ''), el('span', { class: 'when' }, ago(p.ageMin)),
+    el('span', { class: 'sub' }, (p.tasks.length ? 'on ' + p.tasks.join(', ') : 'no task')
+      + (mine && mm(p.ver) !== mm(mine) ? ', harness ' + (p.ver || 'before 5.0') + ' (yours is ' + mine + ')' : ''))));
+}
+function renderNeeds(s) {
+  const n = [], add = (t, bad) => n.push([t, bad]);
+  if (!s.setUp) add('The harness is not set up in this clone yet. Run the setup command in your agent (/hackathon:setup), or hk init <yourname>.');
+  if (s.modes.paused) add('The harness is paused in this clone: agents get no rules, events or checks. Resume it under Modes.');
+  if (s.demo && s.demo.state === 'red') add('The demo is red since ' + s.demo.t + (s.demo.text ? ': ' + s.demo.text : '') + '. Fix it if the failing step is yours.', true);
+  const mine = (s.people.find(p => p.name === '@' + s.me) || {}).ver || '', mm = v => String(v || '0.0').split('.').slice(0, 2).join('.');
+  const old = s.people.filter(p => !p.stale && p.name !== '@' + s.me && mine && mm(p.ver) !== mm(mine));
+  if (old.length) add(old.map(p => p.name + ' (' + (p.ver || 'before 5.0') + ')').join(', ') + (old.length > 1 ? ' run' : ' runs') + ' a different harness version than you (' + mine + '). Settings added since do nothing on the older one: update the plugin there.');
+  for (const t of s.tasks) if (t.stale) add(t.id + ' is held by ' + t.owner + ', inactive since ' + ago((s.people.find(p => p.name === t.owner) || {}).ageMin) + '. Open the task to take it over if they are gone.');
+  const mine2 = s.usage.people.find(p => p.name === '@' + s.me);   // my own session has grown large: the biggest usage cost there is
+  if (mine2 && mine2.ctx && mine2.ctx.tokens > 200000 && s.now - mine2.ctx.at < 30 * 6e4) add('Your session holds ' + tok(mine2.ctx.tokens) + ' tokens and re-reads all of it on every turn. Type /compact in it now (the rules, the board and a handoff note come back).' + (s.usage.cap ? '' : ' To have every session compact by itself: hk config set context_cap=200k'), true);
+  const tail = s.log.slice(-40), me = '@' + s.me;   // a question I have answered since no longer needs me
+  const forMe = tail.filter((l, i) => l.forMe && ['ASK', 'NOTE', 'UNBLOCKS', 'ESCALATE'].includes(l.verb) && !(l.verb === 'ASK' && tail.slice(i + 1).some(a => a.who === me && a.verb === 'ANSWER' && a.text.startsWith(l.who))));
+  for (const l of forMe.slice(-3)) add(l.who + ' ' + ({ ASK: 'asks', NOTE: 'notes', UNBLOCKS: 'unblocked you', ESCALATE: 'escalated' }[l.verb]) + ': ' + l.text.replace(new RegExp('^' + me + ':?\\s*'), ''));
+  for (const l of tail.filter(l => ['BLOCKED', 'STUCK'].includes(l.verb)).slice(-2)) add(l.who + ' is ' + l.verb.toLowerCase() + ': ' + l.text, true);
+  $('needsCard').hidden = !n.length; const u = $('needs'); u.textContent = '';
+  for (const [t, bad] of n) u.append(el('li', { class: bad ? 'bad' : '' }, t));
+}
+
+function actionsFor(t, where) {   // the list offers the one obvious action; the open task offers all of them
+  const a = [];
+  if (t.ready) a.push(el('button', { class: 'primary', on: { click: e => hk(['claim', t.id], { btn: e.currentTarget, doing: 'Claiming' }) } }, 'Claim'));
+  if (t.mine && t.status !== 'done') a.push(el('button', { class: where === 'list' ? '' : 'primary', on: { click: () => { sel = t.id; hoId = t.id; $('hoLabel').textContent = 'Hand off ' + t.id + ': where should teammates look? (push your code first)'; $('handoff').hidden = false; render(S); $('hoRef').focus(); } } }, 'Hand off'));
+  if (where === 'list') return a;
+  if (t.mine && t.status !== 'done') a.push(el('button', { on: { click: e => hk(['release', t.id], { btn: e.currentTarget, doing: 'Releasing', ask: 'Give ' + t.id + ' back to the board?' }) } }, 'Release'));
+  if (t.stale && !t.mine) a.push(el('button', { on: { click: e => hk(['claim', t.id, '--take'], { btn: e.currentTarget, doing: 'Taking over', ask: 'Take ' + t.id + ' over from ' + t.owner + '? Ask them first if they might still be on it.' }) } }, 'Take over'));
+  if (t.status === 'done') a.push(el('button', { on: { click: e => hk(['reopen', t.id], { btn: e.currentTarget, doing: 'Reopening', ask: 'Reopen ' + t.id + '? It goes back to the board, unowned.' }) } }, 'Reopen'));
+  return a;
+}
+function renderQueue(s, n) {
+  const p = $('pills'); p.textContent = '';
+  for (const [k, label] of [['all', 'All'], ['mine', 'Yours'], ['ready', 'Ready'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']])
+    p.append(el('button', { 'aria-pressed': String(flt === k), on: { click: () => { flt = k; render(S); } } }, label + (k === 'all' ? '' : ' ' + n[k])));
+  const q = $('queue'); q.textContent = '';
+  if (!s.setUp) { q.append(el('p', { class: 'empty' }, 'No board in this clone yet. Set the harness up first.')); $('shown').textContent = ''; return []; }
+  const list = s.tasks.filter(t => flt === 'all' || groupOf(t) === flt).sort((a, b) => ORDER[groupOf(a)] - ORDER[groupOf(b)]);
+  $('shown').textContent = flt === 'all' ? 'what needs you first' : list.length + ' shown';
+  if (!s.tasks.length) { q.append(el('p', { class: 'empty' }, 'Nothing on the board yet. Add a task, or run /hackathon:kickoff for a plan and the first tasks.')); return list; }
+  if (!list.length) { q.append(el('p', { class: 'empty' }, 'No task matches this filter. '), el('button', { on: { click: () => { flt = 'all'; render(S); } } }, 'Show all tasks')); return list; }
+  const body = el('tbody');
+  for (const t of list) { const st = stateOf(t), c = cardParts(t.ref);
+    body.append(el('tr', { 'aria-selected': String(t.id === sel) },
+      el('td', { class: 'id' }, el('button', { title: 'Open ' + t.id, on: { click: () => { sel = t.id; if (hoId !== t.id) $('handoff').hidden = true; render(S); } } }, t.id)),
+      el('td', { class: 'what' }, c.files || c.rest || c.done || ''),
+      el('td', null, t.owner === '-' ? '' : t.owner),
+      el('td', { class: 'state' }, dot(st[2]), st[1]),
+      el('td', null, ...actionsFor(t, 'list')))); }
+  q.append(el('table', null, el('thead', null, el('tr', null, el('th', null, 'Task'), el('th', null, 'Files'), el('th', null, 'Owner'), el('th', null, 'State'), el('th', null, el('span', { style: 'position:absolute;left:-9999px' }, 'Action')))), body));
+  return list;
+}
+function renderInspector(s, list) {
+  if (sel && !s.tasks.some(t => t.id === sel)) sel = '';
+  if (!sel && list.length) sel = (list.find(t => t.mine && t.status !== 'done') || list[0]).id;   // open what needs you first
+  const box = $('insp'), h = $('hist'); box.textContent = ''; h.textContent = '';
+  const t = s.tasks.find(x => x.id === sel);
+  if (!t) { box.append(el('p', { class: 'ident' }, 'Task'), el('p', { class: 'empty' }, 'Pick a task from the list to see its card, its history and what you can do with it.')); $('handoff').hidden = true; return; }
+  if (hoId !== t.id) $('handoff').hidden = true;
+  const st = stateOf(t), c = cardParts(t.ref), dl = el('dl'), row = (k, v) => { if (v) dl.append(el('dt', null, k), el('dd', null, v)); };
+  const about = s.log.filter(l => new RegExp('(^|[\\s:(])' + t.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[\\s:,.;)])').test(l.body));
+  const last = about[about.length - 1];
+  row('Owner', t.owner === '-' ? 'nobody yet' : t.owner + (t.mine ? ' (you)' : '')); row('Last change', last ? (last.at ? hm(last.at) : last.t) + ', ' + last.who + ' ' + last.verb.toLowerCase() : '');
+  row('Files', c.files); row('Done when', c.done); row('Card', c.rest); row('Waits for', t.deps.length ? t.deps.map(d => d + (t.waiting.includes(d) ? ' (open)' : ' (done)')).join(', ') : '');
+  row('Size', { s: 'small', m: 'medium', h: 'hard' }[t.size] || ''); row('Budget', t.budget ? Number(t.budget).toLocaleString() + ' output tokens' : '');
+  row('Review', t.review ? 'round ' + t.review.round + ', ' + t.review.state + ' (' + t.review.reviewer + ')' : '');
+  box.append(el('p', { class: 'ident' }, 'Task'), el('h3', null, t.id), el('p', null, dot(st[2]), st[1]), dl, el('div', { class: 'acts' }, ...actionsFor(t, 'open')));
+  h.append(el('p', { class: 'sub-h' }, 'History'), about.length
+    ? el('ul', { class: 'hist' }, ...about.slice(-12).reverse().map(l => el('li', null, el('time', null, l.at ? hm(l.at) : l.t), l.who, el('span', { class: 'verb' }, l.verb), l.text)))
+    : el('p', { class: 'empty' }, 'Nothing logged about this task yet.'));
+}
+function renderFeed(s) {
+  const f = $('feed'), atTop = f.scrollTop < 8; f.textContent = '';
+  const list = s[tab].slice().reverse(); let day = '';
+  if (!list.length) f.append(el('li', { class: 'empty' }, { log: 'No events yet. They appear when someone claims, finishes, asks or logs.', decisions: 'No decisions yet. Record one so nobody argues it again.', memory: 'Nothing remembered yet. Save what the next agent would otherwise rediscover.' }[tab]));
+  for (const l of list) {
+    const d = l.at ? new Date(l.at).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }) : '';
+    if (d && d !== day) { f.append(el('li', { class: 'day' }, d)); day = d; }
+    const kind = l.verb === 'DEMO' ? (/^GREEN/.test(l.text) ? 'GREEN' : 'RED') : l.verb.replace(/[^A-Z-]/g, '');
+    f.append(el('li', { class: (l.forMe ? 'me ' : '') + 'v-' + kind }, el('time', null, l.at ? hm(l.at) : l.t), el('span', { class: 'who' }, l.who),
+      tab === 'log' ? el('span', { class: 'verb' }, l.verb) : ' ', tab === 'log' ? l.text : l.body));
+  }
+  if (atTop) f.scrollTop = 0;
+  const to = $('sayTo'), cur = to.value; to.textContent = '';
+  for (const p of s.people) if (p.name !== '@' + s.me) to.append(el('option', { value: p.name }, p.name));
+  if (cur) to.value = cur;
+}
+const tok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
+function renderUsage(s) {   // who has used how much; read from the board, so looking at it costs nothing
+  const u = s.usage, box = $('usage'), more = $('usageDetail'); box.textContent = ''; more.textContent = '';
+  const any = u.people.some(p => p.out > 0 || p.usd !== null || (p.limits || []).length);
+  $('h-usage').firstChild.textContent = 'Usage left '; $('usageTotal').textContent = !any ? '' : (u.totalUsd !== null ? '$' + u.totalUsd.toFixed(2) + ', ' : '') + tok(u.totalOut) + ' used';
+  $('usageMore').hidden = !any;
+  if (!any) { box.append(el('p', { class: 'empty' }, 'No usage reported yet. Claude Code counts it when a turn ends; Devin and Codex do not expose theirs.')); return; }
+  // one ring a person: how much of their plan's limit is left (the tighter of the 5-hour window and the week). Hover or focus
+  // a ring for both windows, when they reset, and what that person has used so far.
+  const NAME = { '5h': '5-hour window', '7d': 'week', spend: 'spend limit', budget: 'budget' };
+  const when = ms => { const d = new Date(ms), t = hm(ms); return d.toDateString() === new Date(s.now).toDateString() ? t : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + t; };
+  const windows = p => { const w = (p.limits || []).map(x => { const again = x.resets > 0 && s.now > x.resets; return { k: x.k, left: again ? 100 : Math.max(0, Math.round(100 - x.used)), resets: x.resets, again }; });
+    if (!w.length && u.budget && p.usd !== null) w.push({ k: 'budget', left: Math.max(0, Math.round(100 - p.usd / u.budget * 100)), resets: 0 });
+    return w.sort((x, y) => x.left - y.left); };
+  const level = n => n < 15 ? 'var(--design-danger)' : n < 40 ? 'var(--design-ochre)' : 'var(--design-accent)';
+  const ppl = u.people.slice().sort((a, b) => { const x = windows(a)[0], y = windows(b)[0]; return (x ? x.left : 101) - (y ? y.left : 101); });   // whoever is closest to their limit first
+  const pop = el('div', { class: 'pop', role: 'tooltip', hidden: '' }), rings = el('div', { class: 'rings' }), marks = {};
+  const hide = () => { pop.hidden = true; hoverUsage = ''; for (const k in marks) marks[k].classList.remove('on'); };
+  const show = p => { hide(); hoverUsage = p.name; pop.textContent = ''; marks[p.name].classList.add('on');
+    const lines = windows(p).map(w => NAME[w.k][0].toUpperCase() + NAME[w.k].slice(1) + (w.k === 'budget' ? ' of $' + u.budget : '') + ': ' + w.left + '% left' + (w.again ? ' (it has reset since)' : w.resets ? ', resets ' + when(w.resets) : ''));
+    if (!lines.length) lines.push('No limit reported. It comes from the Claude Code status line on a Pro or Max plan; an API key, Devin and Codex report none.');
+    const used = [p.out ? tok(p.out) + ' output tokens' : '', p.usd !== null ? '$' + p.usd.toFixed(2) : ''].filter(Boolean).join(', ');
+    if (p.ctx && s.now - p.ctx.at < 2 * 36e5) lines.push('Session context: ' + tok(p.ctx.tokens) + ' tokens' + (p.ctx.tokens > 200000 ? ', re-read on every turn: time to /compact' : ''));
+    if (used) lines.push('Used so far: ' + used + (p.models.length ? ' (' + p.models.map(m => m.model + ' ' + tok(m.out)).join(', ') + ')' : ''));
+    lines.push(p.live ? 'This machine, now' : 'As of ' + ago(p.ageMin));
+    pop.append(el('b', null, p.name + (p.name === '@' + s.me ? ' (you)' : '')), ...lines.map(l => el('span', null, l))); pop.hidden = false; };
+  const R = 24, C = 2 * Math.PI * R;
+  for (const p of ppl) { const w = windows(p)[0], left = w ? w.left : null, arc = left === null ? 0 : Math.max(left > 0 ? 1 : 0, left / 100 * C);
+    const g = svg('svg', { viewBox: '0 0 64 64', class: 'ring', 'aria-hidden': 'true' });
+    g.append(svg('circle', { cx: 32, cy: 32, r: R, class: 'ring-bg' + (left === null ? ' none' : '') }));
+    if (left !== null) g.append(svg('circle', { cx: 32, cy: 32, r: R, class: 'seg', stroke: level(left), 'stroke-dasharray': arc + ' ' + (C - arc), transform: 'rotate(-90 32 32)', 'stroke-linecap': left > 2 && left < 98 ? 'round' : 'butt' }));
+    const n = svg('text', { x: 32, y: 37, 'text-anchor': 'middle', class: 'ring-n' }); n.textContent = left === null ? '?' : left + '%'; g.append(n);
+    const b = el('button', { class: 'person', 'aria-label': p.name + ': ' + (left === null ? 'no limit reported' : left + '% of the ' + NAME[w.k] + ' left') },
+      g, el('span', { class: 'who' }, p.name), el('span', { class: 'ring-l' }, left === null ? 'not reported' : 'left, ' + (w.k === 'budget' ? 'budget' : w.k === '5h' ? '5 h' : w.k === '7d' ? 'week' : 'spend')));
+    marks[p.name] = b; b.addEventListener('mouseenter', () => show(p)); b.addEventListener('mouseleave', hide); b.addEventListener('focus', () => show(p)); b.addEventListener('blur', hide);
+    rings.append(b); }
+  box.append(el('div', { class: 'ringwrap' }, rings, pop));
+  if (hoverUsage) { const p = ppl.find(x => x.name === hoverUsage); if (p) show(p); else hoverUsage = ''; }   // the page redraws under the pointer: keep the popout up
+  if (u.nightBudget && u.noUsd.length) box.append(el('p', { class: 'note', style: 'margin-top:8px' }, 'The night budget of $' + u.nightBudget + ' cannot see ' + u.noUsd.join(', ') + ': no dollar figure comes from their status line.'));
+  const ins = u.people.filter(p => p.in !== null && p.in > 0);
+  if (u.tasks.length) more.append(el('p', { class: 'sub-h' }, 'Finished tasks that took the most'),
+    el('ul', { class: 'hist' }, ...u.tasks.map(t => el('li', null, el('span', { class: 'who' }, t.id), ' ' + t.who + ', ' + tok(t.out) + ' out, ' + tok(t.in) + ' in'))));
+  if (ins.length) more.append(el('p', { class: 'sub-h' }, 'Input tokens, cache included'), el('ul', { class: 'hist' }, ...ins.map(p => el('li', null, el('span', { class: 'who' }, p.name), ' ' + tok(p.in)))));
+  more.append(el('p', { class: 'note', style: 'margin-top:10px' }, 'Each machine adds up its own tokens when a turn ends and sends the total with board updates it already makes: no tokens, no extra pushes. Your row is read from this machine; a teammate\'s is as of their last board update.'));
+}
+function renderModes(s) {
+  $('profile').textContent = 'profile ' + s.modes.profile; const m = $('modes'); m.textContent = '';
+  const mode = (name, desc, ...ctl) => m.append(el('div', { class: 'mode' }, el('div', null, name, el('span', null, desc)), el('div', { class: 'ctl' }, ...ctl)));
+  const hours = el('select', { 'aria-label': 'For how long' }, ...['1h', '2h', '3h', '6h'].map(h => el('option', { value: h, selected: h === '2h' ? '' : undefined }, h)));
+  if (s.modes.auto) mode('Autonomous', 'Agents work without asking' + (s.modes.autoUntil ? ' until ' + hm(s.modes.autoUntil) : '') + '.', el('button', { on: { click: e => hk(['auto', 'off'], { btn: e.currentTarget, doing: 'Stopping' }) } }, 'Stop'));
+  else mode('Autonomous', 'Agents wait for you.', hours, el('button', { on: { click: e => hk(['auto', 'on', hours.value], { btn: e.currentTarget, doing: 'Starting', ask: 'Let every teammate\'s agent work without asking for ' + hours.value + '? They approve their own prompts; the safety guard stays on.' }) } }, 'Start'));
+  if (s.modes.night) mode('Night shift', 'Running' + (s.night && s.night.until ? ' until ' + hm(s.night.until) : '') + '.', el('button', { on: { click: e => hk(['night', 'stop'], { btn: e.currentTarget, doing: 'Stopping', ask: 'Stop the night shift for the whole team?' }) } }, 'Stop'));
+  mode('Demo-first', s.modes.demoFirst ? 'Thin slices; fake what judges cannot see.' : 'Off: features are built properly.', el('button', { on: { click: e => hk(['demo-first', s.modes.demoFirst ? 'off' : 'on'], { btn: e.currentTarget, ask: 'Switch demo-first ' + (s.modes.demoFirst ? 'off' : 'on') + ' for the whole team?' }) } }, s.modes.demoFirst ? 'Turn off' : 'Turn on'));
+  mode('Harness', s.modes.paused ? 'Paused in this clone.' : 'Active in this clone.', el('button', { on: { click: e => hk([s.modes.paused ? 'resume' : 'pause'], { btn: e.currentTarget }) } }, s.modes.paused ? 'Resume' : 'Pause'));
+  $('nightCard').hidden = !s.night;
+  if (s.night) { $('h-night').textContent = s.night.on ? 'Night shift' : 'Last night shift'; const n = $('night'); n.textContent = '';
+    if (s.night.goal) n.append(el('p', null, s.night.goal));
+    if (s.night.on) n.append(el('p', { class: 'note', style: 'margin-top:6px' }, 'Goal checks ' + s.night.goalRound + ' of ' + s.night.goalRounds + (s.night.budget ? ', budget $' + s.night.budget : '')), el('ul', { class: 'hist', style: 'margin-top:8px' }, ...s.night.doneWhen.map(l => el('li', null, l.replace(/^[-*]\s*/, '')))));
+    if (s.night.report) n.append(el('pre', null, s.night.report)); }
+  $('guardCard').hidden = !s.guard.length;
+  if (s.guard.length) { $('guardN').textContent = s.guard.length + ' recent'; const g = $('guard'); g.textContent = '';
+    for (const x of s.guard.slice().reverse()) g.append(el('li', null, el('time', null, x.at ? hm(x.at) : ''), el('span', { class: 'verb' }, x.decision === 'deny' ? 'refused' : 'asked'), x.what)); }
+}
+function render(s) { S = s; renderTop(s); renderConn(s); const n = renderProgress(s); renderTeam(s); renderNeeds(s); const list = renderQueue(s, n); renderInspector(s, list); if (list.length) renderQueue(s, n); renderFeed(s); renderUsage(s); renderModes(s); }
+
+// ---- controls that stay on the page between updates
+$('sync').onclick = e => hk(['sync'], { btn: e.currentTarget, doing: 'Fetching' });
+$('addopen').onclick = () => { $('add').hidden = false; $('adId').focus(); };
+$('adCancel').onclick = () => { $('add').hidden = true; };
+$('hoCancel').onclick = () => { $('handoff').hidden = true; hoId = ''; };
+$('handoff').onsubmit = async e => { e.preventDefault(); const r = await hk(['done', hoId, $('hoRef').value.trim() || '-'], { btn: e.submitter, doing: 'Marking done' }); if (r && r.code !== 1) { $('handoff').hidden = true; $('hoRef').value = ''; hoId = ''; } };
+$('add').onsubmit = async e => { e.preventDefault();
+  const a = ['add', $('adId').value.trim()]; if ($('adCard').value.trim()) a.push($('adCard').value.trim());
+  const af = $('adAfter').value.replace(/^after\s+/i, '').replace(/\s+/g, ''); if (af) a.push('--after', af); if ($('adSize').value) a.push('--size', $('adSize').value);
+  const r = await hk(a, { btn: e.submitter, doing: 'Adding' }); if (r && r.code !== 1) { sel = a[1]; $('add').hidden = true; for (const i of ['adId', 'adCard', 'adAfter']) $(i).value = ''; } };
+const HINT = { log: 'BLOCKED on the Stripe test key', ask: 'Which port does the API listen on?', note: 'Use the v2 endpoint, v1 is rate-limited', decide: 'Postgres, not SQLite: we need two writers', remember: 'STRIPE_KEY is in the shared 1Password vault' };
+$('sayKind').onchange = () => { const k = $('sayKind').value; $('sayTo').hidden = !(k === 'ask' || k === 'note'); $('sayText').placeholder = HINT[k]; };
+$('say').onsubmit = async e => { e.preventDefault(); const k = $('sayKind').value, t = $('sayText').value.trim(), to = $('sayTo').value; if (!t) return;
+  if ((k === 'ask' || k === 'note') && !to) return said('Nobody else is on the board yet.', 'bad');
+  const a = k === 'ask' ? ['log', 'ASK ' + to + ': ' + t] : k === 'note' ? ['note', to + ' ' + t] : [k, t];
+  const r = await hk(a, { btn: e.submitter, doing: 'Posting' }); if (r && r.code !== 1) $('sayText').value = ''; };
+for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; for (const x of document.querySelectorAll('[data-tab]')) x.setAttribute('aria-pressed', String(x === b)); if (S) renderFeed(S); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('handoff').hidden) { $('handoff').hidden = true; hoId = ''; } else if (!$('add').hidden) $('add').hidden = true; } });
+// Two looks, switched from the top bar: light and dark. A third, "larp" (the page as a terminal), is switched on and off in the
+// settings, which open when you click the name.
+const stored = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const base = () => { const t = stored('hk-theme'); return t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; };
+const larpOn = () => stored('hk-larp') === '1';
+const applyTheme = () => { document.documentElement.dataset.theme = larpOn() ? 'larp' : base();
+  const other = base() === 'dark' ? 'Light' : 'Dark'; $('theme').textContent = other; $('theme').setAttribute('aria-label', 'Switch to the ' + other.toLowerCase() + ' look');
+  $('larp').textContent = larpOn() ? 'Turn off' : 'Turn on'; $('larp').setAttribute('aria-pressed', String(larpOn())); };
+$('theme').onclick = () => { save('hk-theme', base() === 'dark' ? 'light' : 'dark'); save('hk-larp', '0'); applyTheme(); };   // it always changes what you see: larp steps aside
+$('larp').onclick = () => { save('hk-larp', larpOn() ? '0' : '1'); applyTheme(); };
+$('brand').onclick = () => $('settings').showModal();
+$('settingsClose').onclick = () => $('settings').close();
+applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+if (!T) said('This page needs the link that hk ui opens. Run hk ui in your terminal.', 'bad');
+else { const es = new EventSource('/api/events?t=' + encodeURIComponent(T));
+  es.onmessage = m => { live = true; try { render(JSON.parse(m.data)); } catch (e) { console.error(e); } };
+  es.onerror = () => { live = false; if (S) renderConn(S); };
+  setInterval(() => { if (!S) return; S.now = Date.now(); if (S.clock.deadline !== null) S.clock.minsLeft = Math.floor((S.clock.deadline - S.now) / 60000); renderTop(S); renderConn(S); }, 10000); }
+</script>
+</body>
+</html>
