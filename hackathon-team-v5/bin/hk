@@ -21,7 +21,7 @@
 #                Hack-Ideas, .design/ installed, preflight model and deploy; OK or FIX <command>; network 8 s per check, run side by side)
 #              sponsor-check   (a heuristic, offline: each sponsor tech in INTAKE.md, else PLAN.md, is LOAD-BEARING (called in a demo-path
 #                file), DECORATIVE (called elsewhere) or MISSING; .design/ and .hackathon/ are never scanned)
-#              go [status] | done <phase> "<line>" | ask "<#1>" | pick "<idea>" | pick --default | wait | summary   (/hackathon:go's state: the five
+#              go [status] | done <phase> "<line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | summary   (/hackathon:go's state: the five
 #                phases intake, ideas, plan, design, ready as done/NEXT/todo; done logs "GO <phase> done at +<m>m: <line>" and re-asks the phase's
 #                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines)
 #              pitch slot | template | check | time [minutes]   (the pitch kit, .hackathon/PITCH.md: the demo slot from PLAN.md (default 3 + 1);
@@ -79,7 +79,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.11.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.11.2   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -540,7 +540,7 @@ qualifier_line(){ # profile qualifier: the one-day timeline from .hackathon/star
   case $s in ''|bad) [ -n "${1:-}" ] || echo "QUALIFIER: no start time: write it to .hackathon/start (like the deadline, e.g. 2026-12-03T09:00) so the day's milestones run."; return 0;; esac
   s=$(( -s )); f=$(cfg freeze_at)   # s: minutes since the start
   if ! grep -qE '^- *One-line pitch[^:]*: *[^ ]' "$H/PLAN.md" 2>/dev/null; then
-    if [ "$s" -lt 60 ]; then key=idea-soon; line="QUALIFIER: idea lock at $(hhmm_in $((60 - s))) (+1h, in $((60 - s))m): pick the idea by then; on the day only confirm (/hackathon:kickoff <pick>)."; [ $((60 - s)) -le 15 ] || [ -z "${1:-}" ] || return 0
+    if [ "$s" -lt 60 ]; then key=idea-soon; line="QUALIFIER: idea lock at $(hhmm_in $((60 - s))) (+1h, in $((60 - s))m): pick the idea by then; on the day only confirm (/hackathon:go, or /hackathon:kickoff <pick>)."; [ $((60 - s)) -le 15 ] || [ -z "${1:-}" ] || return 0
     else key=idea-late; line="QUALIFIER: idea lock passed $((s - 60))m ago (+1h): stop ideating and pick from the shortlist now (/hackathon:kickoff <pick>)."; fi
   elif [ -f "$log" ] && ! g=$(grep -m1 -E '^[0-9][0-9]:[0-9][0-9] @[^ ]+ DEMO GREEN' "$log"); then
     if [ "$s" -lt 180 ]; then key=slice-soon; line="QUALIFIER: vertical slice green due at $(hhmm_in $((180 - s))) (+3h, in $((180 - s))m): one flow end to end, then /hackathon:demo-check."; [ $((180 - s)) -le 30 ] || [ -z "${1:-}" ] || return 0
@@ -1903,14 +1903,15 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
       if [ "$p" = plan ] && inited; then set -- $(go_tasks)
         [ "$2" -gt 0 ] && [ "$1" -lt "$2" ] && echo "WARN: $1 task(s) can start now for $2 teammates: split one (hk add <id> \"files: ...; done: ...\") until everyone has a first task with its own files."; fi
       exit 0 ;;
-    ask) top=$(oneline "$*"); [ -n "$top" ] || die 'usage: hk go ask "<the #1 idea, by name>"'
-      mkdir -p "$GD"; rm -f "$GD/pick" "$GD/ask-fired"; echo "$(now) $top" > "$GD/ask"
+    ask) top=$(oneline "${1:-}"); [ -n "$top" ] || die 'usage: hk go ask "<idea #1>" ["<idea #2>" "<idea #3>"]   (by name, in the order shown)'
+      no_secret "$*"; mkdir -p "$GD"; rm -f "$GD/pick" "$GD/ask-fired"; { echo "$(now) $top"; shift; for x in "$@"; do oneline "$x"; echo; done; } > "$GD/ask"
       echo "ASKED: the human chooses (hk go pick \"<their answer>\"). Nobody answers in $((GW / 60))m: #1 ($top) is taken, and hk go wait says when."
       if auto_on || night_on; then echo "UNATTENDED (autonomous mode): don't stop here. Run the ready phase's checks now, then hk go wait until it says PICKED or PICK TIMEOUT."; fi ;;
     pick) def=0; [ "${1:-}" = --default ] && { def=1; shift; }; idea=$(oneline "$*"); a=$(rf "$GD/ask")
       if [ $def = 1 ]; then [ -n "$a" ] || die "GO: nothing was asked, so there is no default (hk go ask \"<the #1 idea>\" first)"
         l=$(go_ask); l=${l%% *}; [ "${l:-0}" -le 0 ] || die "GO: the human still has $((l / 60))m$((l % 60))s to choose. hk go pick --default works after that; their own answer: hk go pick \"<idea>\""
         [ -n "$idea" ] || idea=${a#* }; fi
+      case $idea in [1-9]) x=$(sed -n "${idea}p" "$GD/ask" 2>/dev/null); [ "$idea" = 1 ] && x=${x#* }; [ -n "$x" ] && idea="$idea: $x";; esac   # "2" -> the idea shown as #2
       [ -n "$idea" ] || die 'usage: hk go pick "<the idea, as the human named it>" | hk go pick --default  (after the wait)'
       no_secret "$idea"; mkdir -p "$GD"; echo "$idea" > "$GD/pick"; rm -f "$GD/ask" "$GD/ask-fired"
       exec bash "$SELF" go done ideas "picked $idea$([ $def = 1 ] && echo " (the default: nobody chose within $((GW / 60))m)")" ;;
@@ -1988,7 +1989,7 @@ ideas) # the team's idea bank (a private repo, via gh) as seed candidates for ki
         th && !/^[ \t]*$/ && !/<[a-z][^>]*>/ { print; next } s && /^- / { l = substr($0, 3); i = index(l, ":"); print (i ? substr(l, 1, i - 1) : l) }'
     [ -f "$H/PLAN.md" ] && grep -iE '^- *(Brief|Theme|Sponsor|Name)' "$H/PLAN.md" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//'; } 2>/dev/null \
     | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4' \
-    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done' | awk '!seen[$0]++' | head -n 14)   # in the order written: the title and theme first, so the cap never drops them
+    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done|help|helps|people|using|used|based|better|less|across|around|through|every|other|also|such|want|wants|open|track|tracks|smaller|bigger|great|good' | awk '!seen[$0]++' | head -n 14)   # in the order written: the title and theme first, so the cap never drops them
   if [ -n "$ev" ]; then re=$(printf '%s\n' $ev | paste -sd'|' -)
     io=$(printf '%s\n' "$other" | grep -iE '(^|/)ideas?/'); [ -n "$io" ] || io=$(printf '%s\n' "$other" | grep -viE 'critique|review|brief|rubric')
     pool=$( { for x in $dd; do printf '%s\n' "$md" | grep "^$x/"; done; printf '%s\n' "$io"; } | grep -v '^$' | sort -u)   # deep dives and idea lists, not research or critiques
@@ -1997,13 +1998,16 @@ ideas) # the team's idea bank (a private repo, via gh) as seed candidates for ki
     # counting most (a sponsor every idea names tells nothing apart): weight = log((files + 1) / files that have the word).
     # One grep per word finds the files worth reading; one awk pass per such file scores its ideas.
     np=$(printf '%s\n' "$pool" | grep -c .); TAB=$(printf '\t')
-    hits=$([ "$np" -gt 0 ] && for w in $ev; do printf '%s\n' "$pool" | tr '\n' '\0' | xargs -0 grep -il -- "$w" /dev/null 2>/dev/null | sed "s|^|$w$TAB|"; done)
+    # whole words only ("train" is not in "training"), in the singular or the plural
+    hits=$([ "$np" -gt 0 ] && for w in $ev; do case $w in (*s) alt=${w%s};; (*) alt=${w}s;; esac
+        printf '%s\n' "$pool" | tr '\n' '\0' | xargs -0 grep -ilw -e "$w" -e "$alt" /dev/null 2>/dev/null | sed "s|^|$w$TAB|"; done)
     wts=$(printf '%s\n' "$hits" | awk -F'\t' -v n="$np" 'NF == 2 { df[$1]++ } END { for (w in df) printf "%s:%.3f ", w, log((n + 1) / df[w]) }')
     ev=$(for w in $ev; do case " $wts" in (*" $w:"*) echo "$w";; esac; done)   # the words found somewhere, in the order written ((pattern): bash 3.2 inside $( ))
     mt=$(printf '%s\n' "$hits" | cut -f2 | sort -u | while IFS= read -r f; do [ -f "$f" ] || continue
         awk -v wts="$wts" -v f="$f" 'BEGIN { n = split(wts, a, " "); for (i = 1; i <= n; i++) { split(a[i], b, ":"); W[b[1]] = b[2] } }
           /^#/ && match($0, /[A-Z][A-Z0-9]*-[0-9]+/) { cur = substr($0, RSTART, RLENGTH) }
-          { k = (cur == "" ? "-" : cur); l = tolower($0); for (w in W) if (index(l, w) && !((k, w) in seen)) { seen[k, w] = 1; sc[k] += W[w]; cnt[k]++ } }
+          { k = (cur == "" ? "-" : cur); l = tolower($0); gsub(/[^a-z0-9]+/, " ", l); l = " " l " "
+            for (w in W) if (!((k, w) in seen)) { alt = (w ~ /s$/) ? substr(w, 1, length(w) - 1) : w "s"; if (index(l, " " w " ") || index(l, " " alt " ")) { seen[k, w] = 1; sc[k] += W[w]; cnt[k]++ } } }
           END { for (k in sc) { o[++m] = k } for (x = 1; x <= m; x++) for (y = x + 1; y <= m; y++) if (sc[o[y]] > sc[o[x]]) { t = o[x]; o[x] = o[y]; o[y] = t }
             if (m) { ids = ""; for (x = 1; x <= m && x <= 3; x++) if (o[x] != "-") ids = ids (ids == "" ? "" : " ") o[x]; printf "%d\t%d\t%s\t%s\n", sc[o[1]] * 1000, cnt[o[1]], f, ids } }' "$f" 2>/dev/null
       done | sort -t"$TAB" -k1,1rn -k3,3 | head -n 5 | cut -f2-)

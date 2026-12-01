@@ -21,6 +21,12 @@
 #                Hack-Ideas, .design/ installed, preflight model and deploy; OK or FIX <command>; network 8 s per check, run side by side)
 #              sponsor-check   (a heuristic, offline: each sponsor tech in INTAKE.md, else PLAN.md, is LOAD-BEARING (called in a demo-path
 #                file), DECORATIVE (called elsewhere) or MISSING; .design/ and .hackathon/ are never scanned)
+#              go [status] | done <phase> "<line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | summary   (/hackathon:go's state: the five
+#                phases intake, ideas, plan, design, ready as done/NEXT/todo; done logs "GO <phase> done at +<m>m: <line>" and re-asks the phase's
+#                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines)
+#              pitch slot | template | check | time [minutes]   (the pitch kit, .hackathon/PITCH.md: the demo slot from PLAN.md (default 3 + 1);
+#                check: exactly ## Script, ## Q&A, ## Commercial line, ## Backup video shots, the script inside the slot, 10 questions, 5-8 shots;
+#                time: a countdown with halfway and 30-second warnings that ends with hk demo rehearsed)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -42,6 +48,10 @@
 #                project's model key: rate limit, billing, key, model; the key is never printed; exit 1 = fix it now, 2 = no key)
 #              preflight deploy [vercel|netlify|fly|render|railway]   (this machine can deploy: the host's CLI, its login, the folder
 #                linked to the project; Vercel checked fully, other hosts get the commands to check by hand; exit 2 = by hand)
+# Rehearsal    rehearse [--hours N] [--quick] [--keep]   (the whole day in under a minute, in a temp folder with stub agents and no network: an N-hour
+#                event (default 8, profile qualifier), then a 3-day one; PASS or FAIL per step, exit 1 on any FAIL; touches nothing of yours)
+#              bench [--runs N] [--tools N] [--json]   (what the harness costs: medians of N runs of every hook (ms, characters injected, ~tokens,
+#                git network operations), a typical turn, session start, and claim/done/status/clock/log/sync; a throwaway project, no network)
 # Dashboard    ui [--app] [--no-open] [--port N] | url | status | stop   (a local page: clock, board, team, feed, buttons; no tokens)
 #              mcp   (the board as an MCP server on stdio, for any agent that speaks MCP; opt-in: install-project --mcp board)
 #              role <name>   (a helper agent's brief, for hosts without plugin subagents: Codex, Devin)      mainbranch
@@ -61,6 +71,7 @@
 # Hooks        session-start, rules, peek, prompt, posttool, pretool, watch (exit 2 = wake), permit,
 #              autostop, contract, _cost, _beat, _bgfetch, _post, _mergeboard
 #
+#              extension features have on|off settings (default on): polish, originality, kits, demo_video, cockpit (hk config set polish=off)
 # Extensions  any executable bin/ext/<name> runs as `hk <name>` with HK_BIN, HK_PLUGIN, HK_ROOT, HK_DIR set (built-ins win)
 #
 # Exit codes: 0 ok, 1 refused/failed (nothing changed remotely), 2 saved locally but NOT pushed.
@@ -68,7 +79,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.11.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.11.2   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -80,10 +91,49 @@ if [ "$CMD" = skill ]; then   # a design or build guide bundled with the plugin 
   [ "${2:-}" = --path ] && { echo "$PLUGIN/skills/$n"; exit 0; }   # the skill's folder, for the files its guide points to (references/, scripts/)
   tr -d '\r' < "$f"; exit 0
 fi
+if [ "$CMD" = rehearse ]; then   # the whole event day in under a minute, in a temp folder (bin/rehearse.sh): works anywhere, touches nothing
+  exec bash "$PLUGIN/bin/rehearse.sh" "$@"
+fi
+if [ "$CMD" = bench ]; then   # what the harness costs per session, per turn and per command, measured in a throwaway project (bin/bench.js)
+  command -v node >/dev/null 2>&1 || { echo "hk bench needs Node.js"; exit 1; }
+  bj=$PLUGIN/bin/bench.js; command -v cygpath >/dev/null 2>&1 && bj=$(cygpath -m "$bj"); exec node "$bj" "$@"
+fi
 if [ "$CMD" = preflight ]; then   # kickoff checks (bin/preflight.js): works in any project, before setup too
   command -v node >/dev/null 2>&1 || { echo "hk preflight needs Node.js"; exit 1; }
   pf=$PLUGIN/bin/preflight.js; command -v cygpath >/dev/null 2>&1 && pf=$(cygpath -m "$pf")
   HK_ROOT=${HK_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)} exec node "$pf" "$@"
+fi
+# ---- the hook fast path. posttool runs after every tool call, and nearly always there is nothing to do. That case is answered
+# here, before the rest of this file is even parsed (about 20 of its 30 ms, a dozen times a turn). A small cache written by the full
+# path (.hackathon/.hh/fast: where the board's ref file is, and how often to fetch) is trusted only while it is newer than every file
+# it was made from. Anything else (no cache, an older cache, news on the board, a fetch that is due, a failed command to forget, a
+# subagent's call) falls through to the full path, which behaves exactly as it always did. HK_NO_FAST=1 switches this off;
+# HK_FAST_TRACE=<file> records each time it answers.
+_slurped=; _fast_ok=
+if [ "$CMD" = posttool ] && [ -z "${HK_NO_FAST:-}" ]; then
+  _r=${HK_ROOT:-${CLAUDE_PROJECT_DIR:-}}; _h=$_r/.hackathon; _c=$_h/.hh/fast
+  while [ -n "$_r" ] && [ -f "$_c" ]; do   # (a loop only so that "break" means: take the full path)
+    case $_r in */.hackathon/state|*/.hackathon/fleet/*) break;; esac
+    if [ -f "$_h/.paused" ] || [ -f "$_h/.off" ]; then exit 0; fi   # paused or off: hooks are silent, as below
+    [ -f "$_r/.git/config" ] && [ -e "$_h/state/.git" ] && [ -f "$_h/.me" ] || break
+    [ "$_c" -nt "$_r/.git/config" ] && [ "$_c" -nt "$_h/.me" ] || break
+    [ ! -e "$_h/state/MODE.md" ] || [ "$_c" -nt "$_h/state/MODE.md" ] || break
+    _v=; _ref=; _fe=; { read -r _v; read -r _ref; read -r _fe; } < "$_c" 2>/dev/null
+    [ "$_v" = "1 $ENGINE" ] || break   # written by this version of the engine
+    [ -d "$_h/.flail" ] && break   # a failed command may now have worked: the full path forgets it
+    case $_fe in ''|*[!0-9]*) break;; esac; [ -n "${HK_FETCH_EVERY:-}" ] && break
+    [ -n "$_ref" ] && [ -f "$_ref" ] || break
+    _fast_ok=1; input=; [ -t 0 ] || IFS= read -r -d '' -t 2 input; _slurped=1   # the full path reuses what was read (slurp)
+    case $input in *'"agent_id"'*) break;; esac   # a subagent's call: the full path decides
+    _s=; _u=; _d=; _t=; read -r _s < "$_ref"; [ -r "$_h/.ucur" ] && read -r _u < "$_h/.ucur"; [ -r "$_h/.hh/direct.ref" ] && read -r _d < "$_h/.hh/direct.ref"; [ -r "$_h/.fetched" ] && read -r _t < "$_h/.fetched"
+    case $_s in ????????????????????????????????????????) ;; *) break;; esac
+    [ "$_s" = "$_u" ] && [ "$_s" = "$_d" ] || break   # the board moved since this agent last looked: the full path delivers it
+    case $_t in ''|*[!0-9]*) break;; esac
+    [ $(( $(date +%s) - _t )) -lt "$_fe" ] || break   # time for a background fetch
+    [ -d "$_h/.hh/agent" ] && : > "$_h/.hh/agent/busy"
+    [ -n "${HK_FAST_TRACE:-}" ] && echo "$CMD" >> "$HK_FAST_TRACE" 2>/dev/null
+    exit 0
+  done
 fi
 HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map "
 quiet_cmd(){ case "$HOOKCMDS" in *" $CMD "*) return 0;; esac
@@ -220,7 +270,11 @@ log_ages(){ # stamped lines of a log file, each prefixed with its age in minutes
       print a "\t" $0 }' "$@" 2>/dev/null; }
 now(){ date +%s; }
 rf(){ local _v=; [ -r "$1" ] && read -r _v < "$1"; printf '%s' "${_v:-${2:-}}"; }   # first line of a state file, no process spawned
-slurp(){ input=; [ -t 0 ] || IFS= read -r -d '' -t 2 input; }   # hook JSON from stdin, up to 2 s
+slurp(){ [ -n "${_slurped:-}" ] && return 0; input=; [ -t 0 ] || IFS= read -r -d '' -t 2 input; }   # hook JSON from stdin, up to 2 s (once: the fast path may have read it)
+fast_write(){ # the cache the hook fast path (top of this file) trusts: written whole, only when it is missing or older than what it was made from
+  [ -n "${_fast_ok:-}" ] && return 0; [ -z "${HK_NO_FAST:-}" ] && mkdir -p "$H/.hh" 2>/dev/null || return 0
+  { echo "1 $ENGINE"; echo "$ROOT/.git/$RREF"; ( unset HK_FETCH_EVERY; cfg fetch_every ); } > "$H/.hh/fast.$$" 2>/dev/null && mv "$H/.hh/fast.$$" "$H/.hh/fast" 2>/dev/null
+  _fast_ok=1; return 0; }
 cursors_set(){ local h; h=$(g rev-parse HEAD 2>/dev/null) || return 0; echo "$h" > "$H/.seen"; echo "$h" > "$H/.ucur"; }
 setup_cfg(){ # local-only config: merge driver (absolute path; git runs it from the state checkout) + ignore
   local q x d=$LAUNCHER; [ -f "$d" ] || d=$SELF
@@ -340,14 +394,16 @@ ensure_layout(){ # create/upgrade state files (v2 boards gain a deps column; SEE
   [ $ch = 0 ] || { g add -A && g commit -qm "layout v3 ($ME)" >/dev/null; }; }
 
 # ---- configuration: every toggle lives on the board (MODE.md) so the whole team shares it ----
-# key:default:ENV_OVERRIDE. Values are validated by `config set`.
+# key:default:ENV_OVERRIDE. Values are validated by `config set`. The last row: off switches for the extension features (bin/ext,
+# commands), which read them with hk config get <key>. (The dashboard and a test read this block up to its closing quote: keep that line bare.)
 CFG_DEFS="profile:sprint: lean:on: lean_settings:off: ideation:on: demo_first:on: collision:refuse:HK_COLLISION loop_guard:on: reviewer:off: midtask:on: wake:on:
 wake_cap:3:HK_WAKE_CAP wake_settle:30:HK_WAKE_SETTLE contract_alerts:on: prepush:on: config_protect:on: autoapprove:off: auto_budget:3h:
 auto_stuck:3:HK_AUTO_STUCK polish_at:240:HK_POLISH_AT freeze_at:60:HK_FREEZE_AT stale_min:45:HK_STALE_MIN handoff_gate:off: demo_stale_min:120:HK_DEMO_STALE_MIN
 fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUARD stop_check:off:HK_STOP_CHECK
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
-usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO"
+usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO
+polish:on: originality:on: kits:on: demo_video:on: cockpit:on:"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -362,7 +418,7 @@ cfg_ok(){ # key value -> valid?
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
     collision) case $2 in refuse|warn|off) return 0;; esac;;
     budget_action) case $2 in off|warn|release) return 0;; esac;;
-    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto) case $2 in on|off) return 0;; esac;;
+    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
     auto_budget) dur "$2" >/dev/null && return 0;;
@@ -484,13 +540,13 @@ qualifier_line(){ # profile qualifier: the one-day timeline from .hackathon/star
   case $s in ''|bad) [ -n "${1:-}" ] || echo "QUALIFIER: no start time: write it to .hackathon/start (like the deadline, e.g. 2026-12-03T09:00) so the day's milestones run."; return 0;; esac
   s=$(( -s )); f=$(cfg freeze_at)   # s: minutes since the start
   if ! grep -qE '^- *One-line pitch[^:]*: *[^ ]' "$H/PLAN.md" 2>/dev/null; then
-    if [ "$s" -lt 60 ]; then key=idea-soon; line="QUALIFIER: idea lock at $(hhmm_in $((60 - s))) (+1h, in $((60 - s))m): pick the idea by then; on the day only confirm (/hackathon:kickoff <pick>)."; [ $((60 - s)) -le 15 ] || [ -z "${1:-}" ] || return 0
+    if [ "$s" -lt 60 ]; then key=idea-soon; line="QUALIFIER: idea lock at $(hhmm_in $((60 - s))) (+1h, in $((60 - s))m): pick the idea by then; on the day only confirm (/hackathon:go, or /hackathon:kickoff <pick>)."; [ $((60 - s)) -le 15 ] || [ -z "${1:-}" ] || return 0
     else key=idea-late; line="QUALIFIER: idea lock passed $((s - 60))m ago (+1h): stop ideating and pick from the shortlist now (/hackathon:kickoff <pick>)."; fi
   elif [ -f "$log" ] && ! g=$(grep -m1 -E '^[0-9][0-9]:[0-9][0-9] @[^ ]+ DEMO GREEN' "$log"); then
     if [ "$s" -lt 180 ]; then key=slice-soon; line="QUALIFIER: vertical slice green due at $(hhmm_in $((180 - s))) (+3h, in $((180 - s))m): one flow end to end, then /hackathon:demo-check."; [ $((180 - s)) -le 30 ] || [ -z "${1:-}" ] || return 0
     else key=slice-late; line="QUALIFIER: vertical slice late (due +3h, $((s - 180))m ago): cut to one flow end to end until /hackathon:demo-check logs DEMO GREEN."; fi
   elif [ -f "$log" ] && ! grep -qE ' DEMO RECORDED' "$log"; then key=video; line="QUALIFIER: first full green at ${g%% *} UTC: record the backup demo video WITH sound now, then hk demo recorded \"<file or link>\"."
-  elif [ -n "$m" ] && [ "$m" -le "$f" ] && [ -f "$log" ] && ! grep -qE ' DEMO REHEARSED' "$log"; then key=rehearse; line="QUALIFIER: past the feature stop: rehearse the pitch now, out loud and timed to the slot, then hk demo rehearsed."
+  elif [ -n "$m" ] && [ "$m" -le "$f" ] && [ -f "$log" ] && ! grep -qE ' DEMO REHEARSED' "$log"; then key=rehearse; line="QUALIFIER: past the feature stop: rehearse the pitch now, out loud and timed to the slot: hk pitch time in your terminal (it logs the rehearsal; or hk demo rehearsed)."
   else return 0; fi
   if [ -n "${1:-}" ]; then t=$(rf "$H/.hh/qualwarn"); [ "${t%% *}" = "$key" ] && [ $(( $(now) - ${t#* } )) -lt 900 ] && return 0; mkdir -p "$H/.hh" && echo "$key $(now)" > "$H/.hh/qualwarn" 2>/dev/null; fi
   echo "$line"; }
@@ -713,7 +769,7 @@ collide_check(){ # kind id ref: warn (collision=warn) or refuse the first time (
   echo "$1:$2" >> "$H/.collide-ok"
   die "COLLISION: $2 overlaps files of a task being worked on: $m. Nothing changed. Pick another task (hk next), ask the owner, or if the human wants it anyway run the same command again (hk config set collision=warn silences this)."; }
 next_task(){ # [--me]: the single best task to claim, or why there is none
-  local all="" l id dp rf z hid how hf rk best="" bestrk=9 bestref="" bestz="" nt=0 nb=0 nc=0 blk="" col="" mine
+  local all="" l id dp rf z hid how hf rk best="" bestrk=9 bestref="" bestz="" nt=0 nb=0 nc=0 blk="" col="" mine ns=0 stp
   [ "${1:-}" = --me ] || all=1
   # one awk pass over the board (and TASKMETA for sizes): per todo, unowned task "id|waiting deps|card|size|overlapping task|its owner|its file"
   ids=$(awk -F'|' -v me="@$ME" -v all="$all" "$AWKLIB$AWKFILES"'
@@ -731,7 +787,9 @@ next_task(){ # [--me]: the single best task to claim, or why there is none
   mine=$(awk -F'|' -v me="@$ME" "$AWKLIB"' hdr() { next } isrow() && trim($(C["owner"])) == me && trim($(C["status"]) ) != "done" { print trim($2); exit }' "$WT/BOARD.md")
   [ -n "$mine" ] && echo "You already hold $mine: finish it first (/handoff $mine <path:line>), unless you want a second task."
   [ -n "$ids" ] || { echo "NOTHING CLAIMABLE: no todo task on the board$(open_work | grep -q . && echo " (the rest are being worked on)")."; return 0; }
+  stp=$(stop_why zz-feature)   # past the feature stop, hk claim only takes fix-* tasks while the demo is RED: don't offer what it would refuse
   while IFS='|' read -r id dp rf z hid how hf; do [ -n "$id" ] || continue; nt=$((nt+1))
+    if [ -n "$stp" ] && [ -n "$(stop_why "$id")" ]; then ns=$((ns+1)); continue; fi
     if [ -n "$dp" ]; then nb=$((nb+1)); [ -n "$blk" ] || blk="$id waits for $dp"; continue; fi
     if [ -n "$hid" ]; then nc=$((nc+1)); [ -n "$col" ] || col="$id overlaps $hid ($how) on $hf"; continue; fi
     case $z in s) rk=0;; h) rk=2;; *) rk=1;; esac
@@ -740,7 +798,8 @@ next_task(){ # [--me]: the single best task to claim, or why there is none
 $ids
 NEXT_END
   if [ -n "$best" ]; then echo "NEXT: hk claim $best ($bestref)${bestz:+ [size $bestz]}"; return 0; fi
-  echo "NOTHING CLAIMABLE: $nt todo task(s): $nb blocked by unfinished deps${blk:+ (e.g. $blk)}, $nc overlap files being worked on${col:+ (e.g. $col)}."; }
+  if [ "$ns" -gt 0 ] && [ $((nb + nc)) = 0 ]; then echo "NOTHING CLAIMABLE: $stp."; return 0; fi
+  echo "NOTHING CLAIMABLE: $nt todo task(s): $nb blocked by unfinished deps${blk:+ (e.g. $blk)}, $nc overlap files being worked on${col:+ (e.g. $col)}$([ "$ns" -gt 0 ] && echo ", $ns held by the feature stop")."; }
 digest(){ # [--since HH:MM|Nm|Nh]: what changed on the board (LOG + DECISIONS) in the window
   local since="" win lab nowm t h m last="$H/.digest-at"
   [ "${1:-}" = --since ] && since=${2:-}
@@ -760,9 +819,10 @@ digest(){ # [--since HH:MM|Nm|Nh]: what changed on the board (LOG + DECISIONS) i
     { v = $5; k = $1; sub(/^[LD] [0-9]+\t/, "")
       if (k == "D") { nd++; out[++n] = "decision " $0; next }
       if (v == "DONE") nx++; else if (v == "CLAIMED" || v == "TOOK-OVER") nc++; else if (v == "RELEASED") nr++
-      else if (v == "BLOCKED" || v == "STUCK") nb++; else next
+      else if (v == "BLOCKED" || v == "STUCK") nb++
+      else if (v == "GO" || v == "POLISH" || v == "ORIGINALITY" || v == "DEMO-VIDEO" || v == "JUDGE-ME" || v == "KIT") np++; else next
       out[++n] = $0 }
-    END { printf "DIGEST since %s: done %d, claimed %d, released %d, blocked %d, decisions %d\n", lab, nx, nc, nr, nb, nd
+    END { printf "DIGEST since %s: done %d, claimed %d, released %d, blocked %d, decisions %d%s\n", lab, nx, nc, nr, nb, nd, (np ? ", progress " np : "")
       if (n > 14) printf "(+%d earlier: cat .hackathon/state/LOG.md)\n", n - 14
       for (i = (n > 14 ? n - 13 : 1); i <= n; i++) print out[i] }'; }
 mode_publish(){ # "k=v k=v" "log line" [fn]: team-wide mode change; needs the remote so everyone sees it.
@@ -958,7 +1018,8 @@ route(){ # tag each new line: "U " urgent for me, "E " escalate (2nd round trip)
       if (solo != "-" && solo != me) { print "M " line; next }                              # muted: someone else is solo
       if (line ~ /^\|/) { print "F " line; next }
       if (solo == me) { print ((verb == "NOTE" && a2 == me) ? "U " : "F ") line; next }     # solo: only human notes are urgent
-      if (verb == "ESCALATE") c = (am == "on" && arg == me) ? "U" : "F"                    # autonomous asker decides itself
+      if (verb == "GO" || verb == "POLISH" || verb == "ORIGINALITY" || verb == "DEMO-VIDEO" || verb == "JUDGE-ME" || verb == "KIT") c = "F"   # progress reports: FYI, whoever they name
+      else if (verb == "ESCALATE") c = (am == "on" && arg == me) ? "U" : "F"               # autonomous asker decides itself
       else if (verb == "ASK" && a2 == me) c = (lg != "off" && index(answered, " " actor " ")) ? "E" : "U"
       else if (verb == "DONE" && index(deps, " " arg " ")) c = "U"
       else if (verb == "CONTRACT-CHANGED") { for (i = 4; i <= k; i++) if (w[i] ~ /\// && under(w[i], refs)) c = "U" }
@@ -1132,6 +1193,7 @@ posttool) # after every tool call: inject urgent lines mid-turn (cheap; no netwo
   if [ -d "$H/.flail" ]; then f=$H/.flail/$(flail_sid "$input")   # a command that failed before now works: forget it
     if [ -f "$f" ] && key=$(flail_key "$input"); then grep -v "^$key " "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f"; fi; fi
   inited && [ -n "$R" ] || exit 0
+  fast_write
   printf '%s' "$input" | grep -q '"agent_id"[[:space:]]*:[[:space:]]*"[^"]' && exit 0   # inside a subagent: leave it for the main agent
   [ -d "$H/.hh/agent" ] && : > "$H/.hh/agent/busy"; direct_in
   # A prompt from the dashboard is NOT handed over here: text that arrives with a tool's result reads as tool output, and the model
@@ -1191,6 +1253,10 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
     # result, where it reads as tool output and is rightly refused (checked live). During a turn it waits for this turn's Stop.
     set -- "$H"/.hh/inbox/*.txt
     if [ -e "$1" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $((SECONDS - born)) -ge "$hold" ] && m=$(inbox_take); then : > "$H/.hh/agent/busy"; printf '%s\n' "$m" | capc 9000; exit 2; fi
+    # /hackathon:go's one question went unanswered for its wait (10 minutes): one wake, so #1 is taken and the fast lane moves on
+    gq=$(rf "$H/.hh/go/ask"); gt=${gq%% *}; case $gt in ''|*[!0-9]*) gt=;; esac
+    if [ -n "$gt" ] && [ ! -e "$H/.hh/go/ask-fired" ] && [ ! -s "$H/.hh/go/pick" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $(( $(now) - gt )) -ge "${HK_GO_PICK_WAIT:-600}" ]; then
+      : > "$H/.hh/go/ask-fired"; : > "$H/.hh/agent/busy"; echo "GO: nobody chose an idea within $(( ${HK_GO_PICK_WAIT:-600} / 60 )) minutes. Take #1 (${gq#* }): hk go pick --default, say so in one line, and carry on with /hackathon:go from the plan phase."; exit 2; fi
     # one fetch per interval for the whole clone: another session's hooks, another watcher or the dashboard may just have done it
     lf=$(rf "$H/.fetched" 0); case $lf in ''|*[!0-9]*) lf=0;; esac
     if [ $(( $(now) - lf )) -ge "$iv" ] && trylock "$H/.fetch.lock"; then now > "$H/.fetched"; fetch; unlock "$H/.fetch.lock"; fi
@@ -1330,6 +1396,7 @@ _post) # Discord webhook post (background). Mentions are disabled so nobody gets
       else if ($3 == "ANSWER") e = "💬"; else if ($3 == "ESCALATE") e = "🚨"; else if ($3 == "CLAIMED" || $3 == "TOOK-OVER") e = "🙋";
       else if ($3 == "NOTE") e = "📝"; else if ($3 == "CONTRACT-CHANGED") e = "📜"; else if ($3 == "DEMO") e = ($4 == "RED") ? "🔴" : "🟢";
       else if ($3 == "AUTO") e = "🤖"; else if ($3 == "SOLO") e = "🎯"; else if ($3 == "STUCK") e = "🧱"; else if ($3 == "DEMO-FIRST") e = "🧭";
+      else if ($3 == "GO") e = "🚀"; else if ($3 == "POLISH") e = "✨"; else if ($3 == "ORIGINALITY") e = "🧬"; else if ($3 == "DEMO-VIDEO") e = "🎬"; else if ($3 == "JUDGE-ME") e = "⚖️"; else if ($3 == "KIT") e = "🧰";
       if (NR <= 15) print e " " substr($0, 1, 300) }')
   who=${ME:-$(gm config user.name 2>/dev/null | tr 'A-Z ' 'a-z-')}
   who=$(printf '%s' "${who:-hk}" | tr -d '@#:`' | sed 's/[Dd][Ii][Ss][Cc][Oo][Rr][Dd]//g; s/[Cc][Ll][Yy][Dd][Ee]//g'); [ -n "$who" ] || who=hk
@@ -1553,6 +1620,91 @@ verify-mark) # verify records its verdict: HEAD sha, pass|fail, fingerprint of u
   mkdir -p "$H"; echo "$head $v $(tree_fp) $(now)" > "$H/.verified"
   echo "verify $v recorded for $(short "$head")" ;;
 
+pitch) # the pitch kit (/hackathon:pitch): the demo slot, .hackathon/PITCH.md's shape, and a rehearsal timer
+  pslot(){ # "<demo minutes> <q&a minutes> <plan|default>" from the Demo slot line in PLAN.md
+    local l; l=$(grep -m1 -iE '^- *Demo slot' "$H/PLAN.md" 2>/dev/null | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//')
+    set -- $(printf '%s' "$l" | grep -oE '[0-9]+(\.[0-9]+)?' | head -n2)
+    if [ -n "${1:-}" ]; then echo "$1 ${2:-1} plan"; else echo "3 1 default"; fi; }
+  mss(){ printf '%d:%02d' $(( $1 / 60 )) $(( $1 % 60 )); }
+  sub=${1:-}; [ $# -gt 0 ] && shift
+  case $sub in
+    slot) set -- $(pslot)
+      if [ "$3" = plan ]; then echo "PITCH SLOT: $1 min demo + $2 min Q&A (the Demo slot line in PLAN.md)"
+      else echo "PITCH SLOT: $1 min demo + $2 min Q&A (the default: PLAN.md has no Demo slot; ask the human once and write it there: - Demo slot (minutes of demo + minutes of Q&A): 3 + 1)"; fi ;;
+    template) set -- $(pslot); s=$(awk -v m="$1" 'BEGIN { printf "%d", m * 60 }'); a=$(( s * 12 / 100 )); b=$(( s * 72 / 100 )); c=$(( s * 86 / 100 ))
+      cat <<TPL
+# Pitch: <product> ($1 min demo + $2 min Q&A)
+
+## Script
+- $(mss 0)-$(mss $a) Opening: <who hurts, in one sentence a judge feels>
+- $(mss $a)-$(mss $b) Live demo: <the demo moment, step by step as the judge sees it>
+- $(mss $b)-$(mss $c) Why now: <what changed that makes this possible or urgent>
+- $(mss $c)-$(mss $s) The ask: <what you want from the judges, in one line>
+
+## Q&A
+1. Q: <the likeliest judge question> A: <one line>
+2. Q: <...> A: <...>
+3. Q: <...> A: <...>
+4. Q: <...> A: <...>
+5. Q: <...> A: <...>
+6. Q: <...> A: <...>
+7. Q: <...> A: <...>
+8. Q: <...> A: <...>
+9. Q: <...> A: <...>
+10. Q: <...> A: <...>
+Not built (room to grow is judged):
+- <a feature a judge will look for>: how we'd add it: <one line>
+
+## Commercial line
+<who pays> pays <what> because it saves them <how much> (estimate).
+
+## Backup video shots
+1. <what is on screen, and what is said>
+2. <...>
+3. <...>
+4. <...>
+5. <...>
+TPL
+      ;;
+    check) f=$H/PITCH.md; [ -f "$f" ] || die "PITCH KIT: no .hackathon/PITCH.md yet (/hackathon:pitch writes it; hk pitch template is its skeleton)"
+      set -- $(pslot); s=$(awk -v m="$1" 'BEGIN { printf "%d", m * 60 }')
+      bad=$(tr -d '\r' < "$f" | awk -v slot="$s" '
+        function secs(t,   a) { split(t, a, ":"); return a[1] * 60 + a[2] }
+        /^## / { hs = hs "|" $0; l = tolower($0); sec = (l == "## script") ? "s" : (l == "## q&a") ? "q" : (l == "## commercial line") ? "c" : (l == "## backup video shots") ? "v" : "x"; next }
+        /<[a-zA-Z.][^>]*>/ { ph++ }
+        sec == "s" && match($0, /[0-9]+:[0-9][0-9] *- *[0-9]+:[0-9][0-9]/) { n = split(substr($0, RSTART, RLENGTH), t, / *- */); e = secs(t[2]); if (e > end) end = e; ns++
+          l = tolower($0); if (l ~ /opening/) so = 1; if (l ~ /demo/) sd = 1; if (l ~ /why now/) sw = 1; if (l ~ /ask/) sa = 1 }
+        sec == "q" && /^[0-9]+\. / { nq++; if ($0 !~ /A:/) na++ }
+        sec == "q" && /^- / && tolower($0) ~ /add it/ { nb++ }
+        sec == "c" && !/^[ \t]*$/ { nc++; if ($0 ~ /[0-9]/) num = 1; if (tolower($0) ~ /estimate|est\./) est = 1 }
+        sec == "v" && /^[0-9]+\. / { nv++ }
+        END { if (hs != "|## Script|## Q&A|## Commercial line|## Backup video shots") b = b "; it needs exactly these four headings, in this order, and no others: ## Script, ## Q&A, ## Commercial line, ## Backup video shots"
+          if (ns < 4 || !so || !sd || !sw || !sa) b = b "; the Script needs timed lines (0:00-0:20 ...) for the opening, the live demo, why now and the ask"
+          else if (end > slot) b = b "; the Script runs to " int(end / 60) ":" sprintf("%02d", end % 60) ", over the " int(slot / 60) ":" sprintf("%02d", slot % 60) " slot"
+          if (nq < 10) b = b "; " (nq + 0) " questions in Q&A (the 10 likeliest)"; else if (na) b = b "; " na " questions have no A: line"
+          if (!nb) b = b "; Q&A has no not-built feature with how we would add it (- <feature>: how we would add it: ...)"
+          if (!nc) b = b "; the Commercial line is empty"; else if (num && !est) b = b "; the Commercial line has numbers not marked as estimates"
+          if (nv < 5 || nv > 8) b = b "; " (nv + 0) " backup video shots (5 to 8, numbered)"
+          if (ph) b = b "; " ph " lines still hold <placeholders>"
+          if (b != "") print substr(b, 3); else printf "OK script to %d:%02d of %d:%02d, %d questions, %d not-built answers, %d shots", int(end / 60), end % 60, int(slot / 60), slot % 60, nq, nb, nv }')
+      case $bad in OK\ *) echo "PITCH KIT OK: ${bad#OK }.";; *) die "PITCH KIT: $bad.";; esac ;;
+    time) arg=${1:-}; set -- $(pslot)
+      if [ -n "$arg" ]; then secs=$(dur "$arg") || die "usage: hk pitch time [minutes | 150s]  (default: the demo slot in PLAN.md, else 3 minutes)"; else secs=$(awk -v m="$1" 'BEGIN { printf "%d", m * 60 }'); fi
+      [ "$secs" -gt 0 ] && [ "$secs" -le 3600 ] || die "hk pitch time: between 1 second and 60 minutes"
+      tty=0; [ -t 1 ] && tty=1; fast=${HK_PITCH_FAST:-}; half=$(( secs / 2 )); e=0; t0=$(now); dh=0; dw=0; left=$secs
+      trap 'echo; echo "PITCH TIMER: stopped with $(mss $left) left; nothing logged."; exit 1' INT TERM
+      echo "PITCH TIMER: $(mss $secs). Go. (Ctrl-C stops it; when the time is up the rehearsal is logged)"
+      while [ "$e" -lt "$secs" ]; do left=$(( secs - e ))
+        [ $dh = 0 ] && [ "$left" -le "$half" ] && [ "$secs" -ge 20 ] && { dh=1; [ $tty = 1 ] && printf '\r\a'; echo "HALFWAY: $(mss $left) left."; }
+        [ $dw = 0 ] && [ "$left" -le 30 ] && [ "$secs" -gt 60 ] && { dw=1; [ $tty = 1 ] && printf '\r\a'; echo "30 SECONDS LEFT: land the ask."; }
+        [ $tty = 1 ] && printf '\r  %s left  ' "$(mss $left)"
+        if [ -n "$fast" ]; then e=$((e + 1)); else sleep 1; e=$(( $(now) - t0 )); fi; done
+      left=0; [ $tty = 1 ] && printf '\r\a'; echo "TIME: $(mss $secs) is up."
+      if inited; then bash "$SELF" demo rehearsed "pitch timed to $(mss $secs)" 2>&1 || true
+      else echo "(no team board in this clone: the rehearsal isn't logged; with one, this runs hk demo rehearsed)"; fi ;;
+    *) die "usage: hk pitch slot | template | check | time [minutes]" ;;
+  esac ;;
+
 pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (PLAN.md's One-line pitch, User, Pain, Action;
   # or a kickoff candidate given whole: hk pitch-check "<sentence>" "<user>" "<pain>" "<action>")
   f=$H/PLAN.md; [ -f "$f" ] || [ $# -ge 4 ] || die "PITCH GATE: no .hackathon/PLAN.md yet (/hackathon:kickoff writes it)"
@@ -1654,6 +1806,9 @@ intake) # the partner challenge as .hackathon/INTAKE.md (/hackathon:intake write
 # Intake: <challenge name> (<partner>)
 Pasted by @<handle> at <HH:MM>. <What the partner asks for, in two lines at most.>
 
+## Theme
+<the challenge's domain in one line of plain words (who, what, where): the idea bank is matched against these>
+
 ## Judging criteria
 - <criterion>: <weight>% (given)
 - <criterion>: <weight>% (guess)
@@ -1675,10 +1830,11 @@ TPL
     check) f=$H/INTAKE.md; [ -f "$f" ] || die "INTAKE: no .hackathon/INTAKE.md yet (/hackathon:intake <the challenge text>)"
       n=$(wc -l < "$f" | tr -d ' ')
       r=$(tr -d '\r' < "$f" | awk '
-        /^## / { l = tolower($0); sec = ""; if (l ~ /judging criteria/) { sec = "c"; hc = 1 } else if (l ~ /load-bearing sponsor/) { sec = "s"; hs = 1 } else if (l ~ /questions/) { sec = "q"; hq = 1 } else if (l ~ /one-sentence pitch/) { sec = "p"; hp = 1 }; next }
+        /^## / { l = tolower($0); sec = ""; if (l ~ /judging criteria/) { sec = "c"; hc = 1 } else if (l ~ /load-bearing sponsor/) { sec = "s"; hs = 1 } else if (l ~ /questions/) { sec = "q"; hq = 1 } else if (l ~ /one-sentence pitch/) { sec = "p"; hp = 1 } else if (l ~ /^## *theme/) sec = "t"; next }
         sec == "c" && /^- / { nc++; if (match($0, /[0-9]+ *%/)) { w = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", w); sum += w } else nw++
           if ($0 !~ /\((given|guess)\)/) nm++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
         sec == "s" && /^- / { ns++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
+        sec == "t" && /<[a-z][^>]*>/ { ph++ }
         sec == "q" && /^([0-9]+\.|-) / { nq++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
         sec == "p" { t = tolower($0); if (t ~ /^for / && t ~ / who / && t ~ /lets them/) tp = 1 }
         END { printf "%d %d %d %d %d %d %d %d %d %d %d %d\n", hc, hs, hq, hp, nc, nw, nm, sum, ns, nq, tp, ph }')
@@ -1696,6 +1852,88 @@ TPL
       [ -z "$bad" ] || die "INTAKE: ${bad#; }."
       echo "INTAKE OK: $5 criteria ($8%), $9 sponsor tech, 3 questions, $n lines." ;;
     *) die "usage: hk intake template | check" ;;
+  esac ;;
+
+go) # the fast lane (/hackathon:go): from the pasted challenge to everyone building. hk keeps the phase state and the GO lines; the
+  # command does the work. Phases done (their file, a GO line on the board, or this clone's marker) are skipped; nothing here blocks.
+  GD=$H/.hh/go; PH="intake ideas plan design ready"; GW=${HK_GO_PICK_WAIT:-600}; case $GW in ''|*[!0-9]*) GW=600;; esac
+  go_min(){ local s; s=$(clock_min "$H/start")   # minutes since the event started (.hackathon/start), else since the first hk go in this clone
+    case $s in ''|bad) mkdir -p "$GD"; [ -s "$GD/t0" ] || now > "$GD/t0"; s=$(rf "$GD/t0" 0); case $s in ''|*[!0-9]*) s=$(now);; esac; echo $(( ($(now) - s) / 60 ));;
+      *) s=$(( -s )); [ "$s" -lt 0 ] && s=0; echo "$s";; esac; }
+  go_logged(){ [ -f "$WT/LOG.md" ] && grep -E "^[0-9][0-9]:[0-9][0-9] @[^ ]+ GO $1 done at " "$WT/LOG.md" 2>/dev/null | tail -n1 | sed 's/^[0-9:]* @[^ ]* GO [a-z]* done at //'; }
+  go_pitch(){ grep -m1 -E '^- *One-line pitch' "$H/PLAN.md" 2>/dev/null | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//; s/[[:space:]]+$//'; }
+  go_why(){ # why this phase counts as done (one line), or nothing
+    local l; l=$(go_logged "$1"); [ -n "$l" ] && { echo "$l"; return 0; }
+    [ -s "$GD/$1" ] && { cut -d' ' -f2- "$GD/$1"; return 0; }
+    case $1 in
+      intake) [ -s "$H/INTAKE.md" ] && echo ".hackathon/INTAKE.md";;
+      ideas) if [ -s "$GD/pick" ]; then echo "picked $(cat "$GD/pick")"; elif grep -qiE '^(#+ *|[*_]+ *)?chosen' "$H/IDEAS.md" 2>/dev/null; then echo "IDEAS.md names the chosen idea"; elif [ -n "$(go_pitch)" ]; then echo "PLAN.md has the pitch"; fi;;
+      plan) [ -n "$(go_pitch)" ] && bash "$SELF" pitch-check >/dev/null 2>&1 && { ! inited || [ "$(go_tasks | cut -d' ' -f1)" -gt 0 ] || [ -n "$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { print 1; exit }' "$WT/BOARD.md" 2>/dev/null)" ]; } && echo "PLAN.md passes the pitch gate$(inited && echo ', tasks on the board')";;
+      design) grep -q 'Status: *LOCKED' "$H/DESIGN.md" 2>/dev/null && echo ".hackathon/DESIGN.md is LOCKED";;
+    esac; return 0; }
+  go_tasks(){ # "<startable> <builders>": open tasks whose deps are all done, and teammates on the board (the orchestrator doesn't build)
+    local st tm; st=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { id = trim($2); s[id] = trim($(C["status"])); d[id] = ("deps" in C) ? trim($(C["deps"])) : "-"; o[++n] = id }
+      END { for (i = 1; i <= n; i++) { id = o[i]; if (s[id] == "done") continue; ok = 1; k = split(d[id], a, ","); for (j = 1; j <= k; j++) { x = a[j]; gsub(/ /, "", x); if (x != "" && x != "-" && s[x] != "done") ok = 0 } c += ok } print c + 0 }' "$WT/BOARD.md" 2>/dev/null)
+    tm=$(grep -c '^| @' "$WT/SEEN.md" 2>/dev/null); case $(mode_get orch 2>/dev/null) in @?*) [ "${tm:-0}" -gt 1 ] && tm=$((tm - 1));; esac; echo "${st:-0} ${tm:-0}"; }
+  go_ask(){ # the question that is still open: "<seconds left> <the #1 idea>", or nothing
+    local a t; [ -s "$GD/pick" ] && return 0; a=$(rf "$GD/ask"); [ -n "$a" ] || return 0; t=${a%% *}; case $t in ''|*[!0-9]*) return 0;; esac; echo "$(( t + GW - $(now) )) ${a#* }"; }
+  sub=${1:-status}; [ $# -gt 0 ] && shift
+  case $sub in
+    status) m=$(go_min); nx=; echo "GO +${m}m: the fast lane from the challenge to everyone building (done phases are skipped; run the NEXT one)"
+      for p in $PH; do w=$(go_why "$p")
+        if [ -n "$w" ]; then printf '  %-7s done  %s\n' "$p" "$w"; elif [ -z "$nx" ]; then nx=$p; printf '  %-7s NEXT\n' "$p"; else printf '  %-7s todo\n' "$p"; fi; done
+      ex=; for x in originality kit demo-video; do k=$x; [ $x = kit ] && k=kits; [ $x = demo-video ] && k=demo_video
+        if [ -f "$PLUGIN/bin/ext/$x" ] && [ -x "$PLUGIN/bin/ext/$x" ] && [ "$(cfg "$k")" != off ]; then ex="$ex hk-$x=yes"; else ex="$ex hk-$x=no"; fi; done
+      echo "EXTRAS (use only the ones that say yes):$ex"
+      a=$(go_ask); if [ -n "$a" ]; then l=${a%% *}
+        if [ "$l" -gt 0 ]; then echo "ASKED: waiting for the human to choose an idea; $((l / 60))m$((l % 60))s until #1 (${a#* }) is taken by default (hk go wait)"
+        else echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; fi; fi
+      if [ -n "$nx" ]; then echo "NEXT: $nx"; else echo "GO: all five phases are done. hk go summary prints the six lines."; fi ;;
+    done) p=${1:-}; [ $# -gt 0 ] && shift; case " $PH " in *" $p "*) ;; *) die "usage: hk go done intake|ideas|plan|design|ready \"<one line>\"";; esac
+      line=$(oneline "$*"); [ -n "$line" ] || die "hk go done $p needs one line saying what was done"; no_secret "$line"
+      w=$(go_logged "$p"); [ -n "$w" ] && { echo "ALREADY: GO $p done at $w"; exit 0; }
+      case $p in   # a phase isn't done until its gate has passed: the gates are the existing ones, asked again here
+        intake) [ -s "$H/INTAKE.md" ] || case $line in [Nn]o\ *) ;; *) die "GO: intake isn't done: no .hackathon/INTAKE.md (/hackathon:intake <the challenge>; no partner challenge at this event: hk go done intake \"no partner challenge: ...\")";; esac;;
+        ideas) [ -s "$GD/pick" ] || [ -n "$(go_pitch)" ] || die "GO: ideas isn't done: nobody picked an idea (the human's answer: hk go pick \"<idea>\")";;
+        plan) o=$(bash "$SELF" pitch-check 2>&1) || die "GO: plan isn't done: $o";;
+        design) grep -q 'Status: *LOCKED' "$H/DESIGN.md" 2>/dev/null || case $line in [Nn]o\ [Uu][Ii]*) ;; *) die "GO: design isn't done: .hackathon/DESIGN.md isn't LOCKED (/hackathon:design; a demo with no UI: hk go done design \"no UI: ...\")";; esac;;
+      esac
+      m=$(go_min); mkdir -p "$GD"; echo "$(now) +${m}m: $line" > "$GD/$p"; msg="GO $p done at +${m}m: $line"; echo "$msg"
+      if inited; then o=$(bash "$SELF" log "$msg" 2>&1) || echo "$o"; fi   # offline or busy: the board says so itself; the phase is still done here
+      if [ "$p" = plan ] && inited; then set -- $(go_tasks)
+        [ "$2" -gt 0 ] && [ "$1" -lt "$2" ] && echo "WARN: $1 task(s) can start now for $2 teammates: split one (hk add <id> \"files: ...; done: ...\") until everyone has a first task with its own files."; fi
+      exit 0 ;;
+    ask) top=$(oneline "${1:-}"); [ -n "$top" ] || die 'usage: hk go ask "<idea #1>" ["<idea #2>" "<idea #3>"]   (by name, in the order shown)'
+      no_secret "$*"; mkdir -p "$GD"; rm -f "$GD/pick" "$GD/ask-fired"; { echo "$(now) $top"; shift; for x in "$@"; do oneline "$x"; echo; done; } > "$GD/ask"
+      echo "ASKED: the human chooses (hk go pick \"<their answer>\"). Nobody answers in $((GW / 60))m: #1 ($top) is taken, and hk go wait says when."
+      if auto_on || night_on; then echo "UNATTENDED (autonomous mode): don't stop here. Run the ready phase's checks now, then hk go wait until it says PICKED or PICK TIMEOUT."; fi ;;
+    pick) def=0; [ "${1:-}" = --default ] && { def=1; shift; }; idea=$(oneline "$*"); a=$(rf "$GD/ask")
+      if [ $def = 1 ]; then [ -n "$a" ] || die "GO: nothing was asked, so there is no default (hk go ask \"<the #1 idea>\" first)"
+        l=$(go_ask); l=${l%% *}; [ "${l:-0}" -le 0 ] || die "GO: the human still has $((l / 60))m$((l % 60))s to choose. hk go pick --default works after that; their own answer: hk go pick \"<idea>\""
+        [ -n "$idea" ] || idea=${a#* }; fi
+      case $idea in [1-9]) x=$(sed -n "${idea}p" "$GD/ask" 2>/dev/null); [ "$idea" = 1 ] && x=${x#* }; [ -n "$x" ] && idea="$idea: $x";; esac   # "2" -> the idea shown as #2
+      [ -n "$idea" ] || die 'usage: hk go pick "<the idea, as the human named it>" | hk go pick --default  (after the wait)'
+      no_secret "$idea"; mkdir -p "$GD"; echo "$idea" > "$GD/pick"; rm -f "$GD/ask" "$GD/ask-fired"
+      exec bash "$SELF" go done ideas "picked $idea$([ $def = 1 ] && echo " (the default: nobody chose within $((GW / 60))m)")" ;;
+    wait) cap=${HK_GO_WAIT_STEP:-100}; s0=$(now)   # one call waits at most ~100 s (a tool call's limit); call it again
+      while :; do [ -s "$GD/pick" ] && { echo "PICKED: $(cat "$GD/pick")"; exit 0; }
+        a=$(go_ask); [ -n "$a" ] || { echo "GO: no question is open."; exit 0; }; l=${a%% *}
+        [ "$l" -le 0 ] && { echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; exit 0; }
+        [ $(( $(now) - s0 )) -ge "$cap" ] && { echo "WAITING: $((l / 60))m$((l % 60))s left for the human to choose. Run hk go wait again (the ready checks can run meanwhile)."; exit 0; }
+        sleep 1; done ;;
+    summary) idea=$(cat "$GD/pick" 2>/dev/null); [ -n "$idea" ] || idea=$(go_logged ideas | sed 's/^+[0-9]*m: //; s/^picked //')
+      echo "Idea: ${idea:-not picked yet}"; p=$(go_pitch); echo "Pitch: ${p:-not written yet (the One-line pitch in PLAN.md)}"
+      who=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" { o = trim($(C["owner"])); if (o == "-" || o == "") o = "unclaimed"; t[o] = t[o] (t[o] == "" ? "" : ",") trim($2); if (!(o in s)) { s[o] = 1; ord[++n] = o } }
+        END { for (i = 1; i <= n; i++) printf "%s%s %s", (i > 1 ? "; " : ""), ord[i], t[ord[i]] }' "$WT/BOARD.md" 2>/dev/null)
+      echo "Who: ${who:-no open tasks on the board}"
+      uo=$(ui_owner); if grep -q 'Status: *LOCKED' "$H/DESIGN.md" 2>/dev/null; then echo "Design: LOCKED${uo:+ (UI owner $uo)}"; else echo "Design: not locked yet${uo:+ (UI owner $uo: /hackathon:design)}"; fi
+      nx=$(qualifier_line ""); [ -n "$nx" ] || nx=$(clock_line ""); echo "Next: ${nx:-no deadline set (.hackathon/deadline)}"
+      red=; for p in $PH; do [ -n "$(go_why "$p")" ] || red="$red; phase $p not done"; done
+      [ "$(demo_last)" = RED ] && red="$red; the demo is RED"
+      r=$(go_why ready); r=${r#+*m: }; case $r in 0\ to\ fix*|"all OK"*) ;; *[1-9]*\ to\ fix*|*FIX*|*RED*|*BILLING*|*RATE\ LIMIT*|*LOGIN*) red="$red; ready: $r";; esac
+      a=$(go_ask); [ -n "$a" ] && red="$red; the idea question is still open"
+      if [ -n "$red" ]; then echo "RED: ${red#; }"; else echo "RED: nothing"; fi ;;
+    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1 idea>" | pick "<idea>" | pick --default | wait | summary' ;;
   esac ;;
 
 ideas) # the team's idea bank (a private repo, via gh) as seed candidates for kickoff's planner; never fails: unreachable = one line.
@@ -1746,20 +1984,37 @@ ideas) # the team's idea bank (a private repo, via gh) as seed candidates for ki
     else echo "IDEAS BANK: $rk has no table with an Overall or Score column I can read; open its first lines instead."; fi
   else echo "IDEAS BANK: no ranking file found (RANKING*.md, or a table with an Overall or Score column); use the idea files as they are."; fi
   # event match: the files and ids that mention this event's theme and sponsors most
-  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / || NR == 2; /^## / { s = (tolower($0) ~ /load-bearing sponsor/); next } s && /^- / { l = substr($0, 3); i = index(l, ":"); print (i ? substr(l, 1, i - 1) : l) }'
-    [ -f "$H/PLAN.md" ] && grep -iE '^- *(Brief|Sponsor|Name)' "$H/PLAN.md" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//'; } 2>/dev/null \
+  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / { sub(/^# *(Intake:)? */, ""); print; next } NR == 2 && !/^#/ { print; next }
+        /^## / { l = tolower($0); s = (l ~ /load-bearing sponsor/); th = (l ~ /^## *(theme|brief|challenge|problem)/); next }
+        th && !/^[ \t]*$/ && !/<[a-z][^>]*>/ { print; next } s && /^- / { l = substr($0, 3); i = index(l, ":"); print (i ? substr(l, 1, i - 1) : l) }'
+    [ -f "$H/PLAN.md" ] && grep -iE '^- *(Brief|Theme|Sponsor|Name)' "$H/PLAN.md" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//'; } 2>/dev/null \
     | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4' \
-    | grep -vxE 'intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done' | sort -u | head -n 12)
+    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done|help|helps|people|using|used|based|better|less|across|around|through|every|other|also|such|want|wants|open|track|tracks|smaller|bigger|great|good' | awk '!seen[$0]++' | head -n 14)   # in the order written: the title and theme first, so the cap never drops them
   if [ -n "$ev" ]; then re=$(printf '%s\n' $ev | paste -sd'|' -)
     io=$(printf '%s\n' "$other" | grep -iE '(^|/)ideas?/'); [ -n "$io" ] || io=$(printf '%s\n' "$other" | grep -viE 'critique|review|brief|rubric')
     pool=$( { for x in $dd; do printf '%s\n' "$md" | grep "^$x/"; done; printf '%s\n' "$io"; } | grep -v '^$' | sort -u)   # deep dives and idea lists, not research or critiques
-    mt=$(printf '%s\n' "$pool" | while IFS= read -r f; do [ -f "$f" ] || continue; c=0; for w in $ev; do grep -qil -- "$w" "$f" 2>/dev/null && c=$((c + 1)); done
-        [ $c -gt 0 ] && printf '%d\t%s\n' "$c" "$f"; done | sort -t"$(printf '\t')" -k1,1rn -k2,2 | head -n 5)
+    # Matching is per idea, not per file: a 125 KB list of 40 ideas mentions every word somewhere. An idea is the text under a
+    # heading that carries an id (or the whole file, for a deep dive); its score adds up the event words it mentions, the rare ones
+    # counting most (a sponsor every idea names tells nothing apart): weight = log((files + 1) / files that have the word).
+    # One grep per word finds the files worth reading; one awk pass per such file scores its ideas.
+    np=$(printf '%s\n' "$pool" | grep -c .); TAB=$(printf '\t')
+    # whole words only ("train" is not in "training"), in the singular or the plural
+    hits=$([ "$np" -gt 0 ] && for w in $ev; do case $w in (*s) alt=${w%s};; (*) alt=${w}s;; esac
+        printf '%s\n' "$pool" | tr '\n' '\0' | xargs -0 grep -ilw -e "$w" -e "$alt" /dev/null 2>/dev/null | sed "s|^|$w$TAB|"; done)
+    wts=$(printf '%s\n' "$hits" | awk -F'\t' -v n="$np" 'NF == 2 { df[$1]++ } END { for (w in df) printf "%s:%.3f ", w, log((n + 1) / df[w]) }')
+    ev=$(for w in $ev; do case " $wts" in (*" $w:"*) echo "$w";; esac; done)   # the words found somewhere, in the order written ((pattern): bash 3.2 inside $( ))
+    mt=$(printf '%s\n' "$hits" | cut -f2 | sort -u | while IFS= read -r f; do [ -f "$f" ] || continue
+        awk -v wts="$wts" -v f="$f" 'BEGIN { n = split(wts, a, " "); for (i = 1; i <= n; i++) { split(a[i], b, ":"); W[b[1]] = b[2] } }
+          /^#/ && match($0, /[A-Z][A-Z0-9]*-[0-9]+/) { cur = substr($0, RSTART, RLENGTH) }
+          { k = (cur == "" ? "-" : cur); l = tolower($0); gsub(/[^a-z0-9]+/, " ", l); l = " " l " "
+            for (w in W) if (!((k, w) in seen)) { alt = (w ~ /s$/) ? substr(w, 1, length(w) - 1) : w "s"; if (index(l, " " w " ") || index(l, " " alt " ")) { seen[k, w] = 1; sc[k] += W[w]; cnt[k]++ } } }
+          END { for (k in sc) { o[++m] = k } for (x = 1; x <= m; x++) for (y = x + 1; y <= m; y++) if (sc[o[y]] > sc[o[x]]) { t = o[x]; o[x] = o[y]; o[y] = t }
+            if (m) { ids = ""; for (x = 1; x <= m && x <= 3; x++) if (o[x] != "-") ids = ids (ids == "" ? "" : " ") o[x]; printf "%d\t%d\t%s\t%s\n", sc[o[1]] * 1000, cnt[o[1]], f, ids } }' "$f" 2>/dev/null
+      done | sort -t"$TAB" -k1,1rn -k3,3 | head -n 5 | cut -f2-)
     if [ -n "$mt" ]; then echo "Matches for this event ($(printf '%s ' $ev | sed 's/ $//')):"
-      printf '%s\n' "$mt" | while IFS="$(printf '\t')" read -r c f; do
-        ids=$(awk -v re="$re" '/^#/ && match($0, /[A-Z][A-Z0-9]*-[0-9]+/) { cur = substr($0, RSTART, RLENGTH) } tolower($0) ~ re && cur { k[cur]++ } END { for (i in k) print k[i] "\t" i }' "$f" 2>/dev/null | sort -rn | head -n 3 | cut -f2 | paste -sd' ' -)
+      printf '%s\n' "$mt" | while IFS="$TAB" read -r c f ids; do
         b=${f##*/}; case $b in [A-Z]*-[0-9]*) [ -n "$ids" ] || ids=$(printf '%s' "$b" | grep -oE '^[A-Z][A-Z0-9]*-[0-9]+');; esac
-        echo "  - $f: $c of the event's words${ids:+; ids $ids}"; done
+        echo "  - $f: $c of the event's words in one idea${ids:+; ids $ids}"; done
     else echo "Matches for this event: no idea file mentions its theme or sponsors ($(printf '%s ' $ev | sed 's/ $//')); use the overall top 15 above."; fi
   fi
   [ -n "$rs" ] && [ -n "$ev" ] && echo "What won before: grep -ril -E '$(printf '%s\n' $ev | head -n 4 | paste -sd'|' -)' .hackathon/ref/Hack-Ideas/$(printf '%s' "$rs" | head -n1)"

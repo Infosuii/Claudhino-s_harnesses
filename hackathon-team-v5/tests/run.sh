@@ -2355,6 +2355,8 @@ has "...then the default is taken, and says so" "$( (cd "$GN" && HK_GO_PICK_WAIT
 o=$(gon); has "done phases are skipped: plan is NEXT" "$o" "plan    NEXT"; has "...intake and ideas show as done" "$o" "ideas   done  +0m: picked Railmate"
 has "the wait is over once picked" "$(gon wait)" "PICKED: Railmate"
 has "an unknown phase is refused" "$(gon done lunch "x")" "usage: hk go done"
+GN2=$T/gonb2; git init -q "$GN2"; mkdir -p "$GN2/.hackathon"; (cd "$GN2" && bash "$HARN/bin/hk" go done intake "no partner challenge: x" >/dev/null; bash "$HARN/bin/hk" go ask "Railmate" "Quiet Carriage" "Lost Luggage" >/dev/null)
+has "a pick by number takes the idea shown under that number" "$(cd "$GN2" && bash "$HARN/bin/hk" go pick 3 2>&1)" "GO ideas done at +0m: picked 3: Lost Luggage"; has "...and the summary names it" "$(cd "$GN2" && bash "$HARN/bin/hk" go summary 2>&1)" "Idea: 3: Lost Luggage"
 # with a team board: the GO lines reach everyone, the gates hold
 git init -q --bare "$T/core2.git"; git -C "$T/seed" push -q "$T/core2.git" main   # a board with only these two teammates and their tasks
 git clone -q "$T/core2.git" "$T/oa"; git clone -q "$T/core2.git" "$T/ob"; hk oa init olga >/dev/null; hk ob init omar >/dev/null
