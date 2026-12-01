@@ -21,6 +21,9 @@
 #                Hack-Ideas, .design/ installed, preflight model and deploy; OK or FIX <command>; network 8 s per check, run side by side)
 #              sponsor-check   (a heuristic, offline: each sponsor tech in INTAKE.md, else PLAN.md, is LOAD-BEARING (called in a demo-path
 #                file), DECORATIVE (called elsewhere) or MISSING; .design/ and .hackathon/ are never scanned)
+#              go [status] | done <phase> "<line>" | ask "<#1>" | pick "<idea>" | pick --default | wait | summary   (/hackathon:go's state: the five
+#                phases intake, ideas, plan, design, ready as done/NEXT/todo; done logs "GO <phase> done at +<m>m: <line>" and re-asks the phase's
+#                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -1195,6 +1198,10 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
     # result, where it reads as tool output and is rightly refused (checked live). During a turn it waits for this turn's Stop.
     set -- "$H"/.hh/inbox/*.txt
     if [ -e "$1" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $((SECONDS - born)) -ge "$hold" ] && m=$(inbox_take); then : > "$H/.hh/agent/busy"; printf '%s\n' "$m" | capc 9000; exit 2; fi
+    # /hackathon:go's one question went unanswered for its wait (10 minutes): one wake, so #1 is taken and the fast lane moves on
+    gq=$(rf "$H/.hh/go/ask"); gt=${gq%% *}; case $gt in ''|*[!0-9]*) gt=;; esac
+    if [ -n "$gt" ] && [ ! -e "$H/.hh/go/ask-fired" ] && [ ! -s "$H/.hh/go/pick" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $(( $(now) - gt )) -ge "${HK_GO_PICK_WAIT:-600}" ]; then
+      : > "$H/.hh/go/ask-fired"; : > "$H/.hh/agent/busy"; echo "GO: nobody chose an idea within $(( ${HK_GO_PICK_WAIT:-600} / 60 )) minutes. Take #1 (${gq#* }): hk go pick --default, say so in one line, and carry on with /hackathon:go from the plan phase."; exit 2; fi
     # one fetch per interval for the whole clone: another session's hooks, another watcher or the dashboard may just have done it
     lf=$(rf "$H/.fetched" 0); case $lf in ''|*[!0-9]*) lf=0;; esac
     if [ $(( $(now) - lf )) -ge "$iv" ] && trylock "$H/.fetch.lock"; then now > "$H/.fetched"; fetch; unlock "$H/.fetch.lock"; fi
@@ -1705,6 +1712,87 @@ TPL
       [ -z "$bad" ] || die "INTAKE: ${bad#; }."
       echo "INTAKE OK: $5 criteria ($8%), $9 sponsor tech, 3 questions, $n lines." ;;
     *) die "usage: hk intake template | check" ;;
+  esac ;;
+
+go) # the fast lane (/hackathon:go): from the pasted challenge to everyone building. hk keeps the phase state and the GO lines; the
+  # command does the work. Phases done (their file, a GO line on the board, or this clone's marker) are skipped; nothing here blocks.
+  GD=$H/.hh/go; PH="intake ideas plan design ready"; GW=${HK_GO_PICK_WAIT:-600}; case $GW in ''|*[!0-9]*) GW=600;; esac
+  go_min(){ local s; s=$(clock_min "$H/start")   # minutes since the event started (.hackathon/start), else since the first hk go in this clone
+    case $s in ''|bad) mkdir -p "$GD"; [ -s "$GD/t0" ] || now > "$GD/t0"; s=$(rf "$GD/t0" 0); case $s in ''|*[!0-9]*) s=$(now);; esac; echo $(( ($(now) - s) / 60 ));;
+      *) s=$(( -s )); [ "$s" -lt 0 ] && s=0; echo "$s";; esac; }
+  go_logged(){ [ -f "$WT/LOG.md" ] && grep -E "^[0-9][0-9]:[0-9][0-9] @[^ ]+ GO $1 done at " "$WT/LOG.md" 2>/dev/null | tail -n1 | sed 's/^[0-9:]* @[^ ]* GO [a-z]* done at //'; }
+  go_pitch(){ grep -m1 -E '^- *One-line pitch' "$H/PLAN.md" 2>/dev/null | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//; s/[[:space:]]+$//'; }
+  go_why(){ # why this phase counts as done (one line), or nothing
+    local l; l=$(go_logged "$1"); [ -n "$l" ] && { echo "$l"; return 0; }
+    [ -s "$GD/$1" ] && { cut -d' ' -f2- "$GD/$1"; return 0; }
+    case $1 in
+      intake) [ -s "$H/INTAKE.md" ] && echo ".hackathon/INTAKE.md";;
+      ideas) if [ -s "$GD/pick" ]; then echo "picked $(cat "$GD/pick")"; elif grep -qiE '^(#+ *|[*_]+ *)?chosen' "$H/IDEAS.md" 2>/dev/null; then echo "IDEAS.md names the chosen idea"; elif [ -n "$(go_pitch)" ]; then echo "PLAN.md has the pitch"; fi;;
+      plan) [ -n "$(go_pitch)" ] && bash "$SELF" pitch-check >/dev/null 2>&1 && { ! inited || [ "$(go_tasks | cut -d' ' -f1)" -gt 0 ] || [ -n "$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { print 1; exit }' "$WT/BOARD.md" 2>/dev/null)" ]; } && echo "PLAN.md passes the pitch gate$(inited && echo ', tasks on the board')";;
+      design) grep -q 'Status: *LOCKED' "$H/DESIGN.md" 2>/dev/null && echo ".hackathon/DESIGN.md is LOCKED";;
+    esac; return 0; }
+  go_tasks(){ # "<startable> <builders>": open tasks whose deps are all done, and teammates on the board (the orchestrator doesn't build)
+    local st tm; st=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { id = trim($2); s[id] = trim($(C["status"])); d[id] = ("deps" in C) ? trim($(C["deps"])) : "-"; o[++n] = id }
+      END { for (i = 1; i <= n; i++) { id = o[i]; if (s[id] == "done") continue; ok = 1; k = split(d[id], a, ","); for (j = 1; j <= k; j++) { x = a[j]; gsub(/ /, "", x); if (x != "" && x != "-" && s[x] != "done") ok = 0 } c += ok } print c + 0 }' "$WT/BOARD.md" 2>/dev/null)
+    tm=$(grep -c '^| @' "$WT/SEEN.md" 2>/dev/null); case $(mode_get orch 2>/dev/null) in @?*) [ "${tm:-0}" -gt 1 ] && tm=$((tm - 1));; esac; echo "${st:-0} ${tm:-0}"; }
+  go_ask(){ # the question that is still open: "<seconds left> <the #1 idea>", or nothing
+    local a t; [ -s "$GD/pick" ] && return 0; a=$(rf "$GD/ask"); [ -n "$a" ] || return 0; t=${a%% *}; case $t in ''|*[!0-9]*) return 0;; esac; echo "$(( t + GW - $(now) )) ${a#* }"; }
+  sub=${1:-status}; [ $# -gt 0 ] && shift
+  case $sub in
+    status) m=$(go_min); nx=; echo "GO +${m}m: the fast lane from the challenge to everyone building (done phases are skipped; run the NEXT one)"
+      for p in $PH; do w=$(go_why "$p")
+        if [ -n "$w" ]; then printf '  %-7s done  %s\n' "$p" "$w"; elif [ -z "$nx" ]; then nx=$p; printf '  %-7s NEXT\n' "$p"; else printf '  %-7s todo\n' "$p"; fi; done
+      ex=; for x in originality kit demo-video; do k=$x; [ $x = kit ] && k=kits; [ $x = demo-video ] && k=demo_video
+        if [ -f "$PLUGIN/bin/ext/$x" ] && [ -x "$PLUGIN/bin/ext/$x" ] && [ "$(cfg "$k")" != off ]; then ex="$ex hk-$x=yes"; else ex="$ex hk-$x=no"; fi; done
+      echo "EXTRAS (use only the ones that say yes):$ex"
+      a=$(go_ask); if [ -n "$a" ]; then l=${a%% *}
+        if [ "$l" -gt 0 ]; then echo "ASKED: waiting for the human to choose an idea; $((l / 60))m$((l % 60))s until #1 (${a#* }) is taken by default (hk go wait)"
+        else echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; fi; fi
+      if [ -n "$nx" ]; then echo "NEXT: $nx"; else echo "GO: all five phases are done. hk go summary prints the six lines."; fi ;;
+    done) p=${1:-}; [ $# -gt 0 ] && shift; case " $PH " in *" $p "*) ;; *) die "usage: hk go done intake|ideas|plan|design|ready \"<one line>\"";; esac
+      line=$(oneline "$*"); [ -n "$line" ] || die "hk go done $p needs one line saying what was done"; no_secret "$line"
+      w=$(go_logged "$p"); [ -n "$w" ] && { echo "ALREADY: GO $p done at $w"; exit 0; }
+      case $p in   # a phase isn't done until its gate has passed: the gates are the existing ones, asked again here
+        intake) [ -s "$H/INTAKE.md" ] || case $line in [Nn]o\ *) ;; *) die "GO: intake isn't done: no .hackathon/INTAKE.md (/hackathon:intake <the challenge>; no partner challenge at this event: hk go done intake \"no partner challenge: ...\")";; esac;;
+        ideas) [ -s "$GD/pick" ] || [ -n "$(go_pitch)" ] || die "GO: ideas isn't done: nobody picked an idea (the human's answer: hk go pick \"<idea>\")";;
+        plan) o=$(bash "$SELF" pitch-check 2>&1) || die "GO: plan isn't done: $o";;
+        design) grep -q 'Status: *LOCKED' "$H/DESIGN.md" 2>/dev/null || case $line in [Nn]o\ [Uu][Ii]*) ;; *) die "GO: design isn't done: .hackathon/DESIGN.md isn't LOCKED (/hackathon:design; a demo with no UI: hk go done design \"no UI: ...\")";; esac;;
+      esac
+      m=$(go_min); mkdir -p "$GD"; echo "$(now) +${m}m: $line" > "$GD/$p"; msg="GO $p done at +${m}m: $line"; echo "$msg"
+      if inited; then o=$(bash "$SELF" log "$msg" 2>&1) || echo "$o"; fi   # offline or busy: the board says so itself; the phase is still done here
+      if [ "$p" = plan ] && inited; then set -- $(go_tasks)
+        [ "$2" -gt 0 ] && [ "$1" -lt "$2" ] && echo "WARN: $1 task(s) can start now for $2 teammates: split one (hk add <id> \"files: ...; done: ...\") until everyone has a first task with its own files."; fi
+      exit 0 ;;
+    ask) top=$(oneline "$*"); [ -n "$top" ] || die 'usage: hk go ask "<the #1 idea, by name>"'
+      mkdir -p "$GD"; rm -f "$GD/pick" "$GD/ask-fired"; echo "$(now) $top" > "$GD/ask"
+      echo "ASKED: the human chooses (hk go pick \"<their answer>\"). Nobody answers in $((GW / 60))m: #1 ($top) is taken, and hk go wait says when."
+      if auto_on || night_on; then echo "UNATTENDED (autonomous mode): don't stop here. Run the ready phase's checks now, then hk go wait until it says PICKED or PICK TIMEOUT."; fi ;;
+    pick) def=0; [ "${1:-}" = --default ] && { def=1; shift; }; idea=$(oneline "$*"); a=$(rf "$GD/ask")
+      if [ $def = 1 ]; then [ -n "$a" ] || die "GO: nothing was asked, so there is no default (hk go ask \"<the #1 idea>\" first)"
+        l=$(go_ask); l=${l%% *}; [ "${l:-0}" -le 0 ] || die "GO: the human still has $((l / 60))m$((l % 60))s to choose. hk go pick --default works after that; their own answer: hk go pick \"<idea>\""
+        [ -n "$idea" ] || idea=${a#* }; fi
+      [ -n "$idea" ] || die 'usage: hk go pick "<the idea, as the human named it>" | hk go pick --default  (after the wait)'
+      no_secret "$idea"; mkdir -p "$GD"; echo "$idea" > "$GD/pick"; rm -f "$GD/ask" "$GD/ask-fired"
+      exec bash "$SELF" go done ideas "picked $idea$([ $def = 1 ] && echo " (the default: nobody chose within $((GW / 60))m)")" ;;
+    wait) cap=${HK_GO_WAIT_STEP:-100}; s0=$(now)   # one call waits at most ~100 s (a tool call's limit); call it again
+      while :; do [ -s "$GD/pick" ] && { echo "PICKED: $(cat "$GD/pick")"; exit 0; }
+        a=$(go_ask); [ -n "$a" ] || { echo "GO: no question is open."; exit 0; }; l=${a%% *}
+        [ "$l" -le 0 ] && { echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; exit 0; }
+        [ $(( $(now) - s0 )) -ge "$cap" ] && { echo "WAITING: $((l / 60))m$((l % 60))s left for the human to choose. Run hk go wait again (the ready checks can run meanwhile)."; exit 0; }
+        sleep 1; done ;;
+    summary) idea=$(cat "$GD/pick" 2>/dev/null); [ -n "$idea" ] || idea=$(go_logged ideas | sed 's/^+[0-9]*m: //; s/^picked //')
+      echo "Idea: ${idea:-not picked yet}"; p=$(go_pitch); echo "Pitch: ${p:-not written yet (the One-line pitch in PLAN.md)}"
+      who=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" { o = trim($(C["owner"])); if (o == "-" || o == "") o = "unclaimed"; t[o] = t[o] (t[o] == "" ? "" : ",") trim($2); if (!(o in s)) { s[o] = 1; ord[++n] = o } }
+        END { for (i = 1; i <= n; i++) printf "%s%s %s", (i > 1 ? "; " : ""), ord[i], t[ord[i]] }' "$WT/BOARD.md" 2>/dev/null)
+      echo "Who: ${who:-no open tasks on the board}"
+      uo=$(ui_owner); if grep -q 'Status: *LOCKED' "$H/DESIGN.md" 2>/dev/null; then echo "Design: LOCKED${uo:+ (UI owner $uo)}"; else echo "Design: not locked yet${uo:+ (UI owner $uo: /hackathon:design)}"; fi
+      nx=$(qualifier_line ""); [ -n "$nx" ] || nx=$(clock_line ""); echo "Next: ${nx:-no deadline set (.hackathon/deadline)}"
+      red=; for p in $PH; do [ -n "$(go_why "$p")" ] || red="$red; phase $p not done"; done
+      [ "$(demo_last)" = RED ] && red="$red; the demo is RED"
+      r=$(go_why ready); case $r in *FIX*|*RED*|*BILLING*|*RATE\ LIMIT*|*LOGIN*) red="$red; ready: ${r#*: }";; esac
+      a=$(go_ask); [ -n "$a" ] && red="$red; the idea question is still open"
+      if [ -n "$red" ]; then echo "RED: ${red#; }"; else echo "RED: nothing"; fi ;;
+    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1 idea>" | pick "<idea>" | pick --default | wait | summary' ;;
   esac ;;
 
 ideas) # the team's idea bank (a private repo, via gh) as seed candidates for kickoff's planner; never fails: unreachable = one line.

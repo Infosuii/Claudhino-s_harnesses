@@ -2329,4 +2329,68 @@ o=$(hk gb peek); has "...they arrive at the next prompt" "$o" "GO plan done at +
 o=$(hk gb digest --since 30m); has "the digest counts them as progress" "$o" "progress 4"; has "...and lists them" "$o" "POLISH 61/100 to 84/100"
 hk ga log "BLOCKED waiting on @gabe for the schema" >/dev/null; fetchnow gb; has "(a line that does need you is still urgent)" "$(pt gb)" "BLOCKED waiting on @gabe"
 
+echo "# /hackathon:go, the fast lane: phases, GO lines, the one question"
+GOC=$HARN/commands/go.md; o=$(cat "$GOC" 2>/dev/null)
+[ -f "$GOC" ] && ok "/hackathon:go exists" || no "/hackathon:go exists"
+has "it orchestrates the existing commands" "$o" "/hackathon:intake"; has "...kickoff's ideation and plan" "$o" "/hackathon:kickoff"; has "...the design lock" "$o" "/hackathon:design"
+has "every phase ends with its GO line" "$o" 'hk go done <phase>'; has "one question, the only stop" "$o" "This is the only stop before building"
+has "nobody answers: #1 after the wait, never sooner" "$o" "hk go pick --default"; has "the radar only when it is installed" "$o" "hk-originality=yes"
+has "orchestrator mode assigns, otherwise claims" "$o" "hk assign <id> @name"; has "the ready checks" "$o" "hk team-check"; has "kit check only when installed" "$o" "hk-kit=yes"
+has "it ends with the six-line summary" "$o" "hk go summary"
+# without a board: phases, gates, the default pick after the wait
+GN=$T/gonb; git init -q "$GN"; mkdir -p "$GN/.hackathon"
+gon(){ (cd "$GN" && bash "$HARN/bin/hk" go "$@" 2>&1); echo "rc=$?"; }
+o=$(gon); has "a fresh project: intake is NEXT" "$o" "intake  NEXT"; has "...the rest todo" "$o" "ready   todo"; has "...exits 0" "$o" "rc=0"
+o=$(gon done intake "did it"); has "a phase without its file is refused" "$o" "GO: intake isn't done"; has "...exit 1" "$o" "rc=1"
+has "an event with no partner challenge can say so" "$(gon done intake "no partner challenge: criteria from PLAN.md")" "GO intake done at +0m: no partner challenge"
+has "ideas can't be done before a pick" "$(gon done ideas "x")" "nobody picked an idea"
+has "the question is recorded" "$(gon ask "Railmate")" "#1 (Railmate) is taken"
+o=$(gon pick --default); has "the default is refused before the wait is over" "$o" "the human still has"; has "...exit 1" "$o" "rc=1"
+has "status shows the open question" "$(gon)" "ASKED: waiting for the human to choose an idea"
+has "hk go wait returns while waiting" "$( (cd "$GN" && HK_GO_WAIT_STEP=1 bash "$HARN/bin/hk" go wait 2>&1) )" "WAITING: "
+has "after the wait: PICK TIMEOUT" "$( (cd "$GN" && HK_GO_PICK_WAIT=0 bash "$HARN/bin/hk" go wait 2>&1) )" "PICK TIMEOUT: nobody chose within 0m. Take #1 (Railmate)"
+has "...in the status too" "$( (cd "$GN" && HK_GO_PICK_WAIT=0 bash "$HARN/bin/hk" go 2>&1) )" "PICK TIMEOUT"
+has "...then the default is taken, and says so" "$( (cd "$GN" && HK_GO_PICK_WAIT=0 bash "$HARN/bin/hk" go pick --default 2>&1) )" "GO ideas done at +0m: picked Railmate (the default: nobody chose within 0m)"
+o=$(gon); has "done phases are skipped: plan is NEXT" "$o" "plan    NEXT"; has "...intake and ideas show as done" "$o" "ideas   done  +0m: picked Railmate"
+has "the wait is over once picked" "$(gon wait)" "PICKED: Railmate"
+has "an unknown phase is refused" "$(gon done lunch "x")" "usage: hk go done"
+# with a team board: the GO lines reach everyone, the gates hold
+git clone -q "$T/remote.git" "$T/oa"; git clone -q "$T/remote.git" "$T/ob"; hk oa init olga >/dev/null; hk ob init omar >/dev/null
+OA=$T/oa/.hackathon; NG=$(date +%s); fmt $(( NG - 32*60 - 20 )) > "$OA/start"; golog(){ git -C "$T/remote.git" show hackathon-state:LOG.md; }
+printf '# Intake: Rail planner (Verda)\nPasted by @olga at 09:40.\n\n## Judging criteria\n- Problem fit: 60%% (given)\n- Demo: 40%% (guess)\n\n## Load-bearing sponsor tech\n- Verda: runs the model\n\n## Questions for the judges and mentors\n1. Live demo or video?\n2. How long is the slot?\n3. What won last year?\n\n## One-sentence pitch\nFor students who miss the cheap trains, Railmate lets them book in one message with Verda.\n' > "$OA/INTAKE.md"
+o=$(hk oa go); has "INTAKE.md present: intake is skipped" "$o" "intake  done  .hackathon/INTAKE.md"; has "...ideas is NEXT" "$o" "ideas   NEXT"
+has "EXTRAS: a teammate's command that isn't installed says no" "$o" "hk-originality=no"
+o=$(hk oa go done intake "Rail planner: problem fit 60%"); has "the GO line, with minutes since .hackathon/start" "$(printf '%s' "$o" | grep -cE '^GO intake done at \+3[23]m: Rail planner: problem fit 60%$')" 1
+eq "...on the team's board" "$(golog | grep -cE '@olga GO intake done at \+3[23]m: Rail planner')" 1
+has "a phase is logged once" "$(hk oa go done intake "again")" "ALREADY: GO intake done at +3"; eq "...not twice" "$(golog | grep -c 'GO intake done')" 1
+hk oa go ask "Railmate" >/dev/null
+(cd "$T/oa" && HK_GO_PICK_WAIT=1 HK_WAKE_SETTLE=0 HK_WATCH_INTERVAL=1 HK_WATCH_MAX=8 bash .hackathon/bin/hk watch </dev/null > "$T/go-w1.out" 2>&1; echo $? > "$T/go-w1.rc")
+eq "an unanswered question wakes the idle agent once the wait is over" "$(cat "$T/go-w1.rc")" 2; has "...with what to do" "$(cat "$T/go-w1.out")" "nobody chose an idea within 0 minutes. Take #1 (Railmate): hk go pick --default"
+rm -f "$OA/.hh/agent/busy"; (cd "$T/oa" && HK_GO_PICK_WAIT=1 HK_WAKE_SETTLE=0 HK_WATCH_INTERVAL=1 HK_WATCH_MAX=3 bash .hackathon/bin/hk watch </dev/null > "$T/go-w2.out" 2>&1; echo $? > "$T/go-w2.rc")
+eq "...only once" "$(cat "$T/go-w2.rc"):$(cat "$T/go-w2.out")" "0:"
+has "the human's own answer wins" "$(hk oa go pick "2, with the map from 3")" "GO ideas done at +3"; has "...as they said it" "$(golog)" "GO ideas done at +3"; has "...words kept" "$(golog | grep 'GO ideas')" "picked 2, with the map from 3"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$OA/PLAN.md"
+o=$(hk oa go done plan "4 tasks"); has "the plan phase re-asks the pitch gate" "$o" "GO: plan isn't done: PITCH GATE"; hasnt "...and logs nothing" "$(golog)" "GO plan done"
+printf '## Plan\n- One-line pitch (one sentence): For students who miss the cheap trains, Railmate books the trip in one message.\n- User (exactly one): students\n- Pain (exactly one): missing the cheap trains\n- Action (the one thing they do in the demo): book the trip in one message\n- UI owner: @olga\n' > "$OA/PLAN.md"
+has "a pitch but no tasks yet: plan is still NEXT" "$(hk oa go)" "plan    NEXT"
+hk oa add t1-api "files: api/; done: route answers" >/dev/null
+has "PLAN.md passing the gate and tasks on the board: plan is skipped" "$(hk oa go)" "plan    done  PLAN.md passes the pitch gate, tasks on the board"
+o=$(hk oa go done plan "1 task: posted for claims"); has "plan logged" "$o" "GO plan done at +3"; has "fewer startable tasks than teammates: a warning" "$o" "WARN: 1 task(s) can start now for 2 teammates"
+has "design isn't done until the lock" "$(hk oa go done design "calm")" "DESIGN.md isn't LOCKED"
+printf '# Design\nStatus: LOCKED\nDirection: calm\n' > "$OA/DESIGN.md"; has "DESIGN.md LOCKED: design is skipped" "$(hk oa go)" "design  done  .hackathon/DESIGN.md is LOCKED"
+hk oa go done design "calm, UI owner @olga" >/dev/null; hk oa add t2-web "files: web/; done: page renders" >/dev/null; hk oa claim t1-api >/dev/null
+has "ready logs what is left to fix" "$(hk oa go done ready "1 to fix: FIX  deploy: vercel login")" "GO ready done at +3"
+has "all five done" "$(hk oa go)" "GO: all five phases are done"
+o=$(hk oa go summary); eq "the summary is six lines" "$(printf '%s\n' "$o" | wc -l | tr -d ' ')" 6
+has "...the idea" "$o" "Idea: 2, with the map from 3"; has "...the pitch sentence" "$o" "Pitch: For students who miss the cheap trains"
+has "...who does what" "$o" "Who: @olga t1-api; unclaimed t2-web"; has "...the design lock and UI owner" "$o" "Design: LOCKED (UI owner @olga)"
+has "...the next milestone" "$o" "Next: "; has "...and what is RED" "$o" "RED: ready: 1 to fix: FIX  deploy: vercel login"
+eq "five GO lines on the board, one per phase" "$(golog | grep -cE '^[0-9:]+ @olga GO (intake|ideas|plan|design|ready) done at \+[0-9]+m: ')" 5
+fetchnow ob; hk ob sync >/dev/null; o=$(hk ob go); has "a teammate's re-run skips them too (from the board)" "$o" "GO: all five phases are done"; has "...with the line" "$(printf '%s' "$o" | grep 'intake')" "m: Rail planner: problem fit 60%"
+# EXTRAS: an installed, switched-on teammate command says yes (a copy of the engine, so the real bin/ext is never touched)
+mkdir -p "$T/gplug/bin/ext"; cp "$HARN/bin/hk" "$T/gplug/bin/hk"; printf '#!/bin/sh\necho "ORIGINALITY DISTINCT $*"\n' > "$T/gplug/bin/ext/originality"; chmod +x "$T/gplug/bin/ext/originality"
+gx(){ (cd "$T/oa" && HK_PLUGIN_ROOT= bash "$T/gplug/bin/hk" "$@" 2>&1); }
+has "EXTRAS: installed and on says yes" "$(gx go)" "hk-originality=yes"; has "...the others still no" "$(gx go)" "hk-kit=no"
+hk oa config set originality=off >/dev/null; has "EXTRAS: switched off says no" "$(gx go)" "hk-originality=no"; hk oa config set originality=on >/dev/null
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
