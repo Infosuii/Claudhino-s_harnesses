@@ -2393,4 +2393,44 @@ gx(){ (cd "$T/oa" && HK_PLUGIN_ROOT= bash "$T/gplug/bin/hk" "$@" 2>&1); }
 has "EXTRAS: installed and on says yes" "$(gx go)" "hk-originality=yes"; has "...the others still no" "$(gx go)" "hk-kit=no"
 hk oa config set originality=off >/dev/null; has "EXTRAS: switched off says no" "$(gx go)" "hk-originality=no"; hk oa config set originality=on >/dev/null
 
+echo "# pitch kit: PITCH.md's four headings, the slot, the rehearsal timer"
+o=$(cat "$HARN/commands/pitch.md")
+for h in '## Script' '## Q&A' '## Commercial line' '## Backup video shots'; do has "/hackathon:pitch writes $h" "$o" "\`$h\`"; done
+has "...to .hackathon/PITCH.md, checked" "$o" "hk pitch check"; has "...timed to the slot" "$o" "hk pitch slot"; has "...asks once when the slot is unknown" "$o" "ask the human once"
+has "...and still opens with the pitch gate" "$o" "Run \`hk pitch-check\` first"; has "...the rehearsal timer" "$o" "hk pitch time"
+has "/hackathon:ship uses the kit, not a second copy" "$(cat "$HARN/commands/ship.md")" "hk pitch check"
+has "PLAN.md asks for the demo slot" "$(cat "$HARN/templates/PLAN.md")" "- Demo slot (minutes of demo + minutes of Q&A):"
+git clone -q "$T/remote.git" "$T/pa"; hk pa init pia >/dev/null; PA=$T/pa/.hackathon
+has "no PITCH.md yet: says how" "$(hk pa pitch check)" "no .hackathon/PITCH.md yet"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$PA/PLAN.md"; has "no slot in PLAN.md: the default, and ask once" "$(hk pa pitch slot)" "3 min demo + 1 min Q&A (the default"
+sed -i.bak 's/^- Demo slot.*/- Demo slot (minutes of demo + minutes of Q\&A): 2 + 1/' "$PA/PLAN.md"; rm -f "$PA/PLAN.md.bak"
+has "the slot comes from PLAN.md" "$(hk pa pitch slot)" "PITCH SLOT: 2 min demo + 1 min Q&A (the Demo slot line in PLAN.md)"
+o=$(hk pa pitch template); eq "the template has exactly the four headings, in order" "$(printf '%s\n' "$o" | grep '^## ' | tr '\n' '|')" "## Script|## Q&A|## Commercial line|## Backup video shots|"
+has "...its script ends on the slot" "$o" "-2:00 The ask:"; has "...10 questions" "$o" "10. Q:"
+printf '%s\n' "$o" > "$PA/PITCH.md"; o=$(hk pa pitch check); has "the bare template is refused" "$o" "still hold <placeholders>"; eq "...exit 1" "$(hkrc pa pitch check)" 1
+kit(){ # $1 script end, $2 questions, $3 commercial line, $4 shots, $5 extra heading
+  { echo "# Pitch: Railmate"; echo; echo "## Script"; echo "- 0:00-0:15 Opening: Maya missed the last cheap train home, again."; echo "- 0:15-1:20 Live demo: she types one message and the trip is booked."
+    echo "- 1:20-1:40 Why now: models can read a timetable."; echo "- 1:40-$1 The ask: put us on the train to Lapland."; echo; [ -n "${5:-}" ] && { echo "$5"; echo "notes"; echo; }
+    echo "## Q&A"; i=1; while [ $i -le "$2" ]; do echo "$i. Q: Question $i? A: Answer $i."; i=$((i + 1)); done; echo "Not built (room to grow is judged):"; echo "- Refunds: how we'd add it: the same agent reads the refund rules."; echo
+    echo "## Commercial line"; echo "$3"; echo; echo "## Backup video shots"; i=1; while [ $i -le "$4" ]; do echo "$i. Shot $i: the screen and the line."; i=$((i + 1)); done; } > "$PA/PITCH.md"; }
+kit 2:00 10 "Rail operators pay per booking: about 2 EUR saved per ticket (estimate)." 6
+o=$(hk pa pitch check); has "a filled kit passes" "$o" "PITCH KIT OK: script to 2:00 of 2:00, 10 questions, 1 not-built answers, 6 shots."; eq "...exit 0" "$(hkrc pa pitch check)" 0
+kit 2:30 10 "Operators pay (estimate)." 6; has "a script over the slot is refused" "$(hk pa pitch check)" "the Script runs to 2:30, over the 2:00 slot"
+kit 2:00 9 "Operators pay." 6; has "fewer than 10 questions is refused" "$(hk pa pitch check)" "9 questions in Q&A"
+kit 2:00 10 "Operators save 40% per ticket." 6; has "numbers not marked as estimates are refused" "$(hk pa pitch check)" "numbers not marked as estimates"
+kit 2:00 10 "Operators pay per booking." 4; has "fewer than 5 shots is refused" "$(hk pa pitch check)" "4 backup video shots (5 to 8"
+kit 2:00 10 "Operators pay per booking." 9; has "more than 8 shots is refused" "$(hk pa pitch check)" "9 backup video shots"
+kit 2:00 10 "Operators pay per booking." 6 "## Appendix"; has "a fifth heading is refused" "$(hk pa pitch check)" "exactly these four headings"
+kit 2:00 10 "Operators pay per booking." 6; sed -i.bak 's/^## Q&A$/## Questions/' "$PA/PITCH.md"; rm -f "$PA/PITCH.md.bak"; has "a renamed heading is refused" "$(hk pa pitch check)" "exactly these four headings"
+kit 2:00 10 "Operators pay per booking." 6; sed -i.bak '/Why now/d' "$PA/PITCH.md"; rm -f "$PA/PITCH.md.bak"; has "a script without why now is refused" "$(hk pa pitch check)" "the opening, the live demo, why now and the ask"
+# the timer
+o=$(cd "$T/pa" && HK_PITCH_FAST=1 bash .hackathon/bin/hk pitch time 2>&1); has "hk pitch time: the slot from PLAN.md" "$o" "PITCH TIMER: 2:00. Go."
+has "...a halfway warning" "$o" "HALFWAY: 1:00 left."; has "...a 30-second warning" "$o" "30 SECONDS LEFT"; has "...the end" "$o" "TIME: 2:00 is up."
+has "...and it ends by logging the rehearsal" "$(git -C "$T/remote.git" show hackathon-state:LOG.md)" "@pia DEMO REHEARSED pitch timed to 2:00"
+o=$(cd "$T/pa" && HK_PITCH_FAST=1 bash .hackathon/bin/hk pitch time 5 2>&1); has "minutes can be given" "$o" "PITCH TIMER: 5:00"; has "...halfway of those" "$o" "HALFWAY: 2:30 left."
+has "a bad time is refused" "$(hk pa pitch time soon)" "usage: hk pitch time"; has "an unknown sub-command prints the usage" "$(hk pa pitch sing)" "usage: hk pitch slot | template | check | time"
+s0=$(date +%s); o=$(hk pa pitch time 2s); e=$(( $(date +%s) - s0 )); [ $e -ge 2 ] && [ $e -le 20 ] && ok "the countdown runs in real time (2s took ${e}s)" || no "the countdown runs in real time" "${e}s"
+hasnt "a short run has no 30-second warning" "$o" "30 SECONDS"
+o=$(cd "$T/gonb" 2>/dev/null || { git init -q "$T/gonb"; mkdir -p "$T/gonb/.hackathon"; cd "$T/gonb"; }; HK_PITCH_FAST=1 bash "$HARN/bin/hk" pitch time 1 2>&1); has "without a team board it still runs, and says the rehearsal isn't logged" "$o" "isn't logged"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

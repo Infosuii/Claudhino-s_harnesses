@@ -24,6 +24,9 @@
 #              go [status] | done <phase> "<line>" | ask "<#1>" | pick "<idea>" | pick --default | wait | summary   (/hackathon:go's state: the five
 #                phases intake, ideas, plan, design, ready as done/NEXT/todo; done logs "GO <phase> done at +<m>m: <line>" and re-asks the phase's
 #                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines)
+#              pitch slot | template | check | time [minutes]   (the pitch kit, .hackathon/PITCH.md: the demo slot from PLAN.md (default 3 + 1);
+#                check: exactly ## Script, ## Q&A, ## Commercial line, ## Backup video shots, the script inside the slot, 10 questions, 5-8 shots;
+#                time: a countdown with halfway and 30-second warnings that ends with hk demo rehearsed)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -495,7 +498,7 @@ qualifier_line(){ # profile qualifier: the one-day timeline from .hackathon/star
     if [ "$s" -lt 180 ]; then key=slice-soon; line="QUALIFIER: vertical slice green due at $(hhmm_in $((180 - s))) (+3h, in $((180 - s))m): one flow end to end, then /hackathon:demo-check."; [ $((180 - s)) -le 30 ] || [ -z "${1:-}" ] || return 0
     else key=slice-late; line="QUALIFIER: vertical slice late (due +3h, $((s - 180))m ago): cut to one flow end to end until /hackathon:demo-check logs DEMO GREEN."; fi
   elif [ -f "$log" ] && ! grep -qE ' DEMO RECORDED' "$log"; then key=video; line="QUALIFIER: first full green at ${g%% *} UTC: record the backup demo video WITH sound now, then hk demo recorded \"<file or link>\"."
-  elif [ -n "$m" ] && [ "$m" -le "$f" ] && [ -f "$log" ] && ! grep -qE ' DEMO REHEARSED' "$log"; then key=rehearse; line="QUALIFIER: past the feature stop: rehearse the pitch now, out loud and timed to the slot, then hk demo rehearsed."
+  elif [ -n "$m" ] && [ "$m" -le "$f" ] && [ -f "$log" ] && ! grep -qE ' DEMO REHEARSED' "$log"; then key=rehearse; line="QUALIFIER: past the feature stop: rehearse the pitch now, out loud and timed to the slot: hk pitch time in your terminal (it logs the rehearsal; or hk demo rehearsed)."
   else return 0; fi
   if [ -n "${1:-}" ]; then t=$(rf "$H/.hh/qualwarn"); [ "${t%% *}" = "$key" ] && [ $(( $(now) - ${t#* } )) -lt 900 ] && return 0; mkdir -p "$H/.hh" && echo "$key $(now)" > "$H/.hh/qualwarn" 2>/dev/null; fi
   echo "$line"; }
@@ -1564,6 +1567,91 @@ verify-mark) # verify records its verdict: HEAD sha, pass|fail, fingerprint of u
   head=$(gm rev-parse -q --verify HEAD 2>/dev/null) || die "hk: no commit yet to mark"
   mkdir -p "$H"; echo "$head $v $(tree_fp) $(now)" > "$H/.verified"
   echo "verify $v recorded for $(short "$head")" ;;
+
+pitch) # the pitch kit (/hackathon:pitch): the demo slot, .hackathon/PITCH.md's shape, and a rehearsal timer
+  pslot(){ # "<demo minutes> <q&a minutes> <plan|default>" from the Demo slot line in PLAN.md
+    local l; l=$(grep -m1 -iE '^- *Demo slot' "$H/PLAN.md" 2>/dev/null | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//')
+    set -- $(printf '%s' "$l" | grep -oE '[0-9]+(\.[0-9]+)?' | head -n2)
+    if [ -n "${1:-}" ]; then echo "$1 ${2:-1} plan"; else echo "3 1 default"; fi; }
+  mss(){ printf '%d:%02d' $(( $1 / 60 )) $(( $1 % 60 )); }
+  sub=${1:-}; [ $# -gt 0 ] && shift
+  case $sub in
+    slot) set -- $(pslot)
+      if [ "$3" = plan ]; then echo "PITCH SLOT: $1 min demo + $2 min Q&A (the Demo slot line in PLAN.md)"
+      else echo "PITCH SLOT: $1 min demo + $2 min Q&A (the default: PLAN.md has no Demo slot; ask the human once and write it there: - Demo slot (minutes of demo + minutes of Q&A): 3 + 1)"; fi ;;
+    template) set -- $(pslot); s=$(awk -v m="$1" 'BEGIN { printf "%d", m * 60 }'); a=$(( s * 12 / 100 )); b=$(( s * 72 / 100 )); c=$(( s * 86 / 100 ))
+      cat <<TPL
+# Pitch: <product> ($1 min demo + $2 min Q&A)
+
+## Script
+- $(mss 0)-$(mss $a) Opening: <who hurts, in one sentence a judge feels>
+- $(mss $a)-$(mss $b) Live demo: <the demo moment, step by step as the judge sees it>
+- $(mss $b)-$(mss $c) Why now: <what changed that makes this possible or urgent>
+- $(mss $c)-$(mss $s) The ask: <what you want from the judges, in one line>
+
+## Q&A
+1. Q: <the likeliest judge question> A: <one line>
+2. Q: <...> A: <...>
+3. Q: <...> A: <...>
+4. Q: <...> A: <...>
+5. Q: <...> A: <...>
+6. Q: <...> A: <...>
+7. Q: <...> A: <...>
+8. Q: <...> A: <...>
+9. Q: <...> A: <...>
+10. Q: <...> A: <...>
+Not built (room to grow is judged):
+- <a feature a judge will look for>: how we'd add it: <one line>
+
+## Commercial line
+<who pays> pays <what> because it saves them <how much> (estimate).
+
+## Backup video shots
+1. <what is on screen, and what is said>
+2. <...>
+3. <...>
+4. <...>
+5. <...>
+TPL
+      ;;
+    check) f=$H/PITCH.md; [ -f "$f" ] || die "PITCH KIT: no .hackathon/PITCH.md yet (/hackathon:pitch writes it; hk pitch template is its skeleton)"
+      set -- $(pslot); s=$(awk -v m="$1" 'BEGIN { printf "%d", m * 60 }')
+      bad=$(tr -d '\r' < "$f" | awk -v slot="$s" '
+        function secs(t,   a) { split(t, a, ":"); return a[1] * 60 + a[2] }
+        /^## / { hs = hs "|" $0; l = tolower($0); sec = (l == "## script") ? "s" : (l == "## q&a") ? "q" : (l == "## commercial line") ? "c" : (l == "## backup video shots") ? "v" : "x"; next }
+        /<[a-zA-Z.][^>]*>/ { ph++ }
+        sec == "s" && match($0, /[0-9]+:[0-9][0-9] *- *[0-9]+:[0-9][0-9]/) { n = split(substr($0, RSTART, RLENGTH), t, / *- */); e = secs(t[2]); if (e > end) end = e; ns++
+          l = tolower($0); if (l ~ /opening/) so = 1; if (l ~ /demo/) sd = 1; if (l ~ /why now/) sw = 1; if (l ~ /ask/) sa = 1 }
+        sec == "q" && /^[0-9]+\. / { nq++; if ($0 !~ /A:/) na++ }
+        sec == "q" && /^- / && tolower($0) ~ /add it/ { nb++ }
+        sec == "c" && !/^[ \t]*$/ { nc++; if ($0 ~ /[0-9]/) num = 1; if (tolower($0) ~ /estimate|est\./) est = 1 }
+        sec == "v" && /^[0-9]+\. / { nv++ }
+        END { if (hs != "|## Script|## Q&A|## Commercial line|## Backup video shots") b = b "; it needs exactly these four headings, in this order, and no others: ## Script, ## Q&A, ## Commercial line, ## Backup video shots"
+          if (ns < 4 || !so || !sd || !sw || !sa) b = b "; the Script needs timed lines (0:00-0:20 ...) for the opening, the live demo, why now and the ask"
+          else if (end > slot) b = b "; the Script runs to " int(end / 60) ":" sprintf("%02d", end % 60) ", over the " int(slot / 60) ":" sprintf("%02d", slot % 60) " slot"
+          if (nq < 10) b = b "; " (nq + 0) " questions in Q&A (the 10 likeliest)"; else if (na) b = b "; " na " questions have no A: line"
+          if (!nb) b = b "; Q&A has no not-built feature with how we would add it (- <feature>: how we would add it: ...)"
+          if (!nc) b = b "; the Commercial line is empty"; else if (num && !est) b = b "; the Commercial line has numbers not marked as estimates"
+          if (nv < 5 || nv > 8) b = b "; " (nv + 0) " backup video shots (5 to 8, numbered)"
+          if (ph) b = b "; " ph " lines still hold <placeholders>"
+          if (b != "") print substr(b, 3); else printf "OK script to %d:%02d of %d:%02d, %d questions, %d not-built answers, %d shots", int(end / 60), end % 60, int(slot / 60), slot % 60, nq, nb, nv }')
+      case $bad in OK\ *) echo "PITCH KIT OK: ${bad#OK }.";; *) die "PITCH KIT: $bad.";; esac ;;
+    time) arg=${1:-}; set -- $(pslot)
+      if [ -n "$arg" ]; then secs=$(dur "$arg") || die "usage: hk pitch time [minutes | 150s]  (default: the demo slot in PLAN.md, else 3 minutes)"; else secs=$(awk -v m="$1" 'BEGIN { printf "%d", m * 60 }'); fi
+      [ "$secs" -gt 0 ] && [ "$secs" -le 3600 ] || die "hk pitch time: between 1 second and 60 minutes"
+      tty=0; [ -t 1 ] && tty=1; fast=${HK_PITCH_FAST:-}; half=$(( secs / 2 )); e=0; t0=$(now); dh=0; dw=0; left=$secs
+      trap 'echo; echo "PITCH TIMER: stopped with $(mss $left) left; nothing logged."; exit 1' INT TERM
+      echo "PITCH TIMER: $(mss $secs). Go. (Ctrl-C stops it; when the time is up the rehearsal is logged)"
+      while [ "$e" -lt "$secs" ]; do left=$(( secs - e ))
+        [ $dh = 0 ] && [ "$left" -le "$half" ] && [ "$secs" -ge 20 ] && { dh=1; [ $tty = 1 ] && printf '\r\a'; echo "HALFWAY: $(mss $left) left."; }
+        [ $dw = 0 ] && [ "$left" -le 30 ] && [ "$secs" -gt 60 ] && { dw=1; [ $tty = 1 ] && printf '\r\a'; echo "30 SECONDS LEFT: land the ask."; }
+        [ $tty = 1 ] && printf '\r  %s left  ' "$(mss $left)"
+        if [ -n "$fast" ]; then e=$((e + 1)); else sleep 1; e=$(( $(now) - t0 )); fi; done
+      left=0; [ $tty = 1 ] && printf '\r\a'; echo "TIME: $(mss $secs) is up."
+      if inited; then bash "$SELF" demo rehearsed "pitch timed to $(mss $secs)" 2>&1 || true
+      else echo "(no team board in this clone: the rehearsal isn't logged; with one, this runs hk demo rehearsed)"; fi ;;
+    *) die "usage: hk pitch slot | template | check | time [minutes]" ;;
+  esac ;;
 
 pitch-check) # the pitch gate: one user, one pain, one action, in one sentence (PLAN.md's One-line pitch, User, Pain, Action;
   # or a kickoff candidate given whole: hk pitch-check "<sentence>" "<user>" "<pain>" "<action>")
