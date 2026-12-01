@@ -61,6 +61,7 @@
 # Hooks        session-start, rules, peek, prompt, posttool, pretool, watch (exit 2 = wake), permit,
 #              autostop, contract, _cost, _beat, _bgfetch, _post, _mergeboard
 #
+#              extension features have on|off settings (default on): polish, originality, kits, demo_video, cockpit (hk config set polish=off)
 # Extensions  any executable bin/ext/<name> runs as `hk <name>` with HK_BIN, HK_PLUGIN, HK_ROOT, HK_DIR set (built-ins win)
 #
 # Exit codes: 0 ok, 1 refused/failed (nothing changed remotely), 2 saved locally but NOT pushed.
@@ -347,7 +348,8 @@ auto_stuck:3:HK_AUTO_STUCK polish_at:240:HK_POLISH_AT freeze_at:60:HK_FREEZE_AT 
 fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUARD stop_check:off:HK_STOP_CHECK
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
-usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO"
+usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO
+polish:on: originality:on: kits:on: demo_video:on: cockpit:on:"   # the last row: off switches for extension features (bin/ext, commands), read with hk config get <key>
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -362,7 +364,7 @@ cfg_ok(){ # key value -> valid?
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
     collision) case $2 in refuse|warn|off) return 0;; esac;;
     budget_action) case $2 in off|warn|release) return 0;; esac;;
-    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto) case $2 in on|off) return 0;; esac;;
+    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
     auto_budget) dur "$2" >/dev/null && return 0;;
@@ -760,9 +762,10 @@ digest(){ # [--since HH:MM|Nm|Nh]: what changed on the board (LOG + DECISIONS) i
     { v = $5; k = $1; sub(/^[LD] [0-9]+\t/, "")
       if (k == "D") { nd++; out[++n] = "decision " $0; next }
       if (v == "DONE") nx++; else if (v == "CLAIMED" || v == "TOOK-OVER") nc++; else if (v == "RELEASED") nr++
-      else if (v == "BLOCKED" || v == "STUCK") nb++; else next
+      else if (v == "BLOCKED" || v == "STUCK") nb++
+      else if (v == "GO" || v == "POLISH" || v == "ORIGINALITY" || v == "DEMO-VIDEO" || v == "JUDGE-ME" || v == "KIT") np++; else next
       out[++n] = $0 }
-    END { printf "DIGEST since %s: done %d, claimed %d, released %d, blocked %d, decisions %d\n", lab, nx, nc, nr, nb, nd
+    END { printf "DIGEST since %s: done %d, claimed %d, released %d, blocked %d, decisions %d%s\n", lab, nx, nc, nr, nb, nd, (np ? ", progress " np : "")
       if (n > 14) printf "(+%d earlier: cat .hackathon/state/LOG.md)\n", n - 14
       for (i = (n > 14 ? n - 13 : 1); i <= n; i++) print out[i] }'; }
 mode_publish(){ # "k=v k=v" "log line" [fn]: team-wide mode change; needs the remote so everyone sees it.
@@ -958,7 +961,8 @@ route(){ # tag each new line: "U " urgent for me, "E " escalate (2nd round trip)
       if (solo != "-" && solo != me) { print "M " line; next }                              # muted: someone else is solo
       if (line ~ /^\|/) { print "F " line; next }
       if (solo == me) { print ((verb == "NOTE" && a2 == me) ? "U " : "F ") line; next }     # solo: only human notes are urgent
-      if (verb == "ESCALATE") c = (am == "on" && arg == me) ? "U" : "F"                    # autonomous asker decides itself
+      if (verb == "GO" || verb == "POLISH" || verb == "ORIGINALITY" || verb == "DEMO-VIDEO" || verb == "JUDGE-ME" || verb == "KIT") c = "F"   # progress reports: FYI, whoever they name
+      else if (verb == "ESCALATE") c = (am == "on" && arg == me) ? "U" : "F"               # autonomous asker decides itself
       else if (verb == "ASK" && a2 == me) c = (lg != "off" && index(answered, " " actor " ")) ? "E" : "U"
       else if (verb == "DONE" && index(deps, " " arg " ")) c = "U"
       else if (verb == "CONTRACT-CHANGED") { for (i = 4; i <= k; i++) if (w[i] ~ /\// && under(w[i], refs)) c = "U" }
@@ -1330,6 +1334,7 @@ _post) # Discord webhook post (background). Mentions are disabled so nobody gets
       else if ($3 == "ANSWER") e = "💬"; else if ($3 == "ESCALATE") e = "🚨"; else if ($3 == "CLAIMED" || $3 == "TOOK-OVER") e = "🙋";
       else if ($3 == "NOTE") e = "📝"; else if ($3 == "CONTRACT-CHANGED") e = "📜"; else if ($3 == "DEMO") e = ($4 == "RED") ? "🔴" : "🟢";
       else if ($3 == "AUTO") e = "🤖"; else if ($3 == "SOLO") e = "🎯"; else if ($3 == "STUCK") e = "🧱"; else if ($3 == "DEMO-FIRST") e = "🧭";
+      else if ($3 == "GO") e = "🚀"; else if ($3 == "POLISH") e = "✨"; else if ($3 == "ORIGINALITY") e = "🧬"; else if ($3 == "DEMO-VIDEO") e = "🎬"; else if ($3 == "JUDGE-ME") e = "⚖️"; else if ($3 == "KIT") e = "🧰";
       if (NR <= 15) print e " " substr($0, 1, 300) }')
   who=${ME:-$(gm config user.name 2>/dev/null | tr 'A-Z ' 'a-z-')}
   who=$(printf '%s' "${who:-hk}" | tr -d '@#:`' | sed 's/[Dd][Ii][Ss][Cc][Oo][Rr][Dd]//g; s/[Cc][Ll][Yy][Dd][Ee]//g'); [ -n "$who" ] || who=hk
@@ -1654,6 +1659,9 @@ intake) # the partner challenge as .hackathon/INTAKE.md (/hackathon:intake write
 # Intake: <challenge name> (<partner>)
 Pasted by @<handle> at <HH:MM>. <What the partner asks for, in two lines at most.>
 
+## Theme
+<the challenge's domain in one line of plain words (who, what, where): the idea bank is matched against these>
+
 ## Judging criteria
 - <criterion>: <weight>% (given)
 - <criterion>: <weight>% (guess)
@@ -1675,10 +1683,11 @@ TPL
     check) f=$H/INTAKE.md; [ -f "$f" ] || die "INTAKE: no .hackathon/INTAKE.md yet (/hackathon:intake <the challenge text>)"
       n=$(wc -l < "$f" | tr -d ' ')
       r=$(tr -d '\r' < "$f" | awk '
-        /^## / { l = tolower($0); sec = ""; if (l ~ /judging criteria/) { sec = "c"; hc = 1 } else if (l ~ /load-bearing sponsor/) { sec = "s"; hs = 1 } else if (l ~ /questions/) { sec = "q"; hq = 1 } else if (l ~ /one-sentence pitch/) { sec = "p"; hp = 1 }; next }
+        /^## / { l = tolower($0); sec = ""; if (l ~ /judging criteria/) { sec = "c"; hc = 1 } else if (l ~ /load-bearing sponsor/) { sec = "s"; hs = 1 } else if (l ~ /questions/) { sec = "q"; hq = 1 } else if (l ~ /one-sentence pitch/) { sec = "p"; hp = 1 } else if (l ~ /^## *theme/) sec = "t"; next }
         sec == "c" && /^- / { nc++; if (match($0, /[0-9]+ *%/)) { w = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", w); sum += w } else nw++
           if ($0 !~ /\((given|guess)\)/) nm++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
         sec == "s" && /^- / { ns++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
+        sec == "t" && /<[a-z][^>]*>/ { ph++ }
         sec == "q" && /^([0-9]+\.|-) / { nq++; if ($0 ~ /<[a-z][^>]*>/) ph++ }
         sec == "p" { t = tolower($0); if (t ~ /^for / && t ~ / who / && t ~ /lets them/) tp = 1 }
         END { printf "%d %d %d %d %d %d %d %d %d %d %d %d\n", hc, hs, hq, hp, nc, nw, nm, sum, ns, nq, tp, ph }')
@@ -1746,10 +1755,12 @@ ideas) # the team's idea bank (a private repo, via gh) as seed candidates for ki
     else echo "IDEAS BANK: $rk has no table with an Overall or Score column I can read; open its first lines instead."; fi
   else echo "IDEAS BANK: no ranking file found (RANKING*.md, or a table with an Overall or Score column); use the idea files as they are."; fi
   # event match: the files and ids that mention this event's theme and sponsors most
-  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / || NR == 2; /^## / { s = (tolower($0) ~ /load-bearing sponsor/); next } s && /^- / { l = substr($0, 3); i = index(l, ":"); print (i ? substr(l, 1, i - 1) : l) }'
-    [ -f "$H/PLAN.md" ] && grep -iE '^- *(Brief|Sponsor|Name)' "$H/PLAN.md" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//'; } 2>/dev/null \
+  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / { sub(/^# *(Intake:)? */, ""); print; next } NR == 2 && !/^#/ { print; next }
+        /^## / { l = tolower($0); s = (l ~ /load-bearing sponsor/); th = (l ~ /^## *(theme|brief|challenge|problem)/); next }
+        th && !/^[ \t]*$/ && !/<[a-z][^>]*>/ { print; next } s && /^- / { l = substr($0, 3); i = index(l, ":"); print (i ? substr(l, 1, i - 1) : l) }'
+    [ -f "$H/PLAN.md" ] && grep -iE '^- *(Brief|Theme|Sponsor|Name)' "$H/PLAN.md" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//'; } 2>/dev/null \
     | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4' \
-    | grep -vxE 'intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done' | sort -u | head -n 12)
+    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done' | awk '!seen[$0]++' | head -n 14)   # in the order written: the title and theme first, so the cap never drops them
   if [ -n "$ev" ]; then re=$(printf '%s\n' $ev | paste -sd'|' -)
     io=$(printf '%s\n' "$other" | grep -iE '(^|/)ideas?/'); [ -n "$io" ] || io=$(printf '%s\n' "$other" | grep -viE 'critique|review|brief|rubric')
     pool=$( { for x in $dd; do printf '%s\n' "$md" | grep "^$x/"; done; printf '%s\n' "$io"; } | grep -v '^$' | sort -u)   # deep dives and idea lists, not research or critiques

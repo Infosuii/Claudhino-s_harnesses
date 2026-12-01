@@ -2293,4 +2293,40 @@ echo "# extension tests: tests/ext/*.sh (one check per file)"
 for xt in "$HARN"/tests/ext/*.sh; do [ -f "$xt" ] || continue
   xout=$(bash "$xt" 2>&1) && ok "ext test $(basename "$xt")" || no "ext test $(basename "$xt")" "$(printf '%s' "$xout" | grep -E 'FAIL|rror' | head -n 6)"; done
 
+echo "# core groundwork: extension off switches, theme words for the idea bank, progress lines are FYI"
+git clone -q "$T/remote.git" "$T/ga"; git clone -q "$T/remote.git" "$T/gb"; hk ga init gail >/dev/null; hk gb init gabe >/dev/null
+for k in polish originality kits demo_video cockpit; do eq "$k: an on|off setting, on by default" "$(hk ga config get $k)" on; done
+has "hk config set polish=off works" "$(hk ga config set polish=off)" "polish=off"; eq "...and hk config get reads it" "$(hk ga config get polish)" off
+fetchnow gb; hk gb sync >/dev/null; eq "...for the whole team" "$(hk gb config get polish)" off
+eq "a value that isn't on|off is refused" "$(hkrc ga config set cockpit=maybe)" 1; eq "...and nothing changes" "$(hk ga config get cockpit)" on
+has "config show lists them" "$(hk ga config show)" "demo_video"
+hk ga config set polish=on >/dev/null
+# theme words: INTAKE.md's "## Theme" section, not the heading itself
+mkdir -p "$T/g1fx/General/top" "$T/g1gh"; printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$T/g1fx" > "$T/g1gh/gh"; chmod +x "$T/g1gh/gh"
+printf '| Rank | ID | Idea | Overall |\n|---|---|---|---|\n| 1 | G1-02 | Impossible Trades | 4.5 |\n| 2 | G3-26 | Bates | 4.0 |\n' > "$T/g1fx/General/RANKING-round1.md"
+printf '# G1-02 Impossible Trades\nPayment fraud on Stripe.\n' > "$T/g1fx/General/top/G1-02-impossible-trades.md"; printf '# G3-26 Bates\nLegal discovery for a small law firm: find the page in a bundle.\n' > "$T/g1fx/General/top/G3-26-bates.md"
+printf '# G5-01 Theme Park\nA theme park queue planner.\n' > "$T/g1fx/General/top/G5-01-theme-park.md"
+gi(){ rm -rf "$T/ga/.hackathon/ref/Hack-Ideas"; (cd "$T/ga" && HK_GH="$T/g1gh/gh" bash .hackathon/bin/hk ideas 2>&1); }
+printf '# Intake: Open track (Verda)\n## Theme\nLegal discovery for a small law firm\n\n## Load-bearing sponsor tech\n- Verda: runs the model\n' > "$T/ga/.hackathon/INTAKE.md"
+o=$(gi); m=$(printf '%s\n' "$o" | sed -n '/^Matches for this event/,$p')
+has "the Theme section's words are matched" "$m" "General/top/G3-26-bates.md: "; has "...and named in the match line" "$(printf '%s\n' "$m" | head -n1)" "legal"
+hasnt "the heading 'Theme' is not a theme word" "$(printf '%s\n' "$m" | head -n1)" "theme"; hasnt "...so it can't match on its own" "$m" "theme-park"
+has "...the first match is the themed idea" "$(printf '%s\n' "$m" | sed -n 2p)" "G3-26"
+rm -f "$T/ga/.hackathon/INTAKE.md"; printf '## Event\n- Brief / theme: payment fraud\n' > "$T/ga/.hackathon/PLAN.md"
+has "PLAN.md's brief or theme is read too" "$(gi | sed -n '/^Matches for this event/,$p')" "G1-02-impossible-trades.md"
+rm -rf "$T/ga/.hackathon/ref/Hack-Ideas" "$T/ga/.hackathon/PLAN.md"
+has "the intake template has a Theme section" "$(hk ga intake template)" "## Theme"
+# progress lines never wake anyone
+fetchnow gb; hk gb peek >/dev/null; pt gb >/dev/null
+hk ga log "GO plan done at +32m: 4 tasks posted, @gabe builds the API first" >/dev/null
+hk ga log "POLISH 61/100 to 84/100 in 3 rounds: @gabe's dashboard" >/dev/null
+hk ga log "ORIGINALITY OVERLAPS railmate: close to an app @gabe found" >/dev/null
+hk ga log "DEMO-VIDEO out/demo.mp4 62s voice=on captions=on check=pass (@gabe narrated)" >/dev/null
+fetchnow gb; eq "GO, POLISH, ORIGINALITY and DEMO-VIDEO lines are not urgent mid-task, even when they name you" "$(pt gb)" ""
+(cd "$T/gb" && HK_WAKE_SETTLE=0 HK_WATCH_INTERVAL=1 HK_WATCH_MAX=3 bash .hackathon/bin/hk watch </dev/null > "$T/g1w.out" 2>&1; echo $? > "$T/g1w.rc")
+eq "...and never wake an idle agent" "$(cat "$T/g1w.rc"):$(cat "$T/g1w.out")" "0:"
+o=$(hk gb peek); has "...they arrive at the next prompt" "$o" "GO plan done at +32m"; has "...all of them" "$o" "DEMO-VIDEO out/demo.mp4"
+o=$(hk gb digest --since 30m); has "the digest counts them as progress" "$o" "progress 4"; has "...and lists them" "$o" "POLISH 61/100 to 84/100"
+hk ga log "BLOCKED waiting on @gabe for the schema" >/dev/null; fetchnow gb; has "(a line that does need you is still urgent)" "$(pt gb)" "BLOCKED waiting on @gabe"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
