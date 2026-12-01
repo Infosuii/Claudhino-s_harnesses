@@ -23,7 +23,9 @@
 #                file), DECORATIVE (called elsewhere) or MISSING; .design/ and .hackathon/ are never scanned)
 #              go [status] | done <phase> "<line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | summary   (/hackathon:go's state: the five
 #                phases intake, ideas, plan, design, ready as done/NEXT/todo; done logs "GO <phase> done at +<m>m: <line>" and re-asks the phase's
-#                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines)
+#                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines;
+#                event: the idea bank's folder for this event (ready plans, JUDGES.md, CHALLENGES.md); import <id>: a ready plan's pitch,
+#                demo path, tasks (through hk add) and Q&A into PLAN.md, the board and PITCH.md, to be adapted to the real challenge)
 #              pitch slot | template | check | time [minutes]   (the pitch kit, .hackathon/PITCH.md: the demo slot from PLAN.md (default 3 + 1);
 #                check: exactly ## Script, ## Q&A, ## Commercial line, ## Backup video shots, the script inside the slot, 10 questions, 5-8 shots;
 #                time: a countdown with halfway and 30-second warnings that ends with hk demo rehearsed)
@@ -1957,6 +1959,16 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
     local st tm; st=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { id = trim($2); s[id] = trim($(C["status"])); d[id] = ("deps" in C) ? trim($(C["deps"])) : "-"; o[++n] = id }
       END { for (i = 1; i <= n; i++) { id = o[i]; if (s[id] == "done") continue; ok = 1; k = split(d[id], a, ","); for (j = 1; j <= k; j++) { x = a[j]; gsub(/ /, "", x); if (x != "" && x != "-" && s[x] != "done") ok = 0 } c += ok } print c + 0 }' "$WT/BOARD.md" 2>/dev/null)
     tm=$(grep -c '^| @' "$WT/SEEN.md" 2>/dev/null); case $(mode_get orch 2>/dev/null) in @?*) [ "${tm:-0}" -gt 1 ] && tm=$((tm - 1));; esac; echo "${st:-0} ${tm:-0}"; }
+  go_event(){ # the bank's folder for this event (Events/<slug>): the one whose name shares the most words with the event's name
+    # (INTAKE.md's title, PLAN.md's Name line); none shares a word: the newest folder; no folders: nothing
+    local b=$H/ref/Hack-Ideas w d best= bc=0 c n
+    [ -d "$b/Events" ] || return 0
+    w=$( { sed -n '1s/^# *\(Intake:\)\{0,1\}//p' "$H/INTAKE.md"; grep -m1 -iE '^- *Name' "$H/PLAN.md" | sed 's/^[^:]*://'; } 2>/dev/null | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 3' | sort -u)
+    for d in "$b"/Events/*/; do [ -d "$d" ] || continue; d=${d%/}; n=${d##*/}; c=0
+      for x in $w; do case "-$(printf '%s' "$n" | tr 'A-Z' 'a-z')-" in *"-$x-"*) c=$((c + 1));; esac; done
+      [ "$c" -gt "$bc" ] && { bc=$c; best=$n; }; done
+    [ -n "$best" ] || best=$(ls -t "$b/Events" 2>/dev/null | while IFS= read -r n; do [ -d "$b/Events/$n" ] && { echo "$n"; break; }; done)
+    [ -n "$best" ] && echo "Events/$best"; return 0; }
   go_ask(){ # the question that is still open: "<seconds left> <the #1 idea>", or nothing
     local a t; [ -s "$GD/pick" ] && return 0; a=$(rf "$GD/ask"); [ -n "$a" ] || return 0; t=${a%% *}; case $t in ''|*[!0-9]*) return 0;; esac; echo "$(( t + GW - $(now) )) ${a#* }"; }
   sub=${1:-status}; [ $# -gt 0 ] && shift
@@ -1966,7 +1978,9 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
         if [ -n "$w" ]; then printf '  %-7s done  %s\n' "$p" "$w"; elif [ -z "$nx" ]; then nx=$p; printf '  %-7s NEXT\n' "$p"; else printf '  %-7s todo\n' "$p"; fi; done
       ex=; for x in originality kit demo-video ${HK_EXTRAS_ALSO:-}; do k=$x; [ $x = kit ] && k=kits; [ $x = demo-video ] && k=demo_video   # HK_EXTRAS_ALSO: more names to report (tests)
         if [ -f "$PLUGIN/bin/ext/$x" ] && [ -x "$PLUGIN/bin/ext/$x" ] && [ "$(cfg "$k")" != off ]; then ex="$ex hk-$x=yes"; else ex="$ex hk-$x=no"; fi; done
+      [ -f "$PLUGIN/bin/ext/originality" ] && grep -q -- '--batch' "$PLUGIN/bin/ext/originality" 2>/dev/null && case $ex in *hk-originality=yes*) ex="$ex hk-originality-batch=yes";; esac
       echo "EXTRAS (use only the ones that say yes):$ex"
+      ev=$(go_event); [ -n "$ev" ] && echo "EVENT: the bank has $ev (ready plans, judges, challenges: hk go event)"
       a=$(go_ask); if [ -n "$a" ]; then l=${a%% *}
         if [ "$l" -gt 0 ]; then echo "ASKED: waiting for the human to choose an idea; $((l / 60))m$((l % 60))s until #1 (${a#* }) is taken by default (hk go wait)"
         else echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; fi; fi
@@ -2004,6 +2018,50 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
         [ "$l" -le 0 ] && { echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; exit 0; }
         [ $(( $(now) - s0 )) -ge "$cap" ] && { echo "WAITING: $((l / 60))m$((l % 60))s left for the human to choose. Run hk go wait again (the ready checks can run meanwhile)."; exit 0; }
         sleep 1; done ;;
+    event) e=$(go_event); if [ -z "$e" ]; then echo "EVENT: no folder for this event in the idea bank (.hackathon/ref/Hack-Ideas/Events/; hk ideas fetches the bank)."; exit 0; fi
+      b=$H/ref/Hack-Ideas; echo "EVENT: $e (the bank's folder for this event)"
+      p=$(ls "$b/$e/plans"/*.md 2>/dev/null | sed 's#.*/##; s/\.md$//' | tr '\n' ' ' | sed 's/ $//')
+      [ -n "$p" ] && echo "READY PLANS: $p ($e/plans/<id>.md). On equal scores prefer an idea that has one; import it in the plan phase: hk go import <id>"
+      [ -s "$b/$e/JUDGES.md" ] && echo "JUDGES: .hackathon/ref/Hack-Ideas/$e/JUDGES.md (who judges and what they reward: tailor the scoring and the pitch script to it, and say so in one line)"
+      [ -s "$b/$e/CHALLENGES.md" ] && echo "CHALLENGES: .hackathon/ref/Hack-Ideas/$e/CHALLENGES.md"
+      exit 0 ;;
+    import) id=${1:-}; case $id in ''|*[!A-Za-z0-9._-]*) die "usage: hk go import <idea id>   (a ready plan in the bank's event folder: hk go event lists them)";; esac
+      e=$(go_event); f=$H/ref/Hack-Ideas/$e/plans/$id.md; { [ -n "$e" ] && [ -s "$f" ]; } || { echo "IMPORT: no ready plan for $id in the bank's event folder (hk go event lists them). Plan it the usual way."; exit 0; }
+      sec(){ tr -d '\r' < "$f" | awk -v want="$1" '/^## / { on = (tolower($0) == "## " want); next } on' | sed '/^[[:space:]]*$/d'; }
+      set1(){ # PLAN.md: fill a "- <label>...:" line only when it is empty, else add nothing
+        local v; v=$(oneline "$2"); [ -n "$v" ] || return 1; [ -f "$H/PLAN.md" ] || printf '## Plan\n' > "$H/PLAN.md"
+        if grep -qE "^- *$1[^:]*:[[:space:]]*[^[:space:]]" "$H/PLAN.md"; then return 1
+        elif grep -qE "^- *$1" "$H/PLAN.md"; then HKV=$v awk -v l="$1" '!d && $0 ~ ("^- *" l) { sub(/:[[:space:]]*$/, ""); print $0 ": " ENVIRON["HKV"]; d = 1; next } { print }' "$H/PLAN.md" > "$H/PLAN.md.tmp" && mv "$H/PLAN.md.tmp" "$H/PLAN.md"
+        else printf -- '- %s: %s\n' "$1" "$v" >> "$H/PLAN.md"; fi; }
+      did=; set1 "One-line pitch" "$(sec 'one-line pitch' | head -n 1)" && did="$did the pitch,"; set1 "Demo path" "$(sec 'demo path' | sed 's/^[-*] *//' | tr '\n' ' ')" && did="$did the demo path,"
+      for k in shell theme; do v=$(sec 'design notes' | tr -d '`*' | grep -m1 -iE "^[-[:space:]]*$k[[:space:]]*:" | sed -E 's/^[^:]*:[[:space:]]*//' | awk '{ print tolower($1) }' | tr -cd 'a-z0-9-')
+        [ -n "$v" ] && ! grep -qiE "^[-[:space:]]*$k[[:space:]]*:" "$H/PLAN.md" "$H/DESIGN.md" 2>/dev/null && { echo "- $k: $v" >> "$H/PLAN.md"; did="$did $k $v,"; }; done
+      # the tasks: ids must be new, and two cards must not name the same files (hk add checks the board too)
+      nt=0; ns=0; seen=" "; tl=$(sec tasks | grep -E '^- *[A-Za-z0-9][A-Za-z0-9._-]*:')
+      if [ -n "$tl" ] && inited; then
+        while IFS= read -r l; do t=${l#- }; t=${t#"${t%%[! ]*}"}; tid=${t%%:*}; card=${t#*: }; aft=; sz=
+          sz=$(printf '%s' "$card" | sed -nE 's/.*\[size ([smh])\].*/\1/p'); aft=$(printf '%s' "$card" | sed -nE 's/.*\[after ([^]]*)\].*/\1/p' | tr -d ' ')
+          card=$(printf '%s' "$card" | sed -E 's/ *\[(size|after) [^]]*\]//g; s/ *$//'); fl=$(printf '%s' "$card" | sed -n 's/.*files: *\([^;]*\).*/\1/p' | tr ',' ' ')
+          clash=; for x in $fl; do x=${x%/}; for y in $seen; do case $x in "$y"|"$y"/*) clash=$x;; esac; case $y in "$x"/*) clash=$x;; esac; done; done
+          if [ -n "$clash" ]; then ns=$((ns + 1)); echo "  SKIPPED $tid: its files ($clash) are already another imported task's: merge the two or give it its own files"; continue; fi
+          set -- add "$tid" "$card"; [ -n "$aft" ] && set -- "$@" --after "$aft"; [ -n "$sz" ] && set -- "$@" --size "$sz"
+          o=$(bash "$SELF" "$@" 2>&1); case $o in *ADDED*) nt=$((nt + 1)); for x in $fl; do seen="$seen${x%/} "; done;; *) ns=$((ns + 1)); echo "  SKIPPED $tid: $(printf '%s' "$o" | head -n 1 | cut -c1-200)";; esac
+        done <<IMPORT_TASKS
+$tl
+IMPORT_TASKS
+        did="$did $nt task(s) on the board,"
+      elif [ -n "$tl" ]; then echo "  (no team board in this clone: the plan's tasks are in $e/plans/$id.md; add them with hk add after hk init)"; fi
+      qa=$(sec 'q&a'); if [ -n "$qa" ]; then pf=$H/PITCH.md
+        if [ ! -f "$pf" ]; then { echo "# Pitch"; echo; echo "## Script"; echo; echo "## Q&A"; printf '%s\n' "$qa"; echo; echo "## Commercial line"; echo; echo "## Backup video shots"; } > "$pf"; did="$did the Q&A into PITCH.md,"
+        elif [ -z "$(tr -d '\r' < "$pf" | awk '/^## / { on = ($0 == "## Q&A"); next } on' | sed '/^[[:space:]]*$/d')" ] && grep -q '^## Q&A' "$pf"; then
+          HKQ=$qa awk '{ print } $0 == "## Q&A" { print ENVIRON["HKQ"] }' "$pf" > "$pf.tmp" && mv "$pf.tmp" "$pf"; did="$did the Q&A into PITCH.md,"; fi; fi
+      mkdir -p "$GD"; echo "$id" > "$GD/imported"
+      echo "IMPORTED the ready plan for $id:${did%,}$([ -z "$did" ] && echo ' nothing new (PLAN.md already has its own pitch and demo path)')."
+      [ "$ns" -gt 0 ] && echo "$ns task(s) were skipped (above)."
+      if inited; then set -- $(go_tasks); [ "$2" -gt 0 ] && [ "$1" -lt "$2" ] && echo "RE-SIZE: $1 task(s) can start now for $2 teammates: split one until everyone has a first task with its own files."
+        [ "$2" -gt 0 ] && [ "$1" -gt $(( $2 * 3 )) ] && echo "RE-SIZE: $1 open tasks for $2 teammates: merge or cut the ones off the demo path."; fi
+      echo "ADAPT IT: the plan was written before the challenge was known. Compare it with .hackathon/INTAKE.md (criteria, load-bearing sponsor tech) and change what differs; never ship it unchanged when the challenge differs. Then hk pitch-check (it must say PITCH OK; fill User, Pain and Action), and say what you changed in 3 lines."
+      exit 0 ;;
     summary) idea=$(cat "$GD/pick" 2>/dev/null); [ -n "$idea" ] || idea=$(go_logged ideas | sed 's/^+[0-9]*m: //; s/^picked //')
       echo "Idea: ${idea:-not picked yet}"; p=$(go_pitch); echo "Pitch: ${p:-not written yet (the One-line pitch in PLAN.md)}"
       who=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" { o = trim($(C["owner"])); if (o == "-" || o == "") o = "unclaimed"; t[o] = t[o] (t[o] == "" ? "" : ",") trim($2); if (!(o in s)) { s[o] = 1; ord[++n] = o } }
@@ -2016,7 +2074,7 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
       r=$(go_why ready); r=${r#+*m: }; case $r in 0\ to\ fix*|"all OK"*) ;; *[1-9]*\ to\ fix*|*FIX*|*RED*|*BILLING*|*RATE\ LIMIT*|*LOGIN*) red="$red; ready: $r";; esac
       a=$(go_ask); [ -n "$a" ] && red="$red; the idea question is still open"
       if [ -n "$red" ]; then echo "RED: ${red#; }"; else echo "RED: nothing"; fi ;;
-    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1 idea>" | pick "<idea>" | pick --default | wait | summary' ;;
+    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | event | import <idea id> | summary' ;;
   esac ;;
 
 ideas) # the team's idea bank (a private repo, via gh) as seed candidates for kickoff's planner; never fails: unreachable = one line.

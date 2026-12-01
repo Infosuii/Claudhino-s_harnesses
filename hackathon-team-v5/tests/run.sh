@@ -2623,4 +2623,66 @@ git init -q "$T/sc3"; mkdir -p "$T/sc3/.hackathon"; hk3(){ (cd "$T/sc3" && bash 
 o=$( (cd "$T/sc3" && HK_NPM="$T/snpm/npm" HK_GH="$T/nogh-x/gh" bash "$HARN/bin/hk" scaffold init 2>&1); echo "rc=$?"); has "no Hack Design and no way to get it: one line, nothing scaffolded" "$o" "Hack Design isn't here and couldn't be set up"; has "...exit 0" "$o" "rc=0"
 has "a go phase needs an app, or a reason" "$(hk3 go done scaffold "done")" "GO: scaffold isn't done"; has "...the reason goes through" "$(hk3 go done scaffold "no skeleton: an API-only demo")" "GO scaffold done at +"
 
+echo "# ready plans, judge intel and batch originality in /hackathon:go, judge-me and the pitch kit"
+EB=$T/evbank; mkdir -p "$EB/Events/arctic-express-2026/plans" "$EB/Events/old-fair-2024/plans" "$EB/General"; mkdir -p "$T/evgh"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$EB" > "$T/evgh/gh"; chmod +x "$T/evgh/gh"
+printf '| Rank | ID | Idea | Overall |\n|---|---|---|---|\n| 1 | G1-02 | Night Train | 4.6 |\n| 2 | G3-26 | Bates | 4.1 |\n' > "$EB/General/RANKING-round1.md"
+cat > "$EB/Events/arctic-express-2026/plans/G1-02.md" <<'PLANMD'
+# G1-02 Night Train
+
+## One-line pitch
+For students who miss the cheap trains, Railmate lets them book the night train in one message.
+
+## Demo path
+- open the chat
+- type one message
+- the ticket appears
+
+## Sponsor tech
+- Anthropic Claude: plans the trip
+
+## Tasks
+- p1-api: files: api/; done: the plan route answers [size m]
+- p2-web: files: web/; done: the page renders [after p1-api] [size s]
+- p3-pay: files: api/pay.js; done: checkout works
+- p4-share: files: share/; done: the link opens [size s]
+
+## Design notes
+shell: agent-console
+theme: ledger
+
+## Q&A
+1. Q: How do you get prices? A: The operator's open API.
+2. Q: Why students? A: They travel on the tightest budgets.
+PLANMD
+printf '# Judges\n- Anna (Verda): rewards live demos.\n' > "$EB/Events/arctic-express-2026/JUDGES.md"; printf '# Challenges\n- Verda: sustainable travel.\n' > "$EB/Events/arctic-express-2026/CHALLENGES.md"; printf '# old\n' > "$EB/Events/old-fair-2024/plans/X1-01.md"
+git init -q --bare "$T/core7.git"; git -C "$T/seed" push -q "$T/core7.git" main; git clone -q "$T/core7.git" "$T/ea"; git clone -q "$T/core7.git" "$T/eb"; hk ea init eve >/dev/null; hk eb init eli >/dev/null; EA=$T/ea/.hackathon
+has "no bank yet: hk go event says so" "$(hk ea go event)" "EVENT: no folder for this event"
+printf '# Intake: Arctic Express 2026 qualifier (Verda)\n\n## Theme\nnight train\n' > "$EA/INTAKE.md"; (cd "$T/ea" && HK_GH="$T/evgh/gh" bash .hackathon/bin/hk ideas >/dev/null 2>&1)
+o=$(hk ea go event); has "the event's folder is chosen from its name" "$o" "EVENT: Events/arctic-express-2026"; has "ready plans are listed" "$o" "READY PLANS: G1-02 "; has "...and preferred on equal scores" "$o" "prefer an idea that has one"
+has "JUDGES.md is named" "$o" "JUDGES: .hackathon/ref/Hack-Ideas/Events/arctic-express-2026/JUDGES.md"; has "CHALLENGES.md too" "$o" "CHALLENGES: .hackathon/ref/Hack-Ideas/Events/arctic-express-2026/CHALLENGES.md"
+has "hk go points at it" "$(hk ea go)" "EVENT: the bank has Events/arctic-express-2026"
+printf '# Intake: Some other fair (Verda)\n' > "$EA/INTAKE.md"; has "no name matches: the newest event folder" "$(hk ea go event)" "EVENT: Events/"
+printf '# Intake: Arctic Express 2026 qualifier (Verda)\n\n## Load-bearing sponsor tech\n- Verda: runs the model\n' > "$EA/INTAKE.md"
+has "an idea without a ready plan: one line, plan it the usual way" "$(hk ea go import G9-99)" "IMPORT: no ready plan for G9-99"; has "a bad id is refused" "$(hk ea go import '../x')" "usage: hk go import"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$EA/PLAN.md"; o=$(hk ea go import G1-02)
+has "import: the pitch goes into PLAN.md" "$(grep 'One-line pitch' "$EA/PLAN.md")" "Railmate lets them book the night train in one message."; has "...the demo path" "$(grep 'Demo path' "$EA/PLAN.md")" "open the chat type one message the ticket appears"
+has "...the shell and theme for scaffold" "$(cat "$EA/PLAN.md")" "- shell: agent-console"; has "...the tasks are posted through hk add" "$o" "3 task(s) on the board"
+b=$(git -C "$T/core7.git" show hackathon-state:BOARD.md); has "...with their cards" "$b" "| p1-api | - | todo | - | files: api/; done: the plan route answers |"; has "...and their deps" "$b" "| p2-web | - | todo | p1-api |"
+has "...a task whose files another task already has is skipped, and said" "$o" "SKIPPED p3-pay: its files (api/pay.js)"; hasnt "...not posted" "$b" "p3-pay"
+has "...the Q&A lands in PITCH.md under its heading" "$(awk '/^## /{on=($0=="## Q&A");next} on' "$EA/PITCH.md")" "Q: How do you get prices?"
+eq "...PITCH.md keeps exactly the four headings" "$(grep '^## ' "$EA/PITCH.md" | tr '\n' '|')" "## Script|## Q&A|## Commercial line|## Backup video shots|"
+has "...and it must be adapted, never shipped unchanged" "$o" "never ship it unchanged when the challenge differs"; has "...the pitch gate still decides" "$o" "hk pitch-check"
+has "the pitch gate still refuses the imported plan until User, Pain and Action are filled" "$(hk ea pitch-check)" "PITCH GATE"
+hasnt "two builders and two tasks that can start: no re-size line" "$o" "RE-SIZE"
+o=$(hk ea go import G1-02); has "a second import changes nothing it already set" "$o" "SKIPPED p1-api: task 'p1-api' already exists"; eq "...the pitch is not doubled" "$(grep -c 'One-line pitch' "$EA/PLAN.md")" 1
+# originality --batch: reported only when the installed radar has it
+mkdir -p "$T/eplug/bin/ext"; cp "$HARN/bin/hk" "$T/eplug/bin/hk"; printf '#!/bin/sh\n# usage: originality "<idea>" | --batch <file>\necho "ORIGINALITY DISTINCT x"\n' > "$T/eplug/bin/ext/originality"; chmod +x "$T/eplug/bin/ext/originality"
+has "EXTRAS: a radar with --batch says so" "$(cd "$T/ea" && HK_PLUGIN_ROOT= bash "$T/eplug/bin/hk" go 2>&1)" "hk-originality-batch=yes"
+printf '#!/bin/sh\necho "ORIGINALITY DISTINCT x"\n' > "$T/eplug/bin/ext/originality"; hasnt "...one without it doesn't" "$(cd "$T/ea" && HK_PLUGIN_ROOT= bash "$T/eplug/bin/hk" go 2>&1)" "originality-batch"
+o=$(cat "$HARN/commands/go.md"); has "/hackathon:go prefers ideas with a ready plan" "$o" "prefer them on equal scores"; has "...imports the plan, then adapts it" "$o" "hk go import <idea id>"; has "...uses --batch when the radar has it" "$o" "hk originality --batch <file>"
+has "/hackathon:judge-me reads JUDGES.md" "$(cat "$HARN/commands/judge-me.md")" "hk go event"; has "...the judge tailors and says so" "$(cat "$HARN/agents/judge.md")" "given a JUDGES.md, as those judges"
+has "the pitch script is tailored to the judges" "$(cat "$HARN/commands/pitch.md")" "tailor the script to those judges"
+rm -rf "$EA/ref/Hack-Ideas"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
