@@ -424,6 +424,14 @@ o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk auto on 2>
 has "agent can't switch autonomous on" "$o" "must be switched on by a human"; eq "agent auto on rc" "$rc" 1
 o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk auto on --me 2>&1); has "agent can't switch it on for itself either" "$o" "by a human"
 o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk solo @bob 2>&1); has "agent can't start solo" "$o" "by a human"
+# settings that widen what agents may do need a human too (the dashboard's settings drawer counts as one); narrowing never does
+o=$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set config_protect=off 2>&1); rc=$?
+has "agent can't widen a setting" "$o" "by a human"; eq "agent widen rc" "$rc" 1
+has "agent can't take a widening profile" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config profile crunch 2>&1)" "by a human"
+has "agent can't switch fleet on through config" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set fleet=2 2>&1)" "by a human"
+has "agent may still narrow a setting" "$(cd "$T/xb" && CLAUDECODE=1 HK_HUMAN_TOKEN= bash .hackathon/bin/hk config set config_protect=on 2>&1)" "CONFIG config_protect=on"
+has "a human (or the dashboard) can widen it" "$(cd "$T/xb" && bash .hackathon/bin/hk config set config_protect=off 2>&1)" "CONFIG config_protect=off"
+(cd "$T/xb" && bash .hackathon/bin/hk config set config_protect=on >/dev/null 2>&1)
 o=$(cd "$T/xb" && CLAUDECODE=1 bash .hackathon/bin/hk auto off 2>&1); has "agent may still turn autonomous off" "$o" "AUTO OFF"
 eq "permit back to silent after agent's auto off" "$(fetchnow xb; prm xb)" ""
 has "settings: human confirms auto on" "$(node -p 'require("'"$T/xa"'/.claude/settings.json").permissions.ask.join(" ")')" "Bash(hk auto on*)"
@@ -1782,6 +1790,57 @@ has "why: the main session's model" "$o" "Model: the main session ran on Opus fo
 has "why: one tool call a turn" "$o" "Batching: 100% of turns came one tool call at a time"
 has "why: outside a recorded project it says so" "$(cd "$T/v5a" && CLAUDE_CONFIG_DIR="$T/nowhere" bash .hackathon/bin/hk cost --why 2>&1)" "No Claude Code sessions recorded"
 
+echo "# v5: the orchestrator"
+hk v5a sync >/dev/null; hk v5b sync >/dev/null
+has "nobody orchestrates at first" "$(hk v5a orch)" "nobody orchestrates"
+has "an agent can't take the role" "$(cd "$T/v5a" && HK_HUMAN_TOKEN= CLAUDECODE=1 bash .hackathon/bin/hk orch take 2>&1)" "must be switched on by a human"
+has "a human takes it" "$(hk v5a orch take)" "ORCH @vera"
+hk v5b sync >/dev/null; has "everyone sees who it is" "$(hk v5b orch)" "@vera orchestrates"
+has "a second human needs --take to take it over" "$(hk v5b orch take 2>&1)" "Take over with hk orch take --take"
+has "the orchestrator's agent gets the orchestrator's rules" "$(hk v5a rules team)" "ORCHESTRATOR: your human took the orchestrator role"
+o=$(hk v5b rules team); has "everyone else gets theirs, naming the orchestrator" "$o" "ORCHESTRATED: @vera is the team's orchestrator"; hasnt "with no placeholder left" "$o" "@ORCH"
+hk v5a add or1 "files: src/orch1/; done: x" >/dev/null
+has "the orchestrator doesn't claim" "$(hk v5a claim or1 2>&1)" "you coordinate and don't build"
+pe(){ (cd "$T/$1" && printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}%s}' "$T/$1/$2" "${3:-}" | bash .hackathon/bin/hk pretool); }
+has "nor edits app code" "$(pe v5a src/app.ts)" "ORCHESTRATOR: you coordinate"
+eq "notes and the plan are fine" "$(pe v5a NOTES.md)" ""
+eq "and its subagents may (build-fixer on a broken main)" "$(pe v5a src/app.ts ',"agent_id":"a1"')" ""
+: > "$T/v5a/.git/MERGE_HEAD"; eq "and editing is allowed while it resolves a merge" "$(pe v5a src/app.ts)" ""; rm -f "$T/v5a/.git/MERGE_HEAD"
+eq "teammates edit as before" "$(pe v5b src/app.ts | grep -c ORCHESTRATOR)" 0
+has "only the orchestrator assigns" "$(hk v5b assign or1 @vera 2>&1)" "only the orchestrator assigns"
+has "not to itself" "$(hk v5a assign or1 @vera 2>&1)" "give or1 to a teammate"
+has "nor to someone who isn't on the board" "$(hk v5a assign or1 @nobody 2>&1)" "no teammate @nobody"
+has "the orchestrator assigns a task" "$(hk v5a assign or1 @walt)" "ASSIGNED or1 to @walt"
+eq "it is walt's, in progress" "$(git -C "$T/v5.git" show hackathon-state:BOARD.md | grep '^| or1 ' | cut -d'|' -f3,4 | tr -d ' ')" "@walt|doing"
+fetchnow v5b; o=$(cd "$T/v5b" && bash .hackathon/bin/hk peek 2>&1); has "and the line reaches walt's agent" "$o" "ASSIGNED or1 @walt"
+# questions go to the orchestrator first; finished work goes to it for review and merge
+hk v5b log "BLOCKED or1 needs the API key" >/dev/null; fetchnow v5a
+has "a teammate's BLOCKED is urgent for the orchestrator" "$(cd "$T/v5a" && bash .hackathon/bin/hk peek 2>&1)" "BLOCKED or1 needs the API key"
+has "submitted work goes to the orchestrator for review" "$(hk v5b submit or1 task/or1)" "SUBMITTED or1 r1 to @vera"
+mkdir -p "$T/v5a/.hackathon/notes"; printf '1. SHOULD: name the constant\n' > "$T/v5a/.hackathon/notes/r.md"
+has "the orchestrator approves" "$(hk v5a verdict or1 approve .hackathon/notes/r.md)" "VERDICT or1 r1: approve"
+has "and marks done what it merged" "$(hk v5a done or1 src/orch1/a.ts:1 --no-gate 2>&1)" "DONE or1"
+# the orchestrator's human prompts a teammate's agent: the board carries it into walt's inbox, delivered between turns
+has "an agent can't prompt teammates' agents" "$(cd "$T/v5a" && HK_HUMAN_TOKEN= CLAUDECODE=1 bash .hackathon/bin/hk direct @walt "do x" 2>&1)" "must be switched on by a human"
+has "only the orchestrator's human can" "$(hk v5b direct @vera "do x" 2>&1)" "only the orchestrator's human"
+has "the orchestrator's human sends one" "$(hk v5a direct @walt "Add a /health route, then run the smoke test")" "SENT to @walt's agent"
+WI="$T/v5b/.hackathon/.hh/inbox"; fetchnow v5b; (cd "$T/v5b" && echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1)
+eq "it lands in walt's inbox" "$(ls "$WI"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 1
+hasnt "not as a team line (that would arrive beside a tool's result)" "$(cd "$T/v5b" && bash .hackathon/bin/hk peek 2>&1)" "DIRECT @walt"
+rm -f "$T/w8.rc"; ( cd "$T/v5b" && HK_WATCH_INTERVAL=30 bash .hackathon/bin/hk watch </dev/null > "$T/w8.out" 2>&1; echo $? > "$T/w8.rc" ) &
+waitfor '[ -s "$T/w8.rc" ]' 40; eq "walt's idle agent is woken with it" "$(cat "$T/w8.rc" 2>/dev/null)" 2
+has "as the orchestrator's" "$(cat "$T/w8.out")" "FROM @vera, THE TEAM'S ORCHESTRATOR"
+has "whole" "$(cat "$T/w8.out")" "Add a /health route, then run the smoke test"
+(cd "$T/v5b" && echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1); eq "once" "$(ls "$WI"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 0
+rm -rf "$T/v5c"; git clone -q "$T/v5.git" "$T/v5c"; hk v5c init wren >/dev/null 2>&1; hk v5a direct @wren "earlier one" >/dev/null
+rm -rf "$T/v5c/.hackathon/.hh"; (cd "$T/v5c" && bash .hackathon/bin/hk sync >/dev/null 2>&1; echo '{}' | bash .hackathon/bin/hk prompt >/dev/null 2>&1)
+eq "a new clone doesn't replay what was sent before it existed" "$(ls "$T/v5c/.hackathon/.hh/inbox"/*.txt 2>/dev/null | wc -l | tr -d ' ')" 0
+has "handing over" "$(hk v5a orch give @walt)" "ORCH @walt (handed over by @vera)"
+hk v5a sync >/dev/null 2>&1; has "the new orchestrator's agent is told" "$(cd "$T/v5b" && bash .hackathon/bin/hk sync >/dev/null 2>&1; bash .hackathon/bin/hk orch)" "@walt orchestrates (you)"
+has "stepping down" "$(hk v5b orch release)" "ORCH OFF"
+has "and vera claims again" "$(hk v5a add or2 'files: src/o2/; done: y' >/dev/null; hk v5a claim or2)" "CLAIMED or2"
+hk v5a release or2 >/dev/null
+
 echo "# v5: the dashboard opens with the session"
 OPN="$T/opened"; printf '#!/bin/sh\necho "$@" >> "%s"\n' "$OPN" > "$T/opener"; chmod +x "$T/opener"
 auto(){ (cd "$T/v5b" && env -u HK_NO_OPEN HK_OPENER="$T/opener" "$@" bash .hackathon/bin/hk ui --auto </dev/null); }
@@ -1833,6 +1892,9 @@ has "usage: how big my session is" "$st" '"ctx":{"tokens":260000,'
 
 has "state: who I am" "$st" '"me":"vera"'; has "state: the tasks" "$st" '"id":"c1"'; has "state: teammates and their versions" "$st" '"ver":"5.'
 has "state: the feed, dated by the day marks" "$st" '"verb":"CLAIM-FILE"'
+has "state: settings come from hk's own list" "$st" '"key":"wake_cap","def":"3","env":"HK_WAKE_CAP"'
+has "state: every profile, for the settings drawer" "$st" '"crunch":{"profile":"crunch"'
+eq "state: one row per hk setting" "$(printf '%s' "$st" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).settings.items.length))')" "$(sed -n '/^CFG_DEFS="/,/"$/p' "$HARN/bin/hk" | tr ' \n' '\n\n' | grep -c ':')"
 has "usage: my own numbers, read live from this machine" "$st" '"name":"@vera","usd":3.75,"models":[{"model":"opus","out":1200,"in":330},{"model":"sonnet","out":5000,"in":33000}],"out":6200,"in":33330,"ageMin":0,"live":true'
 has "usage: what is left of my plan" "$st" '"limits":[{"k":"5h","used":23.5,"resets":1738425600000},{"k":"7d","used":41.2,"resets":1738857600000}]'
 has "usage: a teammate on an older engine is still counted" "$st" '"name":"@olga","usd":null,"models":[{"model":"sonnet","out":120000,"in":null},{"model":"opus","out":1200000,"in":null}],"out":1320000'
@@ -1888,7 +1950,7 @@ eq "the prompt stays for the next session" "$(ls "$IB"/*.txt 2>/dev/null | wc -l
 : > "$V/.hh/agent/busy"; (cd "$T/v5a" && bash .hackathon/bin/hk session-end </dev/null)
 [ ! -e "$V/.hh/agent/busy" ] && ok "session end: the dashboard stops saying it is working" || no "session end clears busy"
 st=$(curl -s -H "X-HK-Token: $K" "$U/api/state")
-has "the dashboard lists what was sent from it, delivered or not" "$st" '"who":"dashboard","text":"wake me between turns"'
+has "the dashboard lists what was sent from it, delivered or not" "$st" '"who":"dashboard","from":null,"text":"wake me between turns"'
 has "with when it was delivered" "$st" '"delivered":true,"deliveredAt":'
 rm -rf "$IB"
 # what the session said, from Claude Code's own transcript (no tokens)
