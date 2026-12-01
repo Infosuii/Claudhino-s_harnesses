@@ -5,7 +5,12 @@ import os
 import urllib.error
 import urllib.request
 
-API_URL = "https://api.anthropic.com/v1/messages"
+try:  # DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+    from .replay import demo_urlopen
+except ImportError:
+    from replay import demo_urlopen
+
+API_URL = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com") + "/v1/messages"
 
 
 def ask_claude(prompt: str, max_tokens: int = 1024) -> str:
@@ -17,7 +22,7 @@ def ask_claude(prompt: str, max_tokens: int = 1024) -> str:
     req = urllib.request.Request(API_URL, data=json.dumps(body).encode(), method="POST", headers={
         "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with demo_urlopen("anthropic", req, 30) as r:
             data = json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Anthropic {e.code}: {e.read().decode(errors='replace')[:300]}") from None

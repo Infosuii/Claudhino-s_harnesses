@@ -16,13 +16,13 @@ newrepo(){ mkdir -p "$1" && (cd "$1" && git init -q && git -c user.email=t@t -c 
 hk(){ (cd "$1" && shift && bash "$HK" "$@" 2>&1); }
 
 echo "# kits: every folder is complete"
-n=0; for d in "$KITS"/*/; do k=$(basename "$d"); n=$((n+1))
+n=0; for d in "$KITS"/*/; do k=$(basename "$d"); case $k in _*) continue;; esac; [ "$(sed -n "s/^kind=//p" "$d/kit.conf" 2>/dev/null)" = tool ] || n=$((n+1))
   [ -f "$d/README.md" ] && [ -f "$d/check.sh" ] && [ -f "$d/kit.conf" ] || { no "$k has README.md, check.sh and kit.conf"; continue; }
   [ -x "$d/check.sh" ] || no "$k/check.sh is executable"
   l=$(wc -l < "$d/README.md" | tr -d ' '); [ "$l" -lt 80 ] || no "$k/README.md is under 80 lines" "$l lines"
   miss=; for e in $(sed -nE 's/^(env|optional)=//p' "$d/kit.conf"); do grep -q "$e" "$d/README.md" || miss="$miss $e"; done
   [ -z "$miss" ] || no "$k/README.md lists its env vars" "missing:$miss"
-  [ -n "$(sed -n 's/^env=//p' "$d/kit.conf")" ] || grep -qi 'no-code kit' "$d/README.md" || no "$k: no env vars, so its README says it is a no-code kit"
+  [ -n "$(sed -n 's/^env=//p' "$d/kit.conf")" ] || grep -qiE 'no-code kit|no key of its own' "$d/README.md" || no "$k: no env vars, so its README says it is a no-code kit"
   for c in $(sed -n 's/^code=//p' "$d/kit.conf"); do
     if [ "$c" = ts ]; then [ -f "$d/client.ts" ] && [ -f "$d/route.ts" ] || no "$k has client.ts and route.ts"
     else [ -f "$d/client.$c" ] || no "$k has client.$c"; fi; done

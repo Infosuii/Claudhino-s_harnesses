@@ -1,11 +1,12 @@
 // Anthropic (Claude): one message, server-side only. Uses fetch (Node 18+): nothing to install.
 // Need streaming or tools later? The official SDK: npm i @anthropic-ai/sdk
-const API_URL = "https://api.anthropic.com/v1/messages";
+import { demoFetch } from "./replay"; // DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+const API_URL = `${process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com"}/v1/messages`;
 
 export async function askClaude(prompt: string, opts: { system?: string; maxTokens?: number } = {}): Promise<string> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set: add it to .env.local (key: https://console.anthropic.com/settings/keys)");
-  const res = await fetch(API_URL, {
+  const res = await demoFetch("anthropic", API_URL, {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({

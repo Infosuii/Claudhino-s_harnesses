@@ -23,6 +23,12 @@ Give your agent a `run_code` tool backed by `runInSandbox()`: the model's code r
 `hk kit add boat` copies `client.ts` (`runInSandbox(command)`: create, wait until ready, run, stop) and, in a Next.js app, `app/api/boat/route.ts`.
 Smoke test the key: `hk kit check boat` (reads your account: no sandbox started). The snippets use fetch and the standard library. The SDKs are `npm i @boatdev/sdk` and `pip install boat-sdk`.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each boat response is saved to `.demo-cache/boat/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. Always stop sandboxes (`POST /sandboxes/{id}/stop`, done in `finally`), or they bill until their TTL. Set `ttlSeconds` low for demos.
 2. Starting a sandbox takes a few seconds. Warm one up before the demo or reuse it per session; don't start one per click.

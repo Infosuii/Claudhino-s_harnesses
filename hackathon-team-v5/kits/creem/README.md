@@ -25,6 +25,12 @@ Put the paywall on the demo path: the free result is shown, the "Unlock" button 
 `hk kit add creem` copies `client.ts` (`createCheckout()`) and, in a Next.js app, `app/api/creem/route.ts` (POST > `{ url }`; redirect the browser to it).
 Smoke test the key: `hk kit check creem` (reads your product: free). The snippets use fetch and the standard library. Creem's SDK is `npm i creem` (webhook helpers in `creem/webhooks`).
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Creem response is saved to `.demo-cache/creem/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. Test and live keys only work on their own host (`test-api.creem.io` vs `api.creem.io`). A 401 with a good key usually means the wrong host.
 2. Prices are in cents and currencies are upper-case ISO codes (`1000` = $10.00, `USD`). `custom_price` works only on one-time products.

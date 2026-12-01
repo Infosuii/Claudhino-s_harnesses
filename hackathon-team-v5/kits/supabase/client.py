@@ -6,6 +6,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+try:  # DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+    from .replay import demo_urlopen
+except ImportError:
+    from replay import demo_urlopen
+
 
 def _call(path: str, method: str = "GET", body=None, extra=None):
     url = os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
@@ -20,7 +25,7 @@ def _call(path: str, method: str = "GET", body=None, extra=None):
     req = urllib.request.Request(url.rstrip("/") + "/rest/v1" + path, method=method, headers=headers,
                                  data=json.dumps(body).encode() if body is not None else None)
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with demo_urlopen("supabase", req, 10) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Supabase {e.code}: {e.read().decode(errors='replace')[:300]}") from None

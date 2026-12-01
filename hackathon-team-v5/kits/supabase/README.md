@@ -27,6 +27,12 @@ Give testers their own project or schema, so rehearsals don't corrupt the live d
 Make a table first (SQL editor): `create table items (id bigint generated always as identity primary key, created_at timestamptz default now(), title text);`
 Smoke test the keys: `hk kit check supabase` (auth health and the REST API: free). The snippets use fetch and the standard library. For realtime and auth in the browser, install the SDK: `npm i @supabase/supabase-js`. Python: `pip install supabase`.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Supabase response is saved to `.demo-cache/supabase/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. New-style keys go in the `apikey` header only. A `sb_secret_` key sent as `Authorization: Bearer` is refused (legacy JWTs need both).
 2. Row-level security is on by default for new tables: inserts with the publishable key fail until you add a policy.

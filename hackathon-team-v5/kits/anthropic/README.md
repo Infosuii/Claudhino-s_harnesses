@@ -25,6 +25,12 @@ Make Claude the step the demo can't run without: the user's input goes to `askCl
 Try it: `curl -s localhost:3000/api/anthropic -H 'content-type: application/json' -d '{"prompt":"hi"}'`
 Smoke test the key: `hk kit check anthropic`. The snippets use fetch (TypeScript) and the standard library (Python), so nothing to install. For streaming or tools, install the SDK: `npm i @anthropic-ai/sdk` or `pip install anthropic`.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Anthropic response is saved to `.demo-cache/anthropic/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. Server-side only. Never put the key in client code or a `NEXT_PUBLIC_` variable.
 2. `max_tokens` is required, and a reply that stops early has `stop_reason: "max_tokens"`. Raise it for long JSON.

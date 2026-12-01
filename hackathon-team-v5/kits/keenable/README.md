@@ -24,6 +24,12 @@ Make search the first step of the core flow: user question > `keenableSearch()` 
 `hk kit add keenable` copies `client.ts` (`keenableSearch(query)`) and, in a Next.js app, `app/api/keenable/route.ts`.
 Smoke test the key: `hk kit check keenable` (reads your account: free). The snippets use fetch and the standard library, so nothing to install. The SDKs are `npm i keenable` and `pip install keenable`.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Keenable response is saved to `.demo-cache/keenable/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. Unknown body fields return 400. The API is strict: use snake_case (`max_results`, not `maxResults`) in raw HTTP.
 2. `max_results` is 1 to 50 (default 10). Ask for 3 to 5 for an LLM prompt, or the context fills with noise.

@@ -23,6 +23,12 @@ Run the product's main model call on Verda (`askVerda()`) and say so in the pitc
 `hk kit add verda` copies `client.ts` (`askVerda(prompt)`) and, in a Next.js app, `app/api/verda/route.ts`.
 Smoke test the key: `hk kit check verda` (lists models: free). The snippets use fetch and the standard library, so nothing to install. To use the OpenAI SDK instead (`npm i openai` / `pip install openai`), set its base URL to `https://inference.verda.com/v1`.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Verda response is saved to `.demo-cache/verda/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. Kimi reasons at full effort by default, which is slow for a live demo. The snippet sends `reasoning_effort: "none"`; remove it for hard problems.
 2. The base URL for OpenAI clients is `https://inference.verda.com/v1` (with `/v1`). Prices per model show only in the Console.

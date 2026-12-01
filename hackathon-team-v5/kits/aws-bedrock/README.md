@@ -25,6 +25,12 @@ Route the product's core reasoning step (classify, plan, extract) through `askBe
 `hk kit add aws-bedrock` copies `client.ts` (`askBedrock(prompt)`) and, in a Next.js app, `app/api/aws-bedrock/route.ts`.
 Smoke test the key: `hk kit check aws-bedrock` (a 1-token Converse call). The snippets use fetch and the standard library, so nothing to install. For IAM credentials instead of an API key, install the SDK: `npm i @aws-sdk/client-bedrock-runtime` or `pip install boto3`.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each AWS Bedrock response is saved to `.demo-cache/aws-bedrock/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. `AccessDeniedException` on the first call usually means a missing Marketplace subscription permission (`aws-marketplace:Subscribe`), not a bad key.
 2. `ValidationException` about on-demand throughput: use the `global.`/`us.` inference profile ID, not the base model ID.

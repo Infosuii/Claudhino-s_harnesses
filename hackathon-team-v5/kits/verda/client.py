@@ -5,6 +5,11 @@ import os
 import urllib.error
 import urllib.request
 
+try:  # DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+    from .replay import demo_urlopen
+except ImportError:
+    from replay import demo_urlopen
+
 
 def ask_verda(prompt: str, max_tokens: int = 1024) -> str:
     key = os.environ.get("VERDA_INFERENCE_API_KEY")
@@ -16,7 +21,7 @@ def ask_verda(prompt: str, max_tokens: int = 1024) -> str:
                                  data=json.dumps(body).encode(),
                                  headers={"authorization": f"Bearer {key}", "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with demo_urlopen("verda", req, 60) as r:
             data = json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Verda {e.code}: {e.read().decode(errors='replace')[:300]}") from None

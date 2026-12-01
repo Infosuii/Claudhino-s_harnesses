@@ -25,6 +25,12 @@ The product's output **is** a Framer page: when a user finishes the core flow, y
 `hk kit add framer` copies `client.ts` (`publishFramerSite()`) and, in a Next.js app, `app/api/framer/route.ts` (POST publishes).
 Smoke test: `hk kit check framer`. It needs `framer-api` installed in the project and connects, reads the project's name, then disconnects.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev`, then click through the demo once: the publish result is saved to `.demo-cache/framer/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. The Server API keeps a WebSocket open. Always `disconnect()` (the snippet does it in `finally`), or serverless functions hang until their timeout.
 2. Only **managed** collections (made by a plugin or the API) take writes. Collections made in the editor are read-only to code.
