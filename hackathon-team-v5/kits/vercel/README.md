@@ -10,7 +10,7 @@ Checked 2026-12-01 against the official docs (vercel.com/docs).
 
 ## Key
 - `AI_GATEWAY_API_KEY` (required for the snippet): Vercel dashboard > AI Gateway > API keys. On a Vercel deployment, OIDC auth works without a key.
-- `AI_GATEWAY_MODEL` (optional): defaults to `anthropic/claude-haiku-5.5`. Slugs are `provider/model` (for example `openai/gpt-5-nano`).
+- `AI_GATEWAY_MODEL` (optional): defaults to `anthropic/claude-opus-5.5`. Slugs are `provider/model` (for example `openai/gpt-5-nano`).
 - Deploying needs a Vercel login and the folder linked on the deploying machine: `npx vercel login && npx vercel link` (`hk preflight deploy` checks it).
 
 ## Free tier and limits (2026-12-01)
@@ -31,7 +31,7 @@ Smoke test the key: `hk kit check vercel` (a 1-token completion, under a thousan
 - Off by default. `hk demo-guard` checks the recordings exist before the pitch.
 
 ## Gotchas
-1. Anthropic slugs use a dot (`anthropic/claude-haiku-5.5`), not the API's dash (`claude-haiku-5-5`).
+1. Anthropic slugs use a dot (`anthropic/claude-opus-5.5`), not the API's dash (`claude-opus-5-5`).
 2. Env vars added in the dashboard reach only **new** deployments. Redeploy after changing a key.
 3. The deploy that sat blocked 46 minutes at Oxford was a missing login or team grant on the deploying machine. Link it before kickoff.
 

@@ -8,11 +8,11 @@ export async function askGateway(prompt: string, opts: { model?: string; maxToke
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify({
-      model: opts.model || process.env.AI_GATEWAY_MODEL || "anthropic/claude-haiku-5.5",
+      model: opts.model || process.env.AI_GATEWAY_MODEL || "anthropic/claude-opus-5.5",
       messages: [{ role: "user", content: prompt }],
-      max_tokens: opts.maxTokens ?? 1024,
+      max_tokens: opts.maxTokens ?? 16_000,
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(120_000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`AI Gateway ${res.status}: ${data?.error?.message ?? res.statusText}`);

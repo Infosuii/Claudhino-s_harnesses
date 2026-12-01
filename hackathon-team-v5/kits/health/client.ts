@@ -13,11 +13,11 @@ const env = (n: string) => process.env[n] || "";
 const bearer = (n: string) => () => ({ authorization: `Bearer ${env(n)}` });
 const PROBES: Record<string, Probe> = { // the cheapest call that proves the key works (most list something, for free)
   anthropic: { need: ["ANTHROPIC_API_KEY"], url: () => `${env("ANTHROPIC_BASE_URL") || "https://api.anthropic.com"}/v1/models?limit=1`,
-    headers: () => ({ "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01" }) },
+    headers: () => ({ "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2026-10-21" }) },
   "aws-bedrock": { need: ["AWS_BEARER_TOKEN_BEDROCK"], // one token of output
-    url: () => `https://bedrock-runtime.${env("AWS_REGION") || "us-east-1"}.amazonaws.com/model/${encodeURIComponent(env("BEDROCK_MODEL_ID") || "global.anthropic.claude-haiku-5-5")}/converse`,
+    url: () => `https://bedrock-runtime.${env("AWS_REGION") || "us-east-1"}.amazonaws.com/model/${encodeURIComponent(env("BEDROCK_MODEL_ID") || "global.anthropic.claude-opus-5-5")}/converse`,
     headers: () => ({ ...bearer("AWS_BEARER_TOKEN_BEDROCK")(), "content-type": "application/json" }),
-    body: () => JSON.stringify({ messages: [{ role: "user", content: [{ text: "hi" }] }], inferenceConfig: { maxTokens: 1 } }) },
+    body: () => JSON.stringify({ messages: [{ role: "user", content: [{ text: "hi" }] }], inferenceConfig: { maxTokens: 16 } }) },
   boat: { need: ["BOAT_API_KEY"], url: () => "https://boat.dev/api/v1/me", headers: bearer("BOAT_API_KEY") },
   creem: { need: ["CREEM_API_KEY"], url: () => `https://${env("CREEM_API_KEY").startsWith("creem_test_") ? "test-api" : "api"}.creem.io/v1/products/search`,
     headers: () => ({ "x-api-key": env("CREEM_API_KEY") }) },
@@ -28,7 +28,7 @@ const PROBES: Record<string, Probe> = { // the cheapest call that proves the key
     headers: () => ({ apikey: env("SUPABASE_SECRET_KEY"), ...(env("SUPABASE_SECRET_KEY").startsWith("eyJ") ? bearer("SUPABASE_SECRET_KEY")() : {}) }) },
   vercel: { need: ["AI_GATEWAY_API_KEY"], url: () => "https://ai-gateway.vercel.sh/v1/chat/completions", // one token of output
     headers: () => ({ ...bearer("AI_GATEWAY_API_KEY")(), "content-type": "application/json" }),
-    body: () => JSON.stringify({ model: env("AI_GATEWAY_MODEL") || "anthropic/claude-haiku-5.5", max_tokens: 1, messages: [{ role: "user", content: "hi" }] }) },
+    body: () => JSON.stringify({ model: env("AI_GATEWAY_MODEL") || "anthropic/claude-opus-5.5", max_tokens: 16, messages: [{ role: "user", content: "hi" }] }) },
   verda: { need: ["VERDA_INFERENCE_API_KEY"], url: () => "https://inference.verda.com/v1/models", headers: bearer("VERDA_INFERENCE_API_KEY") },
   framer: { need: ["FRAMER_API_KEY", "FRAMER_PROJECT_URL"], url: () => "", headers: () => ({}) }, // framer-api connects on use: keys only
 };

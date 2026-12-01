@@ -12,6 +12,7 @@ T=$(mktemp -d 2>/dev/null || mktemp -d -t hkn); trap 'rm -rf "$T"' EXIT
 # no key from this machine may leak into the checks: unset every env var a kit names
 UNSET=$(cat "$KITS"/*/kit.conf | sed -nE 's/^(env|optional)=//p' | tr ' ' '\n' | grep -E '^[A-Z0-9_]+$' | sort -u)
 for v in $UNSET DEMO_RECORD DEMO_REPLAY ANTHROPIC_BASE_URL; do unset "$v"; done
+export PYTHONDONTWRITEBYTECODE=1 # the tests import kit files in place: no __pycache__ in the repo
 newrepo(){ mkdir -p "$1" && (cd "$1" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init); }
 hk(){ (cd "$1" && shift && bash "$HK" "$@" 2>&1); }
 
@@ -137,6 +138,8 @@ miss=; for d in "$KITS"/*/; do k=$(basename "$d"); case $k in _*) continue;; esa
   [ ! -f "$d/client.ts" ] || ! grep -qE '(^|[^A-Za-z])fetch\(' "$d/client.ts" || miss="$miss $k/client.ts(bare fetch)"
   [ ! -f "$d/client.py" ] || ! grep -q 'urllib.request.urlopen(' "$d/client.py" || miss="$miss $k/client.py(bare urlopen)"
 done
+lb=; for k in anthropic aws-bedrock lovable framer keenable verda creem boat; do grep -q '^## Load-bearing in 60 seconds' "$KITS/$k/README.md" || lb="$lb $k"; done
+[ -z "$lb" ] && ok "each Arctic sponsor kit has a 'Load-bearing in 60 seconds' section" || no "Load-bearing in 60 seconds" "missing:$lb"
 [ -z "$miss" ] && ok "every coded kit records and replays (snippets wrap each call; README has the 5-line section)" || no "every coded kit records and replays" "$miss"
 
 echo "# hk env (fixture keys: no value may ever be printed)"
@@ -179,7 +182,7 @@ require('http').createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d
   if (['/', '/plan', '/done'].includes(q.url)) return r.end('<h1>demo</h1>');
   r.statusCode = 404; r.end('not found'); }); }).listen(0, '127.0.0.1', function () { fs.writeFileSync(process.argv[2], String(this.address().port)); });
 EOF
-node "$T/fx.js" "$T/port" & SRV=$!; trap 'kill $SRV 2>/dev/null; rm -rf "$T"' EXIT
+node "$T/fx.js" "$T/port" & SRV=$!; disown $SRV 2>/dev/null; trap 'kill $SRV 2>/dev/null; rm -rf "$T"' EXIT
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/port" ] && break; sleep 0.2; done; PORT=$(cat "$T/port" 2>/dev/null)
 R=$T/replay; mkdir -p "$R/app"; cp "$KITS/anthropic/client.py" "$KITS/_replay/replay.py" "$R/app/"
 pyask='import sys; sys.path.insert(0, "app"); import client; print("ANSWER " + client.ask_claude(sys.argv[1]))'

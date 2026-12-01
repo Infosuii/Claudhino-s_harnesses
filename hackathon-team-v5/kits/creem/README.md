@@ -18,8 +18,12 @@ Checked 2026-12-01 against the official docs (docs.creem.io).
 - Test cards: `4111 1111 1111 1111` succeeds; `4507 9900 0000 0028` is declined. Any future expiry, any CVC.
 - No published rate limits. Webhooks retry 5 times (up to 6 h) and need a 2xx within 15 s.
 
-## Quickest load-bearing use
-Put the paywall on the demo path: the free result is shown, the "Unlock" button calls `createCheckout()`, Creem's page takes a test card, and `success_url` brings the user back to the unlocked feature. That's the commercial line in action, not a logo in the footer.
+## Load-bearing in 60 seconds
+**The one feature: a working paywall, tax handled.** The free result shows; "Unlock" calls `createCheckout()`; Creem's hosted page takes a test card; `success_url` brings the user back unlocked.
+- 0-20 s: show the free result and the locked part.
+- 20-45 s: click Unlock, pay with the test card on Creem's page (VAT added for the country).
+- 45-60 s: back in the app, the feature is unlocked. Pitch line: "Creem is merchant of record, so we sell worldwide from day one."
+That is the commercial line in action, not a logo in the footer.
 
 ## Add it
 `hk kit add creem` copies `client.ts` (`createCheckout()`) and, in a Next.js app, `app/api/creem/route.ts` (POST > `{ url }`; redirect the browser to it).

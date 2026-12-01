@@ -11,15 +11,19 @@ Checked 2026-12-01 against the official docs.
 ## Key
 - `AWS_BEARER_TOKEN_BEDROCK` (required): a Bedrock API key. In the console: Bedrock > API keys > Generate. Long-term keys are for exploring (fine for a hackathon). Short-term keys last up to 12 h.
 - `AWS_REGION` (optional): defaults to `us-east-1`.
-- `BEDROCK_MODEL_ID` (optional): defaults to `global.anthropic.claude-haiku-5-5`. Use an **inference profile** ID (`global.` or `us.`): the bare `anthropic.claude-haiku-5-5` isn't invokable in-region.
+- `BEDROCK_MODEL_ID` (optional): defaults to `global.anthropic.claude-opus-5-5` (Claude Opus 5.5, global profile, 10% cheaper). Use an **inference profile** ID (`global.`, `us.`, `eu.`): the bare `anthropic.claude-opus-5-5` isn't invokable in-region.
 
 ## Free tier and limits (2026-12-01)
 - No free tier for model inference: pay per token (see aws.amazon.com/bedrock/pricing). Hackathon AWS credits cover it.
 - Model access is automatic for current models, but the first call auto-subscribes through AWS Marketplace and can take up to 15 minutes. Make that first call before kickoff.
 - Quotas are per model and region (Service Quotas console). New accounts get low ones.
 
-## Quickest load-bearing use
-Route the product's core reasoning step (classify, plan, extract) through `askBedrock()` and say "running on Bedrock" on the screen that shows the result. With AWS credits as the prize, judges look for Bedrock in the request path, not just an AWS logo.
+## Load-bearing in 60 seconds
+**The one feature: the reasoning step runs inside AWS, on the team's own account.** Route the core decision (classify, plan, extract) through `askBedrock()`.
+- 0-20 s: the user's input goes in; the screen shows "running on Amazon Bedrock (Claude Opus 5.5, eu/us region)".
+- 20-45 s: the structured result drives the next screen (a decision with reasons, a filled form).
+- 45-60 s: one line in the pitch: data stays in our AWS account and region, billed to AWS credits, no extra vendor.
+Judges with AWS credits as the prize look for Bedrock in the request path, not an AWS logo.
 
 ## Add it
 `hk kit add aws-bedrock` copies `client.ts` (`askBedrock(prompt)`) and, in a Next.js app, `app/api/aws-bedrock/route.ts`.

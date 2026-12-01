@@ -16,8 +16,12 @@ Checked 2026-12-01 against the official docs (docs.verda.com). Inference is in *
 - No free tier: pay per token from the project balance. Enabling a model needs at least $1 of balance, the minimum top-up is $20, and inference pauses when the balance runs low. Ask the sponsor for a credit coupon (Billing & settings).
 - Tier 1: 60 requests a minute and 3M tokens a minute per model. 429 means `rate_limit_exceeded`. Failed requests aren't charged.
 
-## Quickest load-bearing use
-Run the product's main model call on Verda (`askVerda()`) and say so in the pitch: "open model, hosted in the EU, no data retention". The judges see the sovereignty or privacy story the idea depends on, not just another chat call.
+## Load-bearing in 60 seconds
+**The one feature: an open model hosted in the EU, with no data retention.** Run the product's main model call on Verda (`askVerda()`).
+- 0-20 s: the user's sensitive input (health, legal, finance) goes in.
+- 20-45 s: the answer comes back, with "open model (kimi-k3-1-pro) on Verda, EU" on the screen.
+- 45-60 s: the pitch line: "your data never leaves the EU and isn't kept", the sovereignty or privacy story the idea depends on.
+Another chat call with no reason to be on Verda is not load-bearing.
 
 ## Add it
 `hk kit add verda` copies `client.ts` (`askVerda(prompt)`) and, in a Next.js app, `app/api/verda/route.ts`.

@@ -25,14 +25,14 @@ def _bearer(n: str) -> dict:
 
 def _probes() -> dict:  # name -> (needed env vars, url, headers, body): the cheapest call that proves the key works
     region, sb, ck = _env("AWS_REGION") or "us-east-1", _env("NEXT_PUBLIC_SUPABASE_URL") or _env("SUPABASE_URL"), _env("CREEM_API_KEY")
-    model = urllib.parse.quote(_env("BEDROCK_MODEL_ID") or "global.anthropic.claude-haiku-5-5", safe="")
-    one_token = {"max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}
+    model = urllib.parse.quote(_env("BEDROCK_MODEL_ID") or "global.anthropic.claude-opus-5-5", safe="")
+    one_token = {"max_tokens": 16, "messages": [{"role": "user", "content": "hi"}]}
     return {
         "anthropic": (["ANTHROPIC_API_KEY"], (_env("ANTHROPIC_BASE_URL") or "https://api.anthropic.com") + "/v1/models?limit=1",
-                      {"x-api-key": _env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01"}, None),
+                      {"x-api-key": _env("ANTHROPIC_API_KEY"), "anthropic-version": "2026-10-21"}, None),
         "aws-bedrock": (["AWS_BEARER_TOKEN_BEDROCK"], f"https://bedrock-runtime.{region}.amazonaws.com/model/{model}/converse",
                         {**_bearer("AWS_BEARER_TOKEN_BEDROCK"), "content-type": "application/json"},
-                        {"messages": [{"role": "user", "content": [{"text": "hi"}]}], "inferenceConfig": {"maxTokens": 1}}),
+                        {"messages": [{"role": "user", "content": [{"text": "hi"}]}], "inferenceConfig": {"maxTokens": 16}}),
         "boat": (["BOAT_API_KEY"], "https://boat.dev/api/v1/me", _bearer("BOAT_API_KEY"), None),
         "creem": (["CREEM_API_KEY"], f"https://{'test-api' if ck.startswith('creem_test_') else 'api'}.creem.io/v1/products/search", {"x-api-key": ck}, None),
         "elevenlabs": (["ELEVENLABS_API_KEY"], "https://api.elevenlabs.io/v1/models", {"xi-api-key": _env("ELEVENLABS_API_KEY")}, None),
@@ -42,7 +42,7 @@ def _probes() -> dict:  # name -> (needed env vars, url, headers, body): the che
                      {"apikey": _env("SUPABASE_SECRET_KEY"), **(_bearer("SUPABASE_SECRET_KEY") if _env("SUPABASE_SECRET_KEY").startswith("eyJ") else {})}, None),
         "vercel": (["AI_GATEWAY_API_KEY"], "https://ai-gateway.vercel.sh/v1/chat/completions",
                    {**_bearer("AI_GATEWAY_API_KEY"), "content-type": "application/json"},
-                   {"model": _env("AI_GATEWAY_MODEL") or "anthropic/claude-haiku-5.5", **one_token}),
+                   {"model": _env("AI_GATEWAY_MODEL") or "anthropic/claude-opus-5.5", **one_token}),
         "verda": (["VERDA_INFERENCE_API_KEY"], "https://inference.verda.com/v1/models", _bearer("VERDA_INFERENCE_API_KEY"), None),
     }
 

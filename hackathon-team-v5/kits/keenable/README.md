@@ -17,8 +17,12 @@ Checked 2026-12-01 against the official docs (docs.keenable.ai).
 - 10 requests per second per organisation, no hourly cap. Keyless: 1,000 an hour and 10 a second per IP.
 - 402 `insufficient_credits` means stop and top up (don't retry). 429 includes `Retry-After`.
 
-## Quickest load-bearing use
-Make search the first step of the core flow: user question > `keenableSearch()` > top 3 results into the model prompt > answer with citations rendered as links. Without the search the answer is stale or made up, and that's what makes it load-bearing.
+## Load-bearing in 60 seconds
+**The one feature: live web search grounding the answer, with sources.** User question > `keenableSearch()` > top 3 results into the model prompt > answer with citations as links.
+- 0-20 s: ask something that happened this week (the model alone can't know it).
+- 20-45 s: the screen shows the 3 sources Keenable found, then the answer citing them.
+- 45-60 s: click a citation: the page is real and says what the answer claims.
+Without the search the answer is stale or made up, and that is what makes it load-bearing.
 
 ## Add it
 `hk kit add keenable` copies `client.ts` (`keenableSearch(query)`) and, in a Next.js app, `app/api/keenable/route.ts`.

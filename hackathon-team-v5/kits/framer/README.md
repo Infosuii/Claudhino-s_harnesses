@@ -18,8 +18,12 @@ Checked 2026-12-01 against the official docs.
 - No rate limits are published. Publishing a site takes a few seconds; don't call it on every keystroke.
 - Custom domains and some CMS limits depend on the site's Framer plan.
 
-## Quickest load-bearing use
-The product's output **is** a Framer page: when a user finishes the core flow, your server writes the result into the CMS and calls `publishFramerSite()`, and the demo opens the freshly published URL. A Framer landing page with nothing driven by your app is decoration.
+## Load-bearing in 60 seconds
+**The one feature: your app publishes a real Framer page.** When a user finishes the core flow, your server writes the result into the Framer CMS and calls `publishFramerSite()`.
+- 0-20 s: the user finishes the flow in your app (a menu, a listing, an event page).
+- 20-45 s: the screen says "publishing to Framer" and the deployment ID appears.
+- 45-60 s: open the freshly published URL: their content, live on a designed site.
+A Framer landing page with nothing driven by your app is decoration.
 
 ## Add it
 `hk kit add framer` copies `client.ts` (`publishFramerSite()`) and, in a Next.js app, `app/api/framer/route.ts` (POST publishes).
