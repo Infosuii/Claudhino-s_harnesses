@@ -12,7 +12,25 @@ printf '%s\n' bhavin > "$T/project/.hackathon/.me"
 printf '%s\n' '2026-12-01T09:00Z' > "$T/project/.hackathon/start"
 printf '%s\n' '2026-12-01T17:00Z' > "$T/project/.hackathon/deadline"
 printf '%s\n' '- Demo slot (minutes of demo + minutes of Q&A): 2.5 + 1' > "$T/project/.hackathon/PLAN.md"
-printf '%s\n' '## Q&A' '1. How does it work?' > "$T/project/.hackathon/PITCH.md"
+cat > "$T/project/.hackathon/PITCH.md" <<'EOF'
+# Pitch: Arctic Relay (2.5 min demo + 1 min Q&A)
+
+## Script
+- 0:00-0:20 Opening: One coordinator is still waiting. <script>alert(3)</script>
+- 0:20-2:30 Live demo: Verify the handoff at the venue.
+
+## Q&A
+1. Q: How does the handoff work? A: The coordinator sees the receipt.
+2. **Q:** What happens offline?
+   **A:** The handoff is queued locally.
+- Route auditing: how we would add it: replay the handoff receipts.
+
+## Commercial line
+Venues pay per event and save time on handoffs.
+
+## Backup video shots
+1. Show the receipt.
+EOF
 touch "$T/project/.hackathon/state/TASKMETA.md"
 cat > "$T/project/.hackathon/state/BOARD.md" <<'EOF'
 | id | owner | status | deps | ref |
@@ -28,6 +46,10 @@ cat > "$T/project/.hackathon/state/LOG.md" <<'EOF'
 10:07 @bhavin DEMO GREEN First pass
 10:08 @bhavin DEMO-VIDEO audit/my demo.mp4 120s voice=yes captions=yes check=PASS
 10:09 @bhavin BLOCKED demo-keys: needs a usable key
+10:09 @naman DEMO-GUARD PASS http://localhost:8000: all clear
+10:10 @naman DEMO-GUARD FAIL http://localhost:8000: sponsor key unavailable
+10:11 @abhi GO intake done at +6m: challenge posted
+10:12 @abhi GO scaffold done at +34m: app shell running
 EOF
 cat > "$T/fixture/bin/hk" <<'EOF'
 #!/usr/bin/env bash
@@ -106,13 +128,16 @@ const post = (args, human) => fetch(base + '/api/do' + (human ? '' : '?t=' + tok
   method: 'POST', headers: { 'Content-Type': 'application/json', ...(human ? headers() : {}) },
   body: JSON.stringify({ args }), signal: AbortSignal.timeout(11000),
 });
-// Run the real score and next-action renderers using text-only DOM operations. A renderer trying to
+// Run the real renderers using text-only DOM operations. A renderer trying to
 // set innerHTML fails this test, and createElement records any unexpected script elements.
-function renderFixtures(page, state, next) {
+function renderFixtures(page, state, next, pitch) {
   class Element {
-    constructor(tag) { this.tag = tag; this.children = []; }
+    constructor(tag) { this.tag = tag; this.children = []; this.dataset = {}; this.classes = {}; }
     set innerHTML(value) { throw new Error('unsafe innerHTML'); }
     setAttribute(key, value) { this[key] = value; }
+    removeAttribute(key) { delete this[key]; }
+    closest() { return this; }
+    get classList() { return { toggle: (key, value) => { this.classes[key] = value; } }; }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; }
   }
@@ -121,22 +146,38 @@ function renderFixtures(page, state, next) {
   const document = { createElement(tag) { tags.push(tag); return new Element(tag); } };
   const helper = page.slice(page.indexOf('const el = '), page.indexOf('let S = '));
   const renderers = page.slice(page.indexOf('// Cockpit panels share'), page.indexOf('let slotSeconds = '));
-  vm.runInNewContext(helper + renderers + '\nchecks.set("next", next); renderNext(state); renderScores(state.cockpit.scores);',
-    { $, document, next, state, S: state, wall: false });
-  return { nodes, tags };
+  const studioStart = page.indexOf('// ---- Pitch kit and local rehearsal state');
+  const studio = page.slice(studioStart, page.indexOf('\nif (cockpitMarkup) {', studioStart));
+  const data = vm.runInNewContext(helper + renderers + studio +
+    'checks.set("next", next); renderNext(state); renderScores(state.cockpit.scores);' +
+    'renderDemoHealth(state); renderFastLane(state.cockpit.go); renderCockpitTime(state);' +
+    'pitchFile = pitch.text ? { status: "ready", data: parsePitch(pitch.text) } : { status: pitch.status, data: null }; renderStudio();' +
+    'if (pitchFile.data) {' +
+    '  studioRun.ms = [21200, 21800]; studioRun.finished = true; renderStudioScript();' +
+    '  const round = createDrill(pitchFile.data.cards, { shaky: [], last: null }, false, () => 0);' +
+    '  for (let i = 0; i < round.order.length; i++) { round.revealed = true; recordDrill(round, i !== 0); }' +
+    '  const retry = createDrill(pitchFile.data.cards, round.progress, false, () => 0);' +
+    '  drill = retry; studioTab = "drill"; renderStudio();' +
+    '  ({ kit: pitchFile.data, round, retry, levels: [clockLevel(18000, 20), clockLevel(20001, 20)] });' +
+    '}',
+  { $, document, next, state, pitch, S: state, wall: false, performance: { now: () => 40000 },
+    hm: at => new Date(at).toISOString().slice(11, 16), dur: m => m + 'm' });
+  return { nodes, tags, data };
 }
+const pitchUrl = '/api/cockpit/pitch-file';
 async function offMode(label) {
   const page = await (await get('/')).text(), state = await (await get('/api/state')).json();
   check(page.includes('id="settings"') && page.includes('id="orchBar"') &&
-    !page.includes('id="cockpitNext"') && !page.includes('id="wallToggle"') && !state.cockpit &&
-    (await get('/api/cockpit/next')).status === 404, label);
+    !page.includes('id="cockpitNext"') && !page.includes('id="wallToggle"') && !page.includes('id="pitchStudio"') &&
+    !page.includes('id="cockpitGo"') && !state.cockpit && (await get('/api/cockpit/next')).status === 404 &&
+    (await get(pitchUrl)).status === 404, label);
 }
 async function main() {
   await start();
   const page = await (await get('/')).text();
   check(['Next action', 'Time left', 'Health', 'Scores', 'Demo and pitch', 'Team', 'Projector mode', 'Settings']
     .every(label => page.includes('>' + label)), 'page contains the cockpit panels and existing Settings');
-  check((await fetch(base + '/api/cockpit/team')).status === 401 &&
+  check((await fetch(base + pitchUrl)).status === 401 && (await fetch(base + '/api/cockpit/team')).status === 401 &&
     (await fetch(base + '/')).status === 401, 'cockpit data and page still require the token');
   check(await foreignHost() === 403, 'foreign Host is refused');
   const clock = await (await post(['clock'], true)).json();
@@ -147,16 +188,49 @@ async function main() {
     !fs.existsSync(path.join(root, 'unexpected-write')), 'existing configuration write requires the dashboard human path');
 
   const rawNext = await (await get('/api/cockpit/next')).text(), next = JSON.parse(rawNext);
+  const rawPitch = await (await get(pitchUrl)).text(), kitFile = JSON.parse(rawPitch);
   const state = await (await get('/api/state')).json(), c = state.cockpit;
-  const { nodes, tags } = renderFixtures(page, state, next);
+  state.now = state.clock.deadline - 25 * 60000;
+  const { nodes, tags, data } = renderFixtures(page, state, next, kitFile);
   const cards = nodes.get('scores').children, scoreText = JSON.stringify(cards);
   check(cards.length === 3 && cards.every(card => card.tag === 'article') && scoreText.includes('4.2/5') &&
     scoreText.includes('+0.7 vs previous') && scoreText.includes('proof of scale') && scoreText.includes('63 → 86/100') &&
     scoreText.includes('DISTINCT'), 'judge, polish and originality fixtures render as score cards and trends');
   check(!rawNext.includes('<script>') && nodes.get('nextDetail').textContent.includes('<script>') &&
     scoreText.includes('<script>') && !tags.includes('script'), 'board and command markup render as escaped text');
-  check(c.demo.firstGreen.t === '10:07' && c.demo.recorded && c.demo.qa && c.demo.slotSeconds === 150 &&
+  check(c.demo.firstGreen.t === '10:07' && c.demo.recorded && data.kit.hasQA && c.demo.slotSeconds === 150 &&
     c.blocked[0].id === 'demo-keys' && c.lastEvent['@bhavin'].t === '10:09', 'demo, pitch, blocked claims and last events come from the board');
+  check(nodes.get('studioSectionTitle').textContent === 'Opening' && nodes.get('studioSectionTarget').textContent === '0:20 target' &&
+    nodes.get('studioTotalTarget').textContent === '2:30 target' && JSON.stringify(nodes.get('studioCues')).includes('2:10'),
+    'studio renders each script section and its target time');
+  check(data.levels.join(',') === 'near,over' && nodes.get('studioSummaryTotal').textContent.includes('0:43 of 2:30') &&
+    JSON.stringify(nodes.get('studioResults')).includes('0:01 over') && JSON.stringify(nodes.get('studioResults')).includes('under'),
+    'studio reports total and section times with amber and red thresholds');
+  check(data.kit.cards.length === 3 && data.kit.cards[0].answer.includes('receipt') &&
+    data.kit.cards[1].answer.includes('queued locally') && data.kit.cards[2].question === 'How would you add Route auditing?' &&
+    nodes.get('drillProgress').textContent.includes('67% ready') && data.retry.order.length === 1 &&
+    nodes.get('drillQuestion').textContent === data.retry.order[0].question, 'Q&A renders shuffled cards and carries shaky answers into the next pass');
+  check(!rawPitch.includes('<script>') && nodes.get('studioSectionText').textContent.includes('<script>') &&
+    !tags.includes('script'), 'pitch markup is escaped as text');
+  check(JSON.stringify(nodes.get('demoHealth')).includes('Demo health FAIL') && JSON.stringify(nodes.get('demoHealth')).includes('10:10') &&
+    JSON.stringify(nodes.get('demoHealth')).includes('sponsor key unavailable') && nodes.get('goStrip').children.length === 6 &&
+    JSON.stringify(nodes.get('goStrip')).includes('+34m') && nodes.get('ribbon').classes['rehearsal-overdue'],
+    'latest demo guard, fast lane phases and the overdue rehearsal marker render');
+  const infoPath = encodeURIComponent('state/LOG.md');
+  check((await get(pitchUrl + '?path=' + infoPath)).status === 404 &&
+    (await get(pitchUrl + '/' + infoPath)).status === 404, 'pitch endpoint refuses alternate paths');
+  const pitchPath = path.join(h, 'PITCH.md');
+  fs.renameSync(pitchPath, pitchPath + '.saved');
+  const missing = await get(pitchUrl);
+  const emptyState = { ...state, cockpit: { ...c, demoGuard: null } };
+  const empty = renderFixtures(page, emptyState, next, await missing.json()).nodes;
+  check(missing.status === 404 && empty.get('studioStatus').textContent === 'Run /hackathon:pitch' &&
+    empty.get('studioBody').hidden && empty.get('studioTabs').hidden &&
+    JSON.stringify(empty.get('demoHealth')).includes('hk demo-guard'), 'missing pitch and demo guard have actionable fallbacks');
+  fs.symlinkSync(path.join(h, 'state', 'LOG.md'), pitchPath);
+  check((await get(pitchUrl)).status === 403, 'pitch endpoint refuses a symlink to another file');
+  fs.unlinkSync(pitchPath);
+  fs.renameSync(pitchPath + '.saved', pitchPath);
   check((await post(['demo', 'rehearsed'], false)).status === 400 &&
     (await (await post(['demo', 'rehearsed'], true)).json()).code === 0 &&
     (await (await get('/api/state')).json()).cockpit.demo.rehearsals === 1, 'rehearsal logs through the dashboard human path');

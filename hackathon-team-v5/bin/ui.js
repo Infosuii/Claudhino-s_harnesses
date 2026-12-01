@@ -17,6 +17,7 @@ const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); retu
 const ROOT = path.resolve(opt('--root') || process.env.HK_ROOT || process.cwd());
 const HK = opt('--hk') || path.join(__dirname, 'hk');
 const H = path.join(ROOT, '.hackathon'), WT = path.join(H, 'state'), UIF = path.join(H, '.ui');
+const PITCH_FILE = path.join(H, 'PITCH.md'), PITCH_LIMIT = 256 * 1024;
 const GCONF = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'hackathon-harness');
 const TOKEN = crypto.randomBytes(18).toString('hex');
 const rd = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
@@ -122,9 +123,17 @@ function settingsView(cfg) {
   return { profile: (cfg.profile && cfg.profile !== '-') ? cfg.profile : 'sprint', profiles, items };
 }
 
+function pitchRevision() {
+  try {
+    const st = fs.lstatSync(PITCH_FILE);
+    return [st.ino, st.size, st.mtimeMs, st.ctimeMs].join(':');
+  } catch { return ''; }
+}
+
 function cockpitView(log, plan, demos, tasks, clock) {
   const scores = { judge: [], polish: [], originality: [] }, lastEvent = new Map(), blockReasons = new Map();
-  let recorded = false, rehearsals = 0;
+  const go = {};
+  let recorded = false, videoCheckFailed = false, rehearsals = 0, demoGuard = null;
   for (const l of log) {
     lastEvent.set(l.who, { at: l.at, t: l.t, body: l.body.slice(0, 160) });
     let m;
@@ -136,9 +145,16 @@ function cockpitView(log, plan, demos, tasks, clock) {
       scores.originality.push({ verdict: m[1], idea: m[2], overlap: m[3] });
     if (l.verb === 'BLOCKED' && (m = l.text.match(/^([^\s:]+)[:\s]*(.*)$/)) && m[2])
       blockReasons.set(m[1], m[2].slice(0, 200));
-    if ((l.verb === 'DEMO' && /^RECORDED\s+\S/.test(l.text)) ||
-        (l.verb === 'DEMO-VIDEO' && /^.+ \d+(?:\.\d+)?s voice=(?:yes|no) captions=(?:yes|no) check=PASS$/.test(l.text))) recorded = true;
+    if (l.verb === 'DEMO' && /^RECORDED\s+\S/.test(l.text)) { recorded = true; videoCheckFailed = false; }
+    if (l.verb === 'DEMO-VIDEO' && (m = l.text.match(/^.+ \d+(?:\.\d+)?s voice=(?:yes|no) captions=(?:yes|no) check=(PASS|FAIL)$/))) {
+      videoCheckFailed = m[1] === 'FAIL';
+      if (!videoCheckFailed) recorded = true;
+    }
     if (l.verb === 'DEMO' && /^REHEARSED(?:\s|$)/.test(l.text)) rehearsals++;
+    if (l.verb === 'DEMO-GUARD' && (m = l.text.match(/^(PASS|FAIL) (\S+):\s+(.+)$/)))
+      demoGuard = { verdict: m[1], check: m[3].slice(0, 240), at: l.at, t: l.t };
+    if (l.verb === 'GO' && (m = l.text.match(/^(intake|ideas|plan|design|scaffold|ready) done at \+(\d+)m:\s+(.+)$/)) && Number.isSafeInteger(+m[2]))
+      go[m[1]] = { minutes: +m[2], detail: m[3].slice(0, 160) };
   }
   const green = demos.find(d => /^GREEN\b/.test(d.text));
   const pitch = (plan.match(/^- *One-line pitch[^:\r\n]*:\s*([^\r\n]+)/m) || [])[1]?.trim().slice(0, 200) || '';
@@ -154,10 +170,11 @@ function cockpitView(log, plan, demos, tasks, clock) {
     pitch,
     polishAt: clock.polishAt, freezeAt: clock.freezeAt,
     scores: Object.fromEntries(Object.entries(scores).map(([k, v]) => [k, v.slice(-2)])),
+    demoGuard, go, pitchRevision: pitchRevision(),
     lastEvent: Object.fromEntries(lastEvent), blocked,
     kit: kitExists(),
     demo: { slotSeconds: seconds > 0 && seconds <= 3600 ? seconds : 180, firstGreen: green ? { at: green.at, t: green.t } : null,
-      recorded, rehearsals, qa: /^## Q&A[ \t]*\r?$/m.test(rd(path.join(H, 'PITCH.md'))) },
+      recorded, videoCheckFailed, rehearsals },
   };
 }
 
@@ -446,7 +463,35 @@ let idleSince = Date.now();
 // ---------- http ----------
 const PAGE = path.join(__dirname, 'ui.html');
 const send = (res, code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(body); };
+const sendData = (res, code, value) => send(res, code, 'application/json',
+  JSON.stringify(value).replace(/[<>&]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
 const eq = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+async function readPitchFile(res) {
+  let file;
+  try {
+    const root = await fs.promises.realpath(ROOT);
+    const dir = path.join(root, '.hackathon');
+    if (await fs.promises.realpath(H) !== dir) return sendData(res, 403, { status: 'unavailable' });
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+    file = await fs.promises.open(path.join(dir, 'PITCH.md'), flags);
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > PITCH_LIMIT) return sendData(res, 422, { status: 'unavailable' });
+    const bytes = Buffer.alloc(stat.size + 1);
+    let used = 0;
+    while (used < bytes.length) {
+      const { bytesRead } = await file.read(bytes, used, bytes.length - used, used);
+      if (!bytesRead) break;
+      used += bytesRead;
+    }
+    if (used !== stat.size) return sendData(res, 503, { status: 'unavailable' });
+    return sendData(res, 200, { text: bytes.toString('utf8', 0, used) });
+  } catch (err) {
+    if (err.code === 'ENOENT') return sendData(res, 404, { status: 'missing' });
+    return sendData(res, err.code === 'ELOOP' ? 403 : 503, { status: 'unavailable' });
+  } finally {
+    if (file) await file.close().catch(() => {});
+  }
+}
 function readySwitch() {
   const pending = updateCockpitSwitch();
   // A broken config command must not hold up the page. MODE.md is already available while hk starts.
@@ -470,14 +515,19 @@ const server = http.createServer(async (req, res) => {
     await readySwitch();
     return send(res, 200, 'application/json', JSON.stringify(state()));
   }
+  if (req.method === 'GET' && u.pathname === '/api/cockpit/pitch-file') {
+    await readySwitch();
+    if (!cockpitEnabled() || [...u.searchParams.keys()].some(key => key !== 't'))
+      return sendData(res, 404, { status: 'unavailable' });
+    await readPitchFile(res);
+    return;
+  }
   if (req.method === 'GET' && u.pathname.startsWith('/api/cockpit/')) {
     await readySwitch();
     const key = u.pathname.slice('/api/cockpit/'.length);
     if (!cockpitEnabled() || !Object.prototype.hasOwnProperty.call(CHECKS, key) || (key === 'kit' && !kitExists()))
       return send(res, 404, 'text/plain', 'not found');
-    const result = await cockpitCheck(key);
-    const json = JSON.stringify(result).replace(/[<>&]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-    return send(res, 200, 'application/json', json);
+    return sendData(res, 200, await cockpitCheck(key));
   }
   if (req.method === 'GET' && u.pathname === '/api/events') {
     await readySwitch();

@@ -330,7 +330,7 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
 .score-main { font: 500 25px/1.16 var(--design-font-display); margin: 2px 0; }
 .score-trend { color: var(--design-accent); font-size: 12px; margin-left: 7px; }
 .score .note { display: block; }
-.wall .grid > :not(.c-next, .c-time, .c-team), .wall .tools > :not(#wallToggle), .wall #brand, .wall #said { display: none !important; }
+.wall .grid > :not(.c-next, .c-time, .c-team, .c-studio), .wall .tools > :not(#wallToggle, #studioToggle), .wall #brand, .wall #said { display: none !important; }
 .wall { max-width: 1800px; padding: 24px clamp(16px, 2.6vw, 50px); }
 .wall .grid { gap: 16px; }
 .wall .card { padding: 19px 22px; }
@@ -345,12 +345,62 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
 .wall .team-cockpit > div { font-size: clamp(20px, 2vw, 34px); padding: 8px 0; border-top: 1px solid var(--design-border); }
 .wall .team-cockpit .last-event { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
 .wall .pitch { font-size: clamp(18px, 1.25vw, 24px); }
+.cockpit .c-go { grid-column: span 12; padding: 11px 16px; }
+.go-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px 10px; margin: 0; padding: 0; list-style: none; }
+.go-strip li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; border-left: 2px solid var(--design-border); padding-left: 8px; color: var(--design-text-muted); }
+.go-strip li[data-done] { border-color: var(--design-accent); color: var(--design-text); }
+.demo-health { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; margin-top: 10px; color: var(--design-text-muted); overflow-wrap: anywhere; }
+.demo-health .badge { margin: 0; font-size: inherit; font-weight: 650; padding: 1px 8px; }
+.demo-health .is-pass { color: #206134; border-color: currentColor; }
+:root[data-theme="dark"] .demo-health .is-pass { color: #A6E3A1; }
+:root[data-theme="larp"] .demo-health .is-pass { color: var(--design-accent); }
+.demo-health .is-fail { color: var(--design-danger); border-color: currentColor; }
+.wall-ribbon i { position: absolute; top: -2px; width: 7px; height: 10px; margin-left: -3px; border: 1px solid var(--design-surface); border-radius: 2px; background: var(--design-accent-mid); }
+.c-time.rehearsal-overdue .wall-ribbon :is(span, b, i) { background: var(--design-ochre); }
+.milestones li.rehearsal-overdue { border-color: var(--design-ochre); background: var(--design-sand); }
+.wall .demo-health { font-size: clamp(15px, 1.25vw, 23px); }
+
+.studio-open .grid > :not(.c-studio), .studio-open .tools > :not(#studioToggle, #wallToggle, #theme, #conn) { display: none !important; }
+.cockpit .c-studio { grid-column: span 12; padding: clamp(16px, 2.5vw, 38px); }
+.studio-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px 24px; margin-bottom: 18px; }
+.studio-head h2 { font: 500 clamp(30px, 3.6vw, 52px)/1.06 var(--design-font-display); }
+.studio-head p { margin-top: 5px; color: var(--design-text-muted); }
+.studio-toolbar, .studio-actions, .studio-overview { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.studio-toolbar button[aria-pressed="true"] { background: var(--design-accent-soft); border-color: var(--design-accent); }
+.studio-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 27%); gap: 22px; align-items: start; }
+.studio-stage { min-width: 0; padding: clamp(14px, 2vw, 28px); border: 1px solid var(--design-border); border-radius: var(--design-radius-panel); }
+.studio-stage h3 { font: 500 clamp(25px, 3vw, 43px)/1.13 var(--design-font-display); overflow-wrap: anywhere; }
+.studio-stage .reader { margin: 12px 0 24px; font: 400 clamp(22px, 2.5vw, 38px)/1.42 var(--design-font-display); max-width: 48ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-stage .note, .studio-footnote { color: var(--design-text-muted); }
+.studio-actions { margin-top: 16px; }
+.studio-overview { margin-bottom: 14px; align-items: stretch; }
+.studio-clock { min-width: 9em; border-left: 3px solid var(--design-accent); padding: 5px 10px; background: var(--design-surface-2); }
+.studio-clock strong { display: block; font: 500 clamp(22px, 2.5vw, 34px)/1.18 var(--design-font-display); font-variant-numeric: tabular-nums; }
+.studio-clock small, .studio-clock span { display: block; color: var(--design-text-muted); }
+.studio-clock[data-level="near"] { border-color: var(--design-ochre); background: var(--design-sand); }
+.studio-clock[data-level="over"] { border-color: var(--design-danger); background: var(--design-danger-bg); }
+.studio-cues, .studio-results { padding: 0; list-style: none; margin: 8px 0 0; }
+.studio-cues li, .studio-results li { border-top: 1px solid var(--design-border); padding: 8px 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; overflow-wrap: anywhere; }
+.studio-cues li[aria-current] { color: var(--design-accent); font-weight: 650; }
+.studio-results li[data-level="over"] { color: var(--design-danger); }
+.studio-aside h3 { font-size: 14px; margin: 10px 0 5px; }
+.studio-aside p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.studio-aside .material { border-top: 1px solid var(--design-border); margin-top: 14px; padding-top: 4px; }
+.studio-footnote { margin-top: 12px; font-size: 13px; }
+.studio-answer { border-left: 3px solid var(--design-accent); background: var(--design-surface-2); padding: 12px 14px; margin-top: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-answer h4 { margin: 0 0 5px; }
+.wall .studio-stage .reader { font-size: clamp(25px, 3.25vw, 58px); }
+.wall .studio-stage :is(button, .studio-footnote, .studio-clock span, .studio-clock small), .wall .studio-aside { font-size: clamp(15px, 1.25vw, 22px); }
+.wall .studio-stage :is(.studio-results, .studio-answer, .note) { font-size: clamp(16px, 1.4vw, 26px); }
+.wall .studio-aside h3 { font-size: 1em; }
 @media (max-width: 980px) {
   .cockpit :is(.c-next, .c-time, .c-team, .c-health, .c-demo-pitch) { grid-column: span 6; }
   .wall .c-team, .cockpit .c-demo-pitch { grid-column: span 12; }
 }
 @media (max-width: 720px) {
   .score-grid, .wall .team-cockpit { grid-template-columns: 1fr; }
+  .studio-grid { grid-template-columns: minmax(0, 1fr); }
+  .go-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>
 <!-- /cockpit -->
@@ -368,6 +418,7 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
     <button id="theme" class="plain">Dark</button>
 <!-- cockpit -->
     <button id="wallToggle" type="button" aria-pressed="false">Projector mode</button>
+    <button id="studioToggle" type="button" aria-pressed="false" aria-controls="pitchStudio" disabled>Pitch studio</button>
 <!-- /cockpit -->
   </div>
 </header>
@@ -378,6 +429,7 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
     <h2 id="h-next">Next action <code>hk next</code></h2>
     <p class="next-main" id="nextMain" role="status">Reading the board…</p>
     <p class="next-detail" id="nextDetail" hidden></p>
+    <div class="demo-health" id="demoHealth" hidden></div>
     <div class="next-warning" id="nextWarning" hidden><p id="warningText"></p></div>
   </section>
 <!-- /cockpit -->
@@ -386,6 +438,74 @@ dialog.drawer::backdrop { background: rgba(20, 20, 19, .18); }
     <p class="big" id="left"></p>
     <div id="ribbon"></div>
   </section>
+
+<!-- cockpit -->
+  <section class="card c-go" id="cockpitGo" aria-labelledby="h-go">
+    <h2 id="h-go">Fast lane</h2>
+    <ol id="goStrip" class="go-strip"></ol>
+  </section>
+
+  <section class="card c-studio" id="pitchStudio" aria-labelledby="h-studio" hidden>
+    <header class="studio-head">
+      <div><h2 id="h-studio" tabindex="-1">Pitch studio</h2><p id="studioMeta" hidden></p></div>
+      <div id="studioTabs" class="studio-toolbar" role="group" aria-label="Practice mode" hidden>
+        <button id="studioScriptTab" type="button" aria-pressed="true" aria-controls="studioScript">Teleprompter</button>
+        <button id="studioDrillTab" type="button" aria-pressed="false" aria-controls="studioDrill">Q&amp;A drill</button>
+      </div>
+    </header>
+    <p id="studioStatus" class="note" role="status"></p>
+    <div id="studioBody" class="studio-grid" hidden>
+      <div>
+        <section id="studioScript" class="studio-stage" aria-label="Teleprompter">
+          <p id="studioScriptHint" class="note" hidden>Add timed sections in PITCH.md or run /hackathon:pitch.</p>
+          <div id="studioPrompt" hidden>
+            <div class="studio-overview">
+              <div id="studioSectionClock" class="studio-clock"><span>Section</span><strong id="studioSectionTime"></strong><small id="studioSectionTarget"></small></div>
+              <div id="studioTotalClock" class="studio-clock"><span>Total</span><strong id="studioTotalTime"></strong><small id="studioTotalTarget"></small></div>
+            </div>
+            <p id="studioPosition" class="note"></p>
+            <h3 id="studioSectionTitle"></h3>
+            <p id="studioSectionText" class="reader"></p>
+            <div class="studio-actions">
+              <button id="studioTimerToggle" class="primary" type="button">Start</button>
+              <button id="studioPrev" type="button">Previous section</button>
+              <button id="studioNext" type="button">Next section</button>
+              <button id="studioFinish" type="button">End rehearsal</button>
+            </div>
+            <p class="studio-footnote">Space starts or pauses · ← → change section · Esc ends</p>
+          </div>
+          <div id="studioSummary" hidden>
+            <h3 id="studioSummaryTitle" tabindex="-1">Rehearsal summary</h3>
+            <p class="note" id="studioSummaryTotal"></p>
+            <ul id="studioResults" class="studio-results"></ul>
+            <div class="studio-actions">
+              <button id="studioLog" class="primary" type="button">Log rehearsal</button>
+              <button id="studioAgain" type="button">Rehearse again</button>
+            </div>
+            <p id="studioLogNote" class="studio-footnote" role="status"></p>
+          </div>
+        </section>
+        <section id="studioDrill" class="studio-stage" aria-label="Q&amp;A drill" hidden>
+          <p class="note" id="drillProgress"></p>
+          <h3 id="drillQuestion"></h3>
+          <div id="drillAnswer" class="studio-answer" hidden><h4>Answer</h4><p id="drillAnswerText"></p></div>
+          <div class="studio-actions">
+            <button id="drillFlip" class="primary" type="button">Reveal answer</button>
+            <button id="drillNailed" class="primary" type="button">Nailed</button>
+            <button id="drillShaky" type="button">Shaky</button>
+            <button id="drillRetry" class="primary" type="button">Retry shaky</button>
+            <button id="drillAll" type="button">Practice all</button>
+          </div>
+        </section>
+      </div>
+      <aside class="studio-aside" aria-label="Pitch notes">
+        <div id="studioCueList"><h3>Script timings</h3><ol id="studioCues" class="studio-cues"></ol></div>
+        <div class="material"><h3>Commercial line</h3><p id="studioCommercial"></p></div>
+        <div class="material"><h3>Backup video</h3><p id="studioBackup"></p></div>
+      </aside>
+    </div>
+  </section>
+<!-- /cockpit -->
 
   <section class="card c-prog" aria-labelledby="h-prog">
     <h2 id="h-prog">Progress <small id="total"></small></h2>
@@ -530,6 +650,7 @@ const el = (tag, props, ...kids) => { const e = document.createElement(tag); if 
 let S = null, tab = 'log', flt = 'all', sel = '', hoId = '', busy = false, live = false, hoverUsage = '';
 const cockpitMarkup = !!$('cockpitNext');
 let cockpit = cockpitMarkup, wall = cockpit && new URLSearchParams(location.search).get('view') === 'wall';
+let studioOpen = false;
 const svg = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
 const dur = m => m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
@@ -579,9 +700,10 @@ function renderTop(s) {
   const c = s.clock; document.body.className = 'phase-' + c.phase;
   document.body.classList.toggle('cockpit', cockpit);
   document.body.classList.toggle('wall', wall);
+  document.body.classList.toggle('studio-open', cockpit && studioOpen);
   document.title = (c.minsLeft !== null && c.minsLeft > 0 ? dur(c.minsLeft) + ' left, ' : '') + s.project + ' | Claudhino';
   if (cockpit) return renderCockpitTime(s);
-  $('ribbon').closest('section').classList.remove('is-stopped');
+  $('ribbon').closest('section').classList.remove('is-stopped', 'rehearsal-overdue');
   const words = { build: 'building', polish: 'finish what is open, then polish', freeze: 'feature freeze: demo bugs, README, submission', over: 'the deadline has passed: only submit', none: '' };
   const l = $('left'); l.textContent = '';
   if (c.minsLeft === null) l.append(el('small', { style: 'margin:0' }, 'No deadline set'));
@@ -814,7 +936,10 @@ function renderModes(s) {
     for (const x of s.guard.slice().reverse()) g.append(el('li', null, el('time', null, x.at ? hm(x.at) : ''), el('span', { class: 'verb' }, x.decision === 'deny' ? 'refused' : 'asked'), x.what)); }
 }
 function render(s) {
-  S = s; setCockpit(!!s.cockpit); renderTop(s); renderConn(s); renderTeam(s);
+  S = s; setCockpit(!!s.cockpit); renderTop(s); renderConn(s);
+  if (cockpit) loadPitchFile(s);
+  if (studioOpen) { renderStudioMeta(s); return; }
+  renderTeam(s);
   if (cockpit) { renderCockpitPanels(s); loadCockpitChecks(); }
   if (wall) return;
   const n = renderProgress(s); renderNeeds(s); const list = renderQueue(s, n);
@@ -850,7 +975,7 @@ $('say').onsubmit = async e => { e.preventDefault(); const k = $('sayKind').valu
   const a = k === 'ask' ? ['log', 'ASK ' + to + ': ' + t] : k === 'note' ? ['note', to + ' ' + t] : [k, t];
   const r = await hk(a, { btn: e.submitter, doing: 'Posting' }); if (r && r.code !== 1) $('sayText').value = ''; };
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; for (const x of document.querySelectorAll('[data-tab]')) x.setAttribute('aria-pressed', String(x === b)); if (S) renderFeed(S); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('handoff').hidden) { $('handoff').hidden = true; hoId = ''; } else if (!$('add').hidden) $('add').hidden = true; } });
+document.addEventListener('keydown', e => { if (!studioOpen && e.key === 'Escape') { if (!$('handoff').hidden) { $('handoff').hidden = true; hoId = ''; } else if (!$('add').hidden) $('add').hidden = true; } });
 // Two looks, switched from the top bar: light and dark. A third, "larp" (the page as a terminal), is switched on and off in the
 // settings, which open when you click the name.
 const stored = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
@@ -1053,6 +1178,8 @@ function renderNext(s) {
 
 function renderCockpitTime(s) {
   const c = s.cockpit, end = s.clock.deadline, stopped = featureStop(s), r = $('ribbon'), l = $('left');
+  const rehearsalAt = end === null ? null : Math.min(end, Math.max(end - 3600000, end - (c.freezeAt - 1) * 60000));
+  const overdue = end !== null && s.now >= end - 3600000 && !c.demo.rehearsals;
   $('tz').textContent = 'Local times';
   l.replaceChildren();
   if (end === null) l.append(el('small', { style: 'margin:0' }, 'No deadline set'));
@@ -1064,26 +1191,55 @@ function renderCockpitTime(s) {
   r.className = ''; r.removeAttribute('role'); r.removeAttribute('aria-label');
   r.replaceChildren();
   r.closest('section').classList.toggle('is-stopped', stopped);
+  r.closest('section').classList.toggle('rehearsal-overdue', overdue);
   const milestones = [];
   if (s.modes.profile === 'qualifier' || c.start !== null) {
     milestones.push(['Idea lock (+1h)', c.start === null ? null : c.start + 36e5],
       ['Vertical slice (+3h)', c.start === null ? null : c.start + 3 * 36e5]);
   }
-  if (end !== null) milestones.push(['Polish', end - c.polishAt * 60000], ['Feature stop / freeze', end - c.freezeAt * 60000], ['Demo / deadline', end]);
+  if (end !== null) milestones.push(['Polish', end - c.polishAt * 60000], ['Feature stop / freeze', end - c.freezeAt * 60000],
+    ['Pitch rehearsal', rehearsalAt], ['Demo / deadline', end]);
   if (end !== null) {
     const start = Math.min(c.start ?? s.clock.start ?? end - 24 * 36e5, end - (Math.max(c.polishAt, c.freezeAt) + 60) * 60000);
-    const pos = Math.max(0, Math.min(100, (s.now - start) * 100 / (end - start)));
-    r.append(el('div', { class: 'wall-ribbon', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pos + '%' }), el('b', { style: 'left:' + pos + '%' })));
+    const pos = at => Math.max(0, Math.min(100, (at - start) * 100 / (end - start))) + '%';
+    r.append(el('div', { class: 'wall-ribbon', 'aria-hidden': 'true' }, el('span', { style: 'width:' + pos(s.now) }),
+      el('i', { style: 'left:' + pos(rehearsalAt), title: 'Pitch rehearsal' }), el('b', { style: 'left:' + pos(s.now) })));
   }
   milestones.sort((a, b) => (a[1] ?? -Infinity) - (b[1] ?? -Infinity));
   const current = s.now < (end ?? Infinity) ? milestones.filter(([, at]) => at !== null && at <= s.now).at(-1) : null;
   if (milestones.length) r.append(el('ol', { class: 'milestones' }, ...milestones.map(m => {
     const [label, at] = m, when = at === null ? 'Set .hackathon/start' : hm(at) + (new Date(at).toDateString() === new Date(s.now).toDateString() ? '' : ' ' + new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
-    const status = m === current ? 'Now' : at === null ? '' : s.now < at ? 'Upcoming' : 'Past';
-    return el('li', { class: status === 'Now' ? 'due' : status.toLowerCase() }, el('strong', null, label), el('span', null, when + (status ? ' · ' + status : '')));
+    const rehearsal = label === 'Pitch rehearsal';
+    const status = rehearsal && c.demo.rehearsals ? 'Logged' : rehearsal && overdue ? 'Rehearse now' :
+      m === current ? 'Now' : at === null ? '' : s.now < at ? 'Upcoming' : 'Past';
+    const cls = rehearsal && overdue ? 'rehearsal-overdue' : status === 'Now' ? 'due' : status.toLowerCase();
+    return el('li', { class: cls }, el('strong', null, label), el('span', null, when + (status ? ' · ' + status : '')));
   })));
   if (end === null) r.append(el('p', { class: 'note' }, 'Set .hackathon/deadline to your event deadline.'));
   if (stopped) r.append(el('p', { class: 'hard-stop' }, HARD_STOP));
+}
+
+function renderDemoHealth(s) {
+  const box = $('demoHealth'), guard = s.cockpit.demoGuard, deadline = s.clock.deadline;
+  box.replaceChildren();
+  const due = deadline !== null && s.now >= deadline - 30 * 60000;
+  box.hidden = !guard && !due;
+  if (!guard) {
+    if (due) box.append('Run ', el('code', null, 'hk demo-guard'), ' before you pitch');
+    return;
+  }
+  const when = guard.at === null ? guard.t + ' UTC' : hm(guard.at);
+  box.append(el('span', { class: 'badge is-' + guard.verdict.toLowerCase() }, 'Demo health ' + guard.verdict),
+    el('time', { datetime: guard.at === null ? undefined : new Date(guard.at).toISOString() }, when),
+    el('span', null, guard.check));
+}
+
+function renderFastLane(go) {
+  $('goStrip').replaceChildren(...['intake', 'ideas', 'plan', 'design', 'scaffold', 'ready'].map(phase => {
+    const done = go[phase], label = phase[0].toUpperCase() + phase.slice(1);
+    return el('li', { 'data-done': done ? '' : undefined, title: done?.detail },
+      el('strong', null, label), el('span', null, done ? '+' + done.minutes + 'm' : 'Pending'));
+  }));
 }
 
 function renderCockpitTeam(s) {
@@ -1187,23 +1343,29 @@ function renderPitch(s) {
     row('First DEMO GREEN', greenAt || 'Pending', !!greenAt),
     row('Backup video', d.recorded ? 'Recorded' : 'Pending', d.recorded),
     row('Rehearsals', d.rehearsals ? String(d.rehearsals) + ' logged' : 'Pending', d.rehearsals > 0),
-    row('Q&A sheet', d.qa ? 'Present' : 'Missing', d.qa),
+    row('Q&A sheet', pitchFile.status === 'loading' ? 'Checking…' : pitchFile.status === 'unavailable' ? 'Unavailable' :
+      pitchFile.data?.hasQA ? 'Present' : 'Missing', !!pitchFile.data?.hasQA),
     row('Pitch gate', status, status === 'OK', status === 'FIX' ? gate.out : status === 'Unavailable' ? 'Try hk pitch-check in your terminal.' : ''));
 }
 
 function renderCockpitPanels(s) {
   renderNext(s);
+  renderDemoHealth(s);
   if (wall) return;
   if ($('healthChecks').children.length !== healthKeys().length) renderHealth();
+  renderFastLane(s.cockpit.go);
   renderScores(s.cockpit.scores);
   renderPitch(s);
 }
 function setCockpit(enabled) {
   if (!cockpitMarkup) return;
   cockpit = enabled;
+  if (!enabled && studioOpen) hideStudio();
   wall = enabled && new URLSearchParams(location.search).get('view') === 'wall';
   const toggle = $('wallToggle');
-  for (const id of ['cockpitNext', 'cockpitHealth', 'cockpitDemo', 'cockpitScores', 'wallToggle']) $(id).hidden = !enabled;
+  for (const id of ['cockpitNext', 'cockpitHealth', 'cockpitDemo', 'cockpitScores', 'cockpitGo', 'wallToggle', 'studioToggle']) $(id).hidden = !enabled;
+  $('studioToggle').disabled = !S;
+  $('pitchStudio').hidden = !enabled || !studioOpen;
   toggle.textContent = wall ? 'Exit projector mode' : 'Projector mode';
   toggle.setAttribute('aria-pressed', String(wall));
   const team = $('team').closest('section'), prog = $('bars').closest('section'), time = $('ribbon').closest('section');
@@ -1216,6 +1378,258 @@ function setCockpit(enabled) {
   }
   if (wall && $('settings').open) $('settings').close();
 }
+
+// ---- Pitch kit and local rehearsal state
+const pitchTime = ms => {
+  const seconds = Math.floor(ms / 1000);
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+};
+function parsePitch(text) {
+  const parts = new Map();
+  let lines;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = /^##[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line);
+    if (heading) {
+      lines = [];
+      parts.set(heading[1].toLowerCase(), lines);
+    } else if (lines) lines.push(line);
+  }
+
+  const sections = [];
+  let cue;
+  const seconds = stamp => stamp.split(':').reduce((m, s) => m * 60 + Number(s), 0);
+  for (const line of parts.get('script') || []) {
+    const item = line.trim().replace(/^[-*+]\s+/, '').replace(/^\*\*(.*?)\*\*/, '$1');
+    const match = /^\[?(\d{1,2}:[0-5]\d)\s*[-–—]\s*(\d{1,2}:[0-5]\d)\]?\s*(.*)$/.exec(item);
+    if (!match) {
+      if (cue) cue.text += '\n' + line.trim();
+      continue;
+    }
+    const start = seconds(match[1]), end = seconds(match[2]);
+    if (end <= start) { cue = null; continue; }
+    const body = match[3].replace(/^:\s*/, '');
+    const heading = /^([^:]+):\s*(.*)$/.exec(body);
+    cue = { start, end, target: end - start, title: heading ? heading[1].replace(/\*\*/g, '').trim() : 'Section ' + (sections.length + 1),
+      text: heading ? heading[2] : body };
+    sections.push(cue);
+  }
+  for (const section of sections) section.text = section.text.trim();
+
+  const cards = new Map();
+  const add = (question, answer) => {
+    question = question.trim(); answer = answer.trim();
+    if (!question || !answer) return;
+    const id = JSON.stringify([question, answer]);
+    cards.set(id, { id, question, answer });
+  };
+  let question = '';
+  for (const line of parts.get('q&a') || []) {
+    const item = line.trim().replace(/^(?:\d+[.)]|[-*+])\s+/, '').replace(/\*\*([QA]):\*\*/gi, '$1:');
+    const paired = /^(?:Q:\s*)?(.+?)\s+A:\s*(.*)$/i.exec(item);
+    const separate = /^([QA]):\s*(.*)$/i.exec(item);
+    const unbuilt = /^(.+?):\s*how (?:we(?: would|'d)) add it:\s*(.+)$/i.exec(item);
+    if (paired) { add(paired[1], paired[2]); question = ''; }
+    else if (separate && separate[1].toLowerCase() === 'q') question = separate[2];
+    else if (separate && question) { add(question, separate[2]); question = ''; }
+    else if (unbuilt) { add('How would you add ' + unbuilt[1].trim() + '?', unbuilt[2]); question = ''; }
+  }
+  return { sections, cards: [...cards.values()], commercial: (parts.get('commercial line') || []).join('\n').trim(), hasQA: parts.has('q&a') };
+}
+
+let pitchFile = { status: 'loading', data: null }, pitchKey = '', pitchRequest;
+let studioTab = 'script', studioRun = null, studioTick = null, drill = null;
+function loadPitchFile(s) {
+  const key = JSON.stringify([s.root, s.cockpit.pitchRevision]);
+  if (key === pitchKey || document.hidden) return;
+  pitchKey = key;
+  pitchRequest?.abort();
+  const request = new AbortController();
+  pitchRequest = request;
+  const timeout = setTimeout(() => request.abort(), 8000);
+  fetch('/api/cockpit/pitch-file', { headers: { 'X-HK-Token': T }, signal: request.signal })
+    .then(async r => {
+      const result = await r.json();
+      return r.ok ? { status: 'ready', data: parsePitch(result.text) } :
+        { status: result.status === 'missing' ? 'missing' : 'unavailable', data: null };
+    })
+    .catch(() => ({ status: 'unavailable', data: null }))
+    .then(result => {
+      if (pitchRequest !== request) return;
+      if (result.status !== 'ready') pauseStudio();
+      pitchFile = result;
+      if (!studioRun?.started) studioRun = null;
+      drill = null;
+      if (studioOpen) renderStudio();
+      else if (cockpit && !wall) renderPitch(S);
+    })
+    .finally(() => clearTimeout(timeout));
+}
+
+const clockLevel = (elapsed, target) => elapsed > target * 1000 ? 'over' : elapsed >= target * 900 ? 'near' : 'on';
+function rehearsalSummary(elapsed, target, skipped = false) {
+  const rounded = Math.round(elapsed / 1000) * 1000, limit = target * 1000;
+  const delta = elapsed - limit;
+  const difference = skipped ? 'Skipped' : !delta ? 'On target' :
+    (rounded === limit ? 'Less than 1s' : pitchTime(Math.abs(rounded - limit))) + (delta > 0 ? ' over' : ' under');
+  return pitchTime(rounded) + ' of ' + pitchTime(limit) + ' · ' + difference;
+}
+function rehearsalTimes(run, now) {
+  const time = run.ms.slice();
+  if (run.since !== null) time[run.index] += now - run.since;
+  return { section: time[run.index], total: time.reduce((sum, current) => sum + current, 0) };
+}
+function newStudioRun() {
+  const sections = pitchFile.data.sections;
+  return { sections, slot: S.cockpit.demo.slotSeconds, index: 0, ms: sections.map(() => 0),
+    since: null, started: false, finished: false, logging: false, logged: false };
+}
+function pauseStudio(now = performance.now()) {
+  if (studioRun?.since != null) {
+    studioRun.ms[studioRun.index] += now - studioRun.since;
+    studioRun.since = null;
+  }
+  clearInterval(studioTick); studioTick = null;
+}
+function startStudio(now = performance.now()) {
+  studioRun.started = true; studioRun.since = now;
+  if (!studioTick) studioTick = setInterval(() => { if (!document.hidden) renderStudioTimers(); }, 200);
+}
+function moveStudio(step) {
+  const run = studioRun;
+  if (!run || run.finished || !run.sections[run.index + step]) return;
+  const now = performance.now(), running = run.since !== null;
+  pauseStudio(now); run.index += step;
+  if (running) startStudio(now);
+  renderStudio();
+}
+function finishStudio() {
+  if (!studioRun?.started || studioRun.finished) return;
+  pauseStudio(); studioRun.finished = true;
+  renderStudio();
+  $('studioSummaryTitle').focus();
+}
+function hideStudio() {
+  pauseStudio();
+  studioOpen = false;
+  $('studioToggle').textContent = 'Pitch studio';
+  $('studioToggle').setAttribute('aria-pressed', 'false');
+}
+
+function renderStudioTimers() {
+  const run = studioRun;
+  if (!run?.sections.length || run.finished) return;
+  const { section, total } = rehearsalTimes(run, performance.now());
+  for (const [key, elapsed, target] of [['Section', section, run.sections[run.index].target], ['Total', total, run.slot]]) {
+    const level = clockLevel(elapsed, target);
+    $('studio' + key + 'Clock').dataset.level = level;
+    $('studio' + key + 'Time').textContent = pitchTime(elapsed);
+    $('studio' + key + 'Target').textContent = pitchTime(target * 1000) + ' target' +
+      (level === 'over' ? ' · Over time' : level === 'near' ? ' · Near limit' : '');
+  }
+}
+function renderStudioScript() {
+  if (!studioRun) studioRun = newStudioRun();
+  const run = studioRun, cue = run.sections[run.index];
+  $('studioScriptHint').hidden = !!cue;
+  $('studioPrompt').hidden = !cue || run.finished;
+  $('studioSummary').hidden = !run.finished;
+  $('studioCues').replaceChildren(...run.sections.map((s, i) =>
+    el('li', { 'aria-current': i === run.index && !run.finished ? 'step' : undefined }, el('span', null, s.title),
+      el('span', null, pitchTime(s.target * 1000)))));
+  if (!cue) return;
+  if (run.finished) {
+    const { total } = rehearsalTimes(run, performance.now());
+    $('studioSummaryTotal').textContent = rehearsalSummary(total, run.slot);
+    $('studioResults').replaceChildren(...run.sections.map((s, i) =>
+      el('li', { 'data-level': clockLevel(run.ms[i], s.target) }, el('strong', null, s.title),
+        el('span', null, rehearsalSummary(run.ms[i], s.target, !run.ms[i])))));
+    $('studioLog').hidden = wall || run.logged;
+    $('studioLog').disabled = run.logging;
+    $('studioLogNote').textContent = run.logged ? 'Rehearsal logged.' : wall ? 'Exit projector mode to log this rehearsal.' : '';
+    return;
+  }
+  $('studioPosition').textContent = 'Section ' + (run.index + 1) + ' of ' + run.sections.length +
+    ' · ' + pitchTime(cue.start * 1000) + '–' + pitchTime(cue.end * 1000) + ' in script';
+  $('studioSectionTitle').textContent = cue.title;
+  $('studioSectionText').textContent = cue.text;
+  $('studioTimerToggle').textContent = run.since !== null ? 'Pause' : run.started ? 'Resume' : 'Start';
+  $('studioPrev').disabled = run.index === 0;
+  $('studioNext').disabled = run.index === run.sections.length - 1;
+  $('studioFinish').disabled = !run.started;
+  renderStudioTimers();
+}
+
+const drillKey = () => 'hk-pitch-drill:' + S.root;
+function readDrill() {
+  let storedDrill;
+  try { storedDrill = JSON.parse(stored(drillKey())); } catch {}
+  const last = storedDrill?.last;
+  return {
+    shaky: Array.isArray(storedDrill?.shaky) ? storedDrill.shaky.filter(id => typeof id === 'string') : [],
+    last: Number.isSafeInteger(last?.total) && Number.isSafeInteger(last?.nailed) && last.total > 0 &&
+      last.nailed >= 0 && last.nailed <= last.total ? last : null,
+  };
+}
+function createDrill(cards, progress, all, random = Math.random) {
+  const shaky = new Set(progress.shaky);
+  const retry = cards.filter(card => shaky.has(card.id));
+  const order = (all || !retry.length ? cards : retry).slice();
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return { order, progress: { shaky: retry.map(card => card.id), last: progress.last }, index: 0, revealed: false, nailed: 0 };
+}
+function recordDrill(round, nailed) {
+  const card = round.order[round.index];
+  if (!card || !round.revealed) return;
+  const shaky = new Set(round.progress.shaky);
+  if (nailed) { shaky.delete(card.id); round.nailed++; }
+  else shaky.add(card.id);
+  round.progress.shaky = [...shaky];
+  round.index++; round.revealed = false;
+  if (round.index === round.order.length) round.progress.last = { nailed: round.nailed, total: round.order.length };
+}
+function renderStudioDrill() {
+  if (!drill) drill = createDrill(pitchFile.data.cards, readDrill(), false);
+  const current = drill.order[drill.index], last = drill.progress.last, count = drill.order.length;
+  const ready = last ? Math.round(last.nailed * 100 / last.total) + '% ready on last pass (' + last.nailed + '/' + last.total + ' nailed)' : 'Ready score after your first pass';
+  $('drillProgress').textContent = current ? 'Card ' + (drill.index + 1) + ' of ' + count + ' · ' + ready : count ? ready : '';
+  $('drillQuestion').textContent = current ? current.question : count ? 'Pass complete' : 'Add questions and answers to PITCH.md';
+  $('drillAnswer').hidden = !current || !drill.revealed;
+  $('drillAnswerText').textContent = current && drill.revealed ? current.answer : '';
+  $('drillFlip').hidden = !current || drill.revealed;
+  $('drillNailed').hidden = $('drillShaky').hidden = !current || !drill.revealed;
+  $('drillRetry').hidden = !!current || !drill.progress.shaky.length;
+  $('drillAll').hidden = !!current || !count;
+}
+
+function renderStudioMeta(s) {
+  const ready = pitchFile.status === 'ready';
+  const demo = s.cockpit.demo;
+  $('studioMeta').hidden = !ready;
+  $('studioMeta').textContent = !ready ? '' : demo.rehearsals + (demo.rehearsals === 1 ? ' rehearsal logged' : ' rehearsals logged');
+  $('studioBackup').textContent = demo.videoCheckFailed ? (demo.recorded ? 'Recorded · latest check failed' : 'Check failed') :
+    demo.recorded ? 'Recorded' : 'Not recorded';
+  $('studioBackup').classList.toggle('problem', demo.videoCheckFailed);
+}
+function renderStudio() {
+  const ready = pitchFile.status === 'ready';
+  renderStudioMeta(S);
+  $('studioTabs').hidden = $('studioBody').hidden = !ready;
+  $('studioStatus').hidden = ready;
+  $('studioStatus').textContent = pitchFile.status === 'missing' ? 'Run /hackathon:pitch' :
+    pitchFile.status === 'unavailable' ? 'Could not read .hackathon/PITCH.md. Check the file and reopen Pitch studio.' : 'Opening PITCH.md…';
+  if (!ready) return;
+  const script = studioTab === 'script';
+  $('studioScript').hidden = $('studioCueList').hidden = !script;
+  $('studioDrill').hidden = script;
+  $('studioScriptTab').setAttribute('aria-pressed', String(script));
+  $('studioDrillTab').setAttribute('aria-pressed', String(!script));
+  $('studioCommercial').textContent = pitchFile.data.commercial || 'Add the commercial line to PITCH.md.';
+  if (script) renderStudioScript(); else renderStudioDrill();
+}
+
 if (cockpitMarkup) {
   setCockpit(true);
   document.body.classList.add('cockpit');
@@ -1224,8 +1638,64 @@ if (cockpitMarkup) {
     const u = new URL(location.href);
     if (wall) u.searchParams.delete('view'); else u.searchParams.set('view', 'wall');
     history.replaceState(null, '', u);
-    if (S) render(S); else location.replace(u);
+    if (S) {
+      render(S);
+      if (studioOpen) renderStudio();
+    } else location.replace(u);
   };
+  $('studioToggle').onclick = () => {
+    if (!S?.cockpit) return;
+    if (studioOpen) { hideStudio(); render(S); return; }
+    if (pitchFile.status === 'unavailable') { pitchKey = ''; pitchFile = { status: 'loading', data: null }; }
+    if ($('settings').open) $('settings').close();
+    studioOpen = true;
+    $('studioToggle').textContent = 'Back to cockpit';
+    $('studioToggle').setAttribute('aria-pressed', 'true');
+    render(S); renderStudio(); $('h-studio').focus();
+  };
+  $('studioScriptTab').onclick = () => { studioTab = 'script'; renderStudio(); };
+  $('studioDrillTab').onclick = () => { pauseStudio(); studioTab = 'drill'; renderStudio(); };
+  $('studioTimerToggle').onclick = () => {
+    if (!studioRun?.sections.length || studioRun.finished || pitchFile.status !== 'ready') return;
+    if (studioRun.since === null) startStudio(); else pauseStudio();
+    renderStudioScript();
+  };
+  $('studioPrev').onclick = () => moveStudio(-1);
+  $('studioNext').onclick = () => moveStudio(1);
+  $('studioFinish').onclick = finishStudio;
+  $('studioAgain').onclick = () => { studioRun = null; renderStudio(); $('studioTimerToggle').focus(); };
+  $('studioLog').onclick = async e => {
+    const run = studioRun;
+    if (wall || !run?.finished || run.logged || run.logging) return;
+    run.logging = true;
+    const result = await hk(['demo', 'rehearsed'], { btn: e.currentTarget, doing: 'Logging…' });
+    run.logging = false;
+    run.logged = result?.code === 0 || result?.code === 2;
+    if (studioOpen && studioRun === run && studioTab === 'script') renderStudio();
+  };
+  document.addEventListener('keydown', e => {
+    if (!studioOpen || studioTab !== 'script' || pitchFile.status !== 'ready' || !studioRun?.sections.length ||
+        studioRun.finished || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.repeat ||
+        e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (e.key === ' ' && (!e.target.closest?.('button') || e.target.id === 'studioTimerToggle')) $('studioTimerToggle').click();
+    else if (e.key === 'ArrowLeft') moveStudio(-1);
+    else if (e.key === 'ArrowRight') moveStudio(1);
+    else if (e.key === 'Escape') finishStudio();
+    else return;
+    e.preventDefault();
+  });
+  $('drillFlip').onclick = () => { drill.revealed = true; renderStudioDrill(); $('drillNailed').focus(); };
+  const markCard = nailed => {
+    recordDrill(drill, nailed);
+    save(drillKey(), JSON.stringify(drill.progress));
+    renderStudioDrill();
+    $(drill.index < drill.order.length ? 'drillFlip' : drill.progress.shaky.length ? 'drillRetry' : 'drillAll').focus();
+  };
+  $('drillNailed').onclick = () => markCard(true);
+  $('drillShaky').onclick = () => markCard(false);
+  const anotherPass = all => { drill = createDrill(pitchFile.data.cards, drill.progress, all); renderStudioDrill(); $('drillFlip').focus(); };
+  $('drillRetry').onclick = () => anotherPass(false);
+  $('drillAll').onclick = () => anotherPass(true);
   $('healthRefresh').onclick = async e => {
     if (document.hidden || wall) return;
     const button = e.currentTarget;
@@ -1255,14 +1725,18 @@ else {
   if (!cockpitMarkup || !document.hidden) connect();
   if (cockpitMarkup) document.addEventListener('visibilitychange', () => {
     if (document.hidden) { es?.close(); es = null; }
-    else { connect(); if (S?.cockpit && !wall) renderRehearsal(); }
+    else {
+      connect();
+      if (studioOpen) renderStudioTimers();
+      else if (S?.cockpit && !wall) renderRehearsal();
+    }
   });
   setInterval(() => {
     if (!S || (cockpitMarkup && document.hidden)) return;
     S.now = Date.now();
     if (S.clock.deadline !== null) S.clock.minsLeft = Math.floor((S.clock.deadline - S.now) / 60000);
     renderTop(S); renderConn(S);
-    if (cockpit) { renderNext(S); loadCockpitChecks(); }
+    if (cockpit && !studioOpen) { renderNext(S); renderDemoHealth(S); loadCockpitChecks(); }
   }, cockpitMarkup ? 5000 : 10000);
 }
 </script>
