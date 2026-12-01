@@ -1104,6 +1104,11 @@ has "designer reads unslop" "$(cat "$HARN/agents/designer.md")" "hk skill unslop
 has "design command has an unslop mode" "$(cat "$HARN/commands/design.md")" "unslop [screen]"
 has "design rules keep unslop inside the tokens" "$(cat "$HARN/rules/design.md")" "/hackathon:design unslop"
 has "rules: design rules injected" "$(hk qa rules)" "DESIGN.md"
+has "rules: the registry is the floor (outside sources injected)" "$(hk qa rules)" ".design/docs/SOURCES.md"
+has "designer: DESIGN.md names two real references" "$(cat "$HARN/agents/designer.md")" ".design/docs/REFERENCES.md"
+has "designer: near misses go to SOURCES.md" "$(cat "$HARN/agents/designer.md")" ".design/docs/SOURCES.md"
+has "builder: near misses go to SOURCES.md" "$(cat "$HARN/agents/builder.md")" ".design/docs/SOURCES.md"
+has "slice: near misses go to SOURCES.md" "$(cat "$HARN/commands/slice.md")" ".design/docs/SOURCES.md"
 has "rules: reference code stays out of the repo" "$(hk qa rules)" ".hackathon/ref/"
 git init -q "$T/d1"; (cd "$T/d1" && git commit -q --allow-empty -m init)
 o=$(cd "$T/d1" && git config user.name YourUsername && git config user.email you@example.com && HK_ROOT="$T/d1" bash "$HARN/bin/hk" install-project --mcp none 2>&1)
