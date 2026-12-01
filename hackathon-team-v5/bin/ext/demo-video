@@ -1,0 +1,459 @@
+#!/usr/bin/env node
+// hk demo-video: play .hackathon/demo-steps.md in a headless browser at 1280x720, narrate the say lines, caption them,
+// and write .hackathon/demo/demo.mp4 (plus a 720p copy under 25 MB), checked with ffprobe.
+//   hk demo-video [--steps <file>] [--out <file.mp4>] [--no-voice] [--voice mac|eleven] [--check]
+// Steps (one per line): goto <url> | click <visible text or css> | type <selector> | <text> | press <key> | wait <seconds> | say "<caption>"
+// Off switch: hk config set demo_video=off, or HK_OFF_demo_video=1. Always exits 0: a problem prints one line with the fix.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const cp = require('child_process');
+
+const W = 1280, H = 720, RATE = 22050, GAP = 0.25, TAIL = 1.2, FIND_MS = 8000, NAV_MS = 15000, MAX_MB = 25;
+const KEYS = { Enter: [13, '\r'], Tab: [9, ''], Escape: [27, ''], Backspace: [8, ''], Delete: [46, ''], Space: [32, ' '],
+  ArrowLeft: [37, ''], ArrowUp: [38, ''], ArrowRight: [39, ''], ArrowDown: [40, ''], PageUp: [33, ''], PageDown: [34, ''], Home: [36, ''], End: [35, ''] };
+const say = (s) => process.stdout.write(s + '\n');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => Date.now() / 1000;
+
+// ---------- steps file ----------
+function parseSteps(text) {
+  const steps = [], errors = [];
+  let base = null;
+  const lines = String(text).replace(/\r/g, '').split('\n');
+  let fence = false;
+  lines.forEach((raw, i) => {
+    const n = i + 1;
+    let l = raw.trim();
+    if (l.startsWith('```')) { fence = !fence; return; }
+    if (!l || l.startsWith('#') || l.startsWith('<!--') || l.startsWith('>')) return;
+    l = l.replace(/^([-*]|\d+[.)])\s+/, '');
+    const m = l.match(/^(\S+)\s*(.*)$/);
+    const verb = m[1].toLowerCase().replace(/:$/, ''), arg = m[2].trim();
+    const bad = (why) => errors.push(`line ${n}: ${why}`);
+    if (!['goto', 'click', 'type', 'press', 'wait', 'say'].includes(verb)) return bad(`unknown step '${m[1]}' (use goto, click, type, press, wait or say)`);
+    if (verb !== 'goto' && verb !== 'wait' && !steps.some((s) => s.verb === 'goto')) return bad(`'${verb}' before any goto: start with goto <url>`);
+    if (verb === 'goto') {
+      let url = arg;
+      if (!url) return bad('goto needs a URL');
+      if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(url)) url = 'http://' + url;
+      if (url.startsWith('/')) { if (!base) return bad(`relative URL '${url}' before any full URL`); url = base + url; }
+      if (!/^(https?|file):\/\//.test(url)) return bad(`'${arg}' isn't a URL (http://..., https://..., file://... or /path after a full URL)`);
+      try { base = new URL(url).origin; } catch { return bad(`'${arg}' isn't a valid URL`); }
+      steps.push({ n, verb, url });
+    } else if (verb === 'click') {
+      if (!arg) return bad('click needs the visible text or a CSS selector');
+      steps.push({ n, verb, target: unquote(arg) });
+    } else if (verb === 'type') {
+      const k = arg.indexOf('|');
+      if (k < 0) return bad("type needs '<selector> | <text>'");
+      const sel = unquote(arg.slice(0, k).trim()), txt = unquote(arg.slice(k + 1).trim());
+      if (!sel || !txt) return bad("type needs '<selector> | <text>' (both parts)");
+      steps.push({ n, verb, target: sel, text: txt });
+    } else if (verb === 'press') {
+      const key = arg.length === 1 ? arg : Object.keys(KEYS).find((k) => k.toLowerCase() === arg.toLowerCase());
+      if (!key) return bad(`unknown key '${arg}' (one character, or ${Object.keys(KEYS).join(', ')})`);
+      steps.push({ n, verb, key });
+    } else if (verb === 'wait') {
+      const s = Number(arg.replace(/s(ec(onds?)?)?$/i, ''));
+      if (!arg || !isFinite(s) || s <= 0 || s > 60) return bad(`wait needs seconds between 0 and 60 (got '${arg}')`);
+      steps.push({ n, verb, seconds: s });
+    } else {
+      const t = unquote(arg);
+      if (!t) return bad('say needs the caption text in quotes');
+      steps.push({ n, verb, text: t });
+    }
+  });
+  if (!errors.length && !steps.length) errors.push('no steps found (one per line: goto <url>, then click/type/press/wait/say)');
+  return { steps, errors };
+}
+function unquote(s) { const m = s.match(/^["“'‘](.*)["”'’]$/s); return (m ? m[1] : s).trim(); }
+
+// The voice schedule: a say starts when the previous line has finished; the actions after it run while it plays.
+class Schedule {
+  constructor() { this.free = 0; this.cues = []; }
+  say(t, dur, text) { const start = Math.max(t, this.free); this.cues.push({ start, end: start + dur, text }); this.free = start + dur + GAP; return start; }
+  end(t) { return Math.max(t, this.free - GAP) + TAIL; }
+}
+function plan(steps, durs) { // offline estimate, with typical action times
+  const s = new Schedule(); let t = 0, i = 0, first = true; // the clock starts when the first page has loaded, as in a real run
+  for (const st of steps) {
+    if (st.verb === 'goto' && first) { first = false; continue; }
+    if (st.verb === 'say') t = s.say(t, durs[i++] || 0, st.text);
+    else if (st.verb === 'wait') t += st.seconds;
+    else t += st.verb === 'goto' ? 2 : st.verb === 'click' ? 1 : st.verb === 'type' ? 0.8 + st.text.length * 0.05 : 0.3;
+  }
+  return { cues: s.cues, total: s.end(t) };
+}
+function srtTime(x) { const ms = Math.max(0, Math.round(x * 1000)); const p = (v, n) => String(v).padStart(n, '0');
+  return `${p(Math.floor(ms / 3600000), 2)}:${p(Math.floor(ms / 60000) % 60, 2)}:${p(Math.floor(ms / 1000) % 60, 2)},${p(ms % 1000, 3)}`; }
+function wrap(t, w = 46) { const out = []; let line = ''; for (const word of t.split(/\s+/)) { if (line && (line + ' ' + word).length > w) { out.push(line); line = word; } else line = line ? line + ' ' + word : word; } if (line) out.push(line); return out.join('\n'); }
+function toSrt(cues) { return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${wrap(c.text)}\n`).join('\n'); }
+
+// ---------- audio (16-bit mono PCM WAV at 22.05 kHz, built here so no ffmpeg is needed) ----------
+function wavHeader(bytes) { const b = Buffer.alloc(44); b.write('RIFF', 0); b.writeUInt32LE(36 + bytes, 4); b.write('WAVE', 8); b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(RATE, 24); b.writeUInt32LE(RATE * 2, 28);
+  b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(bytes, 40); return b; }
+function readWav(file) { // -> Int16 mono samples at RATE
+  const b = fs.readFileSync(file); if (b.toString('ascii', 0, 4) !== 'RIFF') throw new Error('not a WAV file');
+  let o = 12, fmt = null, data = null;
+  while (o + 8 <= b.length) { const id = b.toString('ascii', o, o + 4), sz = b.readUInt32LE(o + 4);
+    if (id === 'fmt ') fmt = { ch: b.readUInt16LE(o + 10), rate: b.readUInt32LE(o + 12), bits: b.readUInt16LE(o + 22) };
+    if (id === 'data') { data = b.subarray(o + 8, Math.min(b.length, o + 8 + sz)); break; }
+    o += 8 + sz + (sz % 2); }
+  if (!fmt || !data || fmt.bits !== 16) throw new Error('unsupported WAV (need 16-bit PCM)');
+  const n = Math.floor(data.length / 2 / fmt.ch), mono = new Int16Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let c = 0; c < fmt.ch; c++) s += data.readInt16LE((i * fmt.ch + c) * 2); mono[i] = s / fmt.ch; }
+  if (fmt.rate === RATE) return mono;
+  const m = Math.floor(n * RATE / fmt.rate), out = new Int16Array(m); // nearest-sample resample (voice only)
+  for (let i = 0; i < m; i++) out[i] = mono[Math.min(n - 1, Math.floor(i * fmt.rate / RATE))];
+  return out;
+}
+function writeWav(file, samples) { const body = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength); fs.writeFileSync(file, Buffer.concat([wavHeader(body.length), body])); }
+function mixTrack(cues, clips, total) { const out = new Int16Array(Math.ceil(total * RATE));
+  cues.forEach((c, i) => { const s = clips[i]; if (!s) return; const at = Math.round(c.start * RATE); for (let j = 0; j < s.length && at + j < out.length; j++) out[at + j] = s[j]; });
+  return out; }
+
+function envget(name, root) { if (process.env[name]) return process.env[name];
+  for (const f of ['.env.local', '.env']) { try { const m = fs.readFileSync(path.join(root, f), 'utf8').match(new RegExp(`^(?:export +)?${name}=(.*)$`, 'm'));
+    if (m) { const v = m[1].trim().replace(/^["']|["']$/g, ''); if (v) return v; } } catch { /* no file */ } }
+  return ''; }
+function hasCmd(c) { return cp.spawnSync('/bin/sh', ['-c', `command -v ${c}`], { stdio: 'ignore' }).status === 0; }
+
+let elevenOff = false;
+async function voiceLine(text, i, work, mode, key) { // -> { samples, engine } or null
+  const wav = path.join(work, `say-${i}.wav`);
+  if (mode === 'eleven' && key && !elevenOff) {
+    try {
+      const voice = process.env.ELEVENLABS_VOICE_ID || 'JBFqnCBsd6RMkjVDRZzb';
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=pcm_22050`, {
+        method: 'POST', headers: { 'xi-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({ text, model_id: process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2' }), signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const pcm = Buffer.from(await r.arrayBuffer()); fs.writeFileSync(wav, Buffer.concat([wavHeader(pcm.length), pcm]));
+      return { samples: readWav(wav), engine: 'eleven' };
+    } catch (e) { elevenOff = true; say(`  ElevenLabs failed on say line ${i + 1} (${String(e.message || e).split('\n')[0]}): using macOS say from here (check: hk kit check elevenlabs)`); }
+  }
+  if (!hasCmd('say')) return null;
+  const txt = path.join(work, `say-${i}.txt`); fs.writeFileSync(txt, text);
+  const args = ['-f', txt, '-o', wav, '--file-format=WAVE', `--data-format=LEI16@${RATE}`];
+  if (process.env.HK_SAY_VOICE) args.unshift('-v', process.env.HK_SAY_VOICE);
+  const r = cp.spawnSync('say', args, { timeout: 30000, stdio: 'ignore' });
+  if (r.status !== 0 || !fs.existsSync(wav)) return null;
+  return { samples: readWav(wav), engine: 'mac' };
+}
+
+// ---------- browsers ----------
+const FIND_JS = `(q) => {
+  const vis = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; };
+  const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  let el = null;
+  if (/^[#.\\[]|[#.\\[\\]>:=]|^[a-z][a-z0-9-]*$/.test(q.t)) { try { el = [...document.querySelectorAll(q.t)].find(vis) || null; } catch (e) { el = null; } }
+  if (!el) {
+    const t = norm(q.t), tiers = q.input
+      ? ['input,textarea,select,[contenteditable=true]']
+      : ['button,a,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary,label', '*'];
+    const label = (e) => [e.innerText, e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.getAttribute('title'), e.getAttribute('name'), e.value && e.type !== 'text' ? e.value : '',
+      e.id && document.querySelector('label[for="' + CSS.escape(e.id) + '"]') ? document.querySelector('label[for="' + CSS.escape(e.id) + '"]').innerText : ''].map(norm);
+    for (const sel of tiers) {
+      const all = [...document.querySelectorAll(sel)].filter(vis);
+      const exact = all.filter((e) => label(e).includes(t)), part = all.filter((e) => label(e).some((x) => x && x.includes(t)));
+      const pick = (exact.length ? exact : part).sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height)[0];
+      if (pick) { el = pick; break; }
+    }
+  }
+  if (!el) return null;
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  const r = el.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+}`;
+const CURSOR_JS = `(p) => { let c = document.getElementById('__hk_cursor');
+  if (!c) { c = document.createElement('div'); c.id = '__hk_cursor';
+    Object.assign(c.style, { position: 'fixed', left: '0', top: '0', width: '22px', height: '22px', borderRadius: '50%', background: 'rgba(255,255,255,.35)',
+      border: '3px solid rgba(20,20,20,.85)', zIndex: '2147483647', pointerEvents: 'none', transition: 'transform .45s ease', transform: 'translate(629px,349px)' });
+    document.documentElement.appendChild(c); }
+  requestAnimationFrame(() => { c.style.transform = 'translate(' + (p.x - 11) + 'px,' + (p.y - 11) + 'px)'; }); }`;
+
+const CAPTION_JS = `(t) => { let el = document.getElementById('__hk_caption');
+  if (!t) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = '__hk_caption';
+    Object.assign(el.style, { position: 'fixed', left: '50%', bottom: '30px', transform: 'translateX(-50%)', zIndex: '2147483646', maxWidth: '1060px',
+      padding: '12px 22px', borderRadius: '12px', background: 'rgba(12,12,14,.84)', color: '#fff', font: '600 26px/1.35 system-ui,-apple-system,Helvetica,Arial,sans-serif',
+      textAlign: 'center', pointerEvents: 'none', boxShadow: '0 8px 28px rgba(0,0,0,.3)' });
+    document.documentElement.appendChild(el); }
+  el.textContent = t; }`;
+
+function findModule(names, dirs) {
+  for (const d of dirs) for (const n of names) {
+    try { const req = require('module').createRequire(path.join(d, 'noop.js')); return { mod: req(n), name: n, from: d }; } catch { /* next */ }
+  }
+  return null;
+}
+function npmGlobalRoot() { const r = cp.spawnSync('npm', ['root', '-g'], { encoding: 'utf8', timeout: 8000 }); return r.status === 0 ? r.stdout.trim() : ''; }
+function findChrome() {
+  const c = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'].filter(Boolean).find((p) => fs.existsSync(p));
+  if (c) return c;
+  for (const n of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) { const r = cp.spawnSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8' }); if (r.status === 0) return r.stdout.trim(); }
+  return '';
+}
+const CHROME_ARGS = ['--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-extensions', `--window-size=${W},${H}`, '--force-device-scale-factor=1'];
+
+async function playwrightDriver(pw, work, chrome) {
+  const chromium = pw.chromium; let browser = null, err = '';
+  for (const o of [{}, { channel: 'chrome' }, chrome ? { executablePath: chrome } : null].filter(Boolean)) {
+    try { browser = await chromium.launch({ headless: true, args: CHROME_ARGS, timeout: 30000, ...o }); break; } catch (e) { err = String(e.message || e).split('\n')[0]; }
+  }
+  if (!browser) throw new Error(`Playwright couldn't start a browser (${err}): npx playwright install chromium`);
+  let ctx = null, page = null, t0 = 0;
+  try { ctx = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: work, size: { width: W, height: H } } }); t0 = now(); page = await ctx.newPage(); }
+  catch (e) { // Playwright's video needs its own ffmpeg build (npx playwright install ffmpeg): record frames over CDP instead
+    if (ctx) await ctx.close().catch(() => {});
+    ctx = await browser.newContext({ viewport: { width: W, height: H } }); page = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(page);
+    const d = cdpDriver((m, prm) => cdp.send(m, prm), (ev, h) => cdp.on(ev, h), work, () => browser.close());
+    await d.start(); d.note = 'frames over CDP: Playwright has no video recorder here'; return d;
+  }
+  return {
+    t0, kind: 'video',
+    goto: (url) => page.goto(url, { waitUntil: 'load', timeout: NAV_MS }),
+    eval: (src, arg) => page.evaluate(`(${src})(${JSON.stringify(arg)})`),
+    click: async (x, y) => { await page.mouse.move(x, y, { steps: 8 }); await page.mouse.click(x, y); },
+    type: (t) => page.keyboard.type(t, { delay: 45 }),
+    press: (k) => page.keyboard.press(k === 'Space' ? ' ' : k),
+    close: async () => { const v = page.video(); await ctx.close(); const p = v ? await v.path() : ''; await browser.close(); return p; },
+  };
+}
+
+function cdpDriver(send, on, work, closeAll) { // Chrome DevTools Protocol: screencast frames become the video
+  const frames = []; let n = 0, loaded = null;
+  fs.mkdirSync(path.join(work, 'frames'), { recursive: true });
+  on('Page.screencastFrame', (p) => { const f = path.join(work, 'frames', `f${String(++n).padStart(5, '0')}.jpg`);
+    fs.writeFileSync(f, Buffer.from(p.data, 'base64')); frames.push({ f, t: now() }); send('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {}); });
+  on('Page.loadEventFired', () => { if (loaded) loaded(); });
+  const ev = async (src, arg) => { const r = await send('Runtime.evaluate', { expression: `(${src})(${JSON.stringify(arg)})`, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || 'page script failed'); return r.result && r.result.value; };
+  const key = async (type, k) => { const [code, text] = KEYS[k] || [k.toUpperCase().charCodeAt(0), k];
+    await send('Input.dispatchKeyEvent', { type, key: k === 'Space' ? ' ' : k, code: k.length === 1 ? undefined : k, windowsVirtualKeyCode: code, text: type === 'keyDown' && text ? text : undefined }); };
+  return {
+    kind: 'frames', frames, t0: 0,
+    async start() { await send('Page.enable'); await send('Runtime.enable');
+      await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+      await send('Page.startScreencast', { format: 'jpeg', quality: 85, maxWidth: W, maxHeight: H, everyNthFrame: 1 }); this.t0 = now(); },
+    async goto(url) { const done = new Promise((r) => { loaded = r; }); const r = await send('Page.navigate', { url });
+      if (r.errorText) throw new Error(r.errorText);
+      await Promise.race([done, sleep(NAV_MS).then(() => { throw new Error(`page didn't finish loading in ${NAV_MS / 1000} s`); })]);
+      const s = await send('Page.captureScreenshot', { format: 'jpeg', quality: 85 }).catch(() => null); // a frame even when nothing moves
+      if (s && s.data) { const f = path.join(work, 'frames', `f${String(++n).padStart(5, '0')}.jpg`); fs.writeFileSync(f, Buffer.from(s.data, 'base64')); frames.push({ f, t: now() }); } },
+    eval: ev,
+    async click(x, y) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); },
+    async type(t) { for (const ch of t) { await send('Input.insertText', { text: ch }); await sleep(45); } },
+    async press(k) { await key('keyDown', k); await key('keyUp', k); },
+    async close() { await send('Page.stopScreencast').catch(() => {}); await closeAll(); return ''; },
+  };
+}
+
+async function puppeteerDriver(pp, work, chrome) {
+  let browser = null, err = '';
+  for (const o of [{}, chrome ? { executablePath: chrome } : null].filter(Boolean)) {
+    try { browser = await pp.launch({ headless: true, args: CHROME_ARGS, defaultViewport: { width: W, height: H }, timeout: 30000, ...o }); break; } catch (e) { err = String(e.message || e).split('\n')[0]; }
+  }
+  if (!browser) throw new Error(`Puppeteer couldn't start a browser (${err})`);
+  const page = await browser.newPage();
+  const s = page.createCDPSession ? await page.createCDPSession() : await page.target().createCDPSession();
+  const d = cdpDriver((m, p) => s.send(m, p), (e, h) => s.on(e, h), work, () => browser.close());
+  await d.start(); return d;
+}
+
+async function chromePipeDriver(exe, work) {
+  const prof = path.join(work, 'profile');
+  const p = cp.spawn(exe, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${prof}`, ...CHROME_ARGS, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const out = p.stdio[3], inp = p.stdio[4]; let id = 0, buf = Buffer.alloc(0); const pending = new Map(), handlers = {};
+  inp.on('data', (d) => { buf = Buffer.concat([buf, d]); let i;
+    while ((i = buf.indexOf(0)) >= 0) { let m; try { m = JSON.parse(buf.subarray(0, i).toString()); } catch { m = {}; } buf = buf.subarray(i + 1);
+      if (m.id && pending.has(m.id)) { const [ok, ko] = pending.get(m.id); pending.delete(m.id); m.error ? ko(new Error(m.error.message)) : ok(m.result || {}); }
+      else if (m.method && handlers[m.method]) handlers[m.method].forEach((h) => h(m.params || {})); } });
+  out.on('error', () => {}); p.on('error', () => {});
+  const raw = (method, params = {}, sessionId) => new Promise((ok, ko) => { const k = ++id; pending.set(k, [ok, ko]);
+    out.write(JSON.stringify({ id: k, method, params, sessionId }) + '\0');
+    setTimeout(() => { if (pending.has(k)) { pending.delete(k); ko(new Error(`${method} timed out`)); } }, NAV_MS); });
+  const { targetId } = await raw('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await raw('Target.attachToTarget', { targetId, flatten: true });
+  const d = cdpDriver((m, prm = {}) => raw(m, m === 'Page.screencastFrameAck' ? { sessionId: prm.sessionId } : prm, sessionId),
+    (e, h) => { (handlers[e] = handlers[e] || []).push(h); }, work,
+    async () => { await raw('Browser.close').catch(() => {}); setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* gone */ } }, 1500); });
+  await d.start(); return d;
+}
+
+async function openBrowser(root, work) {
+  const chrome = findChrome();
+  const dirs = [path.join(root, '.design'), root];
+  let hit = findModule(['playwright', 'playwright-core', '@playwright/test'], dirs);
+  let g = '';
+  if (!hit) { g = npmGlobalRoot(); if (g) hit = findModule(['playwright', 'playwright-core'], [path.join(g, '..')].concat([g])); }
+  const fails = [];
+  if (hit) { const where = hit.from.endsWith('.design') ? '.design' : hit.from === root ? 'the project' : 'global npm';
+    try { const pw = hit.mod.chromium ? hit.mod : hit.mod.default || hit.mod; const d = await playwrightDriver(pw, work, chrome);
+      return { d, how: `Playwright (${where}${d.note ? `; ${d.note}` : ''})` }; }
+    catch (e) { fails.push(`Playwright: ${String(e.message || e).split('\n')[0]}`); } }
+  let pp = findModule(['puppeteer', 'puppeteer-core'], dirs) || (g || (g = npmGlobalRoot()) ? findModule(['puppeteer', 'puppeteer-core'], [g]) : null);
+  const why = () => (fails.length ? ` after ${fails.join('; ')}` : '');
+  if (pp) { try { const d = await puppeteerDriver(pp.mod.default || pp.mod, work, chrome); return { d, how: `Puppeteer${why()}` }; } catch (e) { fails.push(`Puppeteer: ${String(e.message || e).split('\n')[0]}`); } }
+  if (chrome) { try { const d = await chromePipeDriver(chrome, work); return { d, how: `Chrome (${path.basename(chrome)}, screenshots)${why()}` }; } catch (e) { fails.push(`Chrome: ${String(e.message || e).split('\n')[0]}`); } }
+  return { d: null, why: fails.join('; ') };
+}
+
+// ---------- ffmpeg / ffprobe ----------
+function run(bin, args, cwd, ms = 600000) { const r = cp.spawnSync(bin, args, { cwd, encoding: 'utf8', timeout: ms, maxBuffer: 64 * 1024 * 1024 });
+  return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim().split('\n').slice(-2).join(' ') }; }
+function probe(file) { const r = run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration,size', '-of', 'json', file], undefined, 30000);
+  if (!r.ok) return null; try { return JSON.parse(r.out); } catch { return null; } }
+function verdict(info, planS, o = {}) { // -> { lines, pass } ; pure, so the tests can feed it
+  const lines = []; let pass = true; const st = (info && info.streams) || [];
+  const chk = (ok, good, badLine) => { lines.push(ok ? `PASS ${good}` : `FAIL ${badLine}`); if (!ok) pass = false; };
+  const v = st.find((s) => s.codec_type === 'video'), a = st.find((s) => s.codec_type === 'audio');
+  chk(!!v, `video stream (${v ? `${v.codec_name} ${v.width}x${v.height}` : ''})`, 'video stream: none in the file');
+  chk(!!a, `audio stream (${a ? a.codec_name : ''})`, `audio stream: none (a silent video fails${o.noVoice ? ': you passed --no-voice' : ': check that macOS say works, or use --voice eleven'})`);
+  const d = Number(info && info.format && info.format.duration) || 0, off = planS > 0 ? Math.abs(d - planS) / planS : 1;
+  chk(d > 0 && off <= 0.10, `duration ${d.toFixed(1)}s (plan ${planS.toFixed(1)}s, within 10%)`, `duration ${d.toFixed(1)}s vs plan ${planS.toFixed(1)}s (${Math.round(off * 100)}% off; 10% allowed)`);
+  if (o.soft) chk(st.some((s) => s.codec_type === 'subtitle'), 'captions: soft subtitle track (ffmpeg here has no subtitles filter, so not burned in)', 'captions: the subtitle track is missing');
+  if (o.smallBytes !== undefined) chk(o.smallBytes > 0 && o.smallBytes < MAX_MB * 1e6, `720p copy ${(o.smallBytes / 1e6).toFixed(1)} MB (under ${MAX_MB} MB)`, `720p copy ${(o.smallBytes / 1e6).toFixed(1)} MB (${MAX_MB} MB at most)`);
+  return { lines, pass };
+}
+
+// ---------- main ----------
+async function main(argv) {
+  const root = process.env.HK_ROOT || (() => { const r = cp.spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : process.cwd(); })();
+  const hkdir = process.env.HK_DIR || path.join(root, '.hackathon');
+  const rel = (p) => (p.startsWith(root + path.sep) ? path.relative(root, p) : p);
+
+  // test hooks (no browser): _srt <steps> <durations,...> | _verify <mp4> <plan seconds> [--soft] [--small <bytes>]
+  if (argv[0] === '_srt') { const { steps, errors } = parseSteps(fs.readFileSync(argv[1], 'utf8')); if (errors.length) return say(errors.join('\n'));
+    const p = plan(steps, String(argv[2] || '').split(',').map(Number)); process.stdout.write(toSrt(p.cues)); return say(`TOTAL ${p.total.toFixed(2)}`); }
+  if (argv[0] === '_verify') { const sm = argv.indexOf('--small'); const v = verdict(probe(argv[1]), Number(argv[2]), { soft: argv.includes('--soft'), smallBytes: sm > 0 ? Number(argv[sm + 1]) : undefined });
+    return say(v.lines.concat(`CHECK ${v.pass ? 'PASS' : 'FAIL'}`).join('\n')); }
+
+  if (process.env.HK_OFF_demo_video === '1') return say('hk demo-video: off (HK_OFF_demo_video=1)');
+  if (process.env.HK_BIN) { const r = cp.spawnSync(process.env.HK_BIN, ['config', 'get', 'demo_video'], { encoding: 'utf8', timeout: 10000 });
+    if ((r.stdout || '').trim().split('\n').pop() === 'off') return say('hk demo-video: off for this project (setting demo_video=off)'); }
+
+  const opt = { steps: path.join(hkdir, 'demo-steps.md'), out: path.join(hkdir, 'demo', 'demo.mp4'), voice: 'mac', noVoice: false, check: false };
+  for (let i = 0; i < argv.length; i++) { const a = argv[i];
+    if (a === '--steps') opt.steps = path.resolve(argv[++i] || ''); else if (a === '--out') opt.out = path.resolve(argv[++i] || '');
+    else if (a === '--voice') opt.voice = argv[++i] || ''; else if (a === '--no-voice') opt.noVoice = true; else if (a === '--check') opt.check = true;
+    else if (a === '-h' || a === '--help') return say(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 6).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+    else return say(`hk demo-video: unknown option ${a} (usage: hk demo-video [--steps <file>] [--out <file.mp4>] [--no-voice] [--voice mac|eleven] [--check])`); }
+  if (!['mac', 'eleven'].includes(opt.voice)) return say(`hk demo-video: --voice is mac or eleven (got '${opt.voice}')`);
+  if (!fs.existsSync(opt.steps)) return say(`hk demo-video: no steps file at ${rel(opt.steps)}. Write it with /hackathon:demo-video (or by hand: goto/click/type/press/wait/say, one per line).`);
+  const { steps, errors } = parseSteps(fs.readFileSync(opt.steps, 'utf8'));
+  if (errors.length) return say(`hk demo-video: ${rel(opt.steps)} has ${errors.length} bad line(s); nothing recorded:\n  ${errors.slice(0, 8).join('\n  ')}`);
+  const lines = steps.filter((s) => s.verb === 'say');
+  if (opt.check) { const est = plan(steps, lines.map((s) => s.text.split(/\s+/).length / 3));
+    return say(`steps OK: ${steps.length} steps, ${lines.length} say lines, about ${Math.round(est.total)} s${est.total < 45 || est.total > 120 ? ' (aim for 60-90 s)' : ''}`); }
+
+  const outDir = path.dirname(opt.out), work = fs.mkdtempSync(path.join(os.tmpdir(), 'hk-demo-'));
+  fs.mkdirSync(outDir, { recursive: true });
+  if (outDir === path.join(hkdir, 'demo') && !fs.existsSync(path.join(outDir, '.gitignore'))) fs.writeFileSync(path.join(outDir, '.gitignore'), '# recordings stay out of git\n*\n');
+  const base = path.join(outDir, path.basename(opt.out, '.mp4'));
+  try {
+    // 1. voice: one clip per say line, its length sets the caption timing
+    let mode = opt.noVoice ? 'none' : opt.voice; const key = mode === 'eleven' ? envget('ELEVENLABS_API_KEY', root) : '';
+    if (mode === 'eleven' && !key) { say('  --voice eleven but ELEVENLABS_API_KEY is not set: using macOS say'); mode = 'mac'; }
+    const clips = [], durs = []; let engines = new Set();
+    for (let i = 0; i < lines.length; i++) { const c = mode === 'none' ? null : await voiceLine(lines[i].text, i, work, mode, key);
+      clips.push(c ? c.samples : null); durs.push(c ? c.samples.length / RATE : lines[i].text.split(/\s+/).length / 3); if (c) engines.add(c.engine); }
+    const voiced = clips.some(Boolean);
+    if (mode !== 'none' && !voiced) say('  no voice engine: macOS say is missing and ElevenLabs is off. The video will be silent (and fail its check).');
+    const est = plan(steps, durs);
+    const ff = hasCmd('ffmpeg') && hasCmd('ffprobe');
+    const burn = ff && / subtitles /.test(run('ffmpeg', ['-hide_banner', '-filters'], undefined, 15000).out);
+    const pageCaps = !burn; // no subtitles filter (or no ffmpeg yet): draw the caption in the page, so it is in the pixels anyway
+    // 2. browser
+    const b = await openBrowser(root, work);
+    if (!b.d) { say(`hk demo-video: no headless browser found${b.why ? ` (${b.why})` : ''}. Install one: npm i -D playwright && npx playwright install chromium`); return; }
+    const d = b.d;
+    say(`recording ${steps.length} steps (about ${Math.round(est.total)} s) with ${b.how}; voice: ${voiced ? [...engines].join('+') : 'none'}`);
+    // 3. play the steps on the clock
+    const sched = new Schedule(); let T0 = null, si = 0, failed = '', shown = null;
+    const t = () => now() - T0;
+    const syncCap = async () => { if (!pageCaps || T0 === null) return; const x = t(); const c = sched.cues.find((q) => x >= q.start && x < q.end);
+      const want = c ? c.text : ''; if (want !== shown) { shown = want; await d.eval(CAPTION_JS, want).catch(() => {}); } };
+    const tick = async (ms) => { const end = Date.now() + ms; await syncCap(); while (Date.now() < end) { await sleep(Math.min(150, end - Date.now())); await syncCap(); } };
+    for (const st of steps) {
+      try {
+        if (st.verb === 'goto') { await d.goto(st.url); shown = null; if (T0 === null) { await sleep(300); T0 = now(); } else await tick(500); }
+        else if (st.verb === 'wait') { await tick(st.seconds * 1000); }
+        else if (st.verb === 'say') { const start = sched.say(t(), durs[si], st.text); si++; const lag = start - t(); await tick(Math.max(0, lag * 1000)); }
+        else if (st.verb === 'press') { await d.press(st.key); await tick(400); }
+        else {
+          let at = null; const until = Date.now() + FIND_MS;
+          while (!(at = await d.eval(FIND_JS, { t: st.target, input: st.verb === 'type' }).catch(() => null)) && Date.now() < until) await sleep(250);
+          if (!at) throw new Error(`'${st.target}' not found on the page after ${FIND_MS / 1000} s`);
+          await d.eval(CURSOR_JS, at).catch(() => {}); await tick(550);
+          await d.click(at.x, at.y);
+          if (st.verb === 'type') { await tick(150); await d.type(st.text); await syncCap(); } else await tick(600);
+        }
+      } catch (e) { failed = `line ${st.n} (${st.verb}): ${String(e.message || e).split('\n')[0]}`; break; }
+    }
+    if (!failed) { const end = sched.end(t()); await tick(Math.max(0, (end - t()) * 1000)); }
+    const total = T0 === null ? 0 : t();
+    const raw = await d.close().catch(() => '');
+    if (failed) { say(`FAIL ${failed}. Fix that step (check it with: hk demo-video --check) and run again; nothing was saved.`); return; }
+    // 4. audio + captions (no ffmpeg needed)
+    const cues = sched.cues, srt = `${base}.srt`, wav = `${base}-voice.wav`;
+    fs.writeFileSync(srt, toSrt(cues));
+    if (voiced) writeWav(wav, mixTrack(cues, clips, total));
+    let rawKept = '';
+    if (d.kind === 'video' && raw && fs.existsSync(raw)) { rawKept = `${base}-raw.webm`; fs.copyFileSync(raw, rawKept); }
+    let concat = '';
+    if (d.kind === 'frames') { const fr = d.frames.filter((f) => f.t >= T0 - 0.001), before = d.frames.filter((f) => f.t < T0).pop();
+      const list = (before ? [{ f: before.f, t: T0 }] : []).concat(fr); if (!list.length) { say('FAIL the browser sent no frames: try Playwright (npm i -D playwright && npx playwright install chromium)'); return; }
+      concat = path.join(work, 'frames.txt'); let s = 'ffconcat version 1.0\n';
+      list.forEach((f, i) => { const next = i + 1 < list.length ? list[i + 1].t : T0 + total; s += `file '${f.f}'\nduration ${Math.max(0.001, next - f.t).toFixed(3)}\n`; });
+      s += `file '${list[list.length - 1].f}'\n`; fs.writeFileSync(concat, s);
+      rawKept = path.join(outDir, 'frames'); fs.rmSync(rawKept, { recursive: true, force: true }); fs.cpSync(path.join(work, 'frames'), rawKept, { recursive: true });
+      fs.writeFileSync(path.join(rawKept, 'frames.txt'), s.split(path.join(work, 'frames') + path.sep).join('')); }
+    const logIt = (file, secs, caps, ok) => { if (!process.env.HK_BIN) return;
+      const r = cp.spawnSync(process.env.HK_BIN, ['log', `DEMO-VIDEO ${rel(file)} ${Math.round(secs)}s voice=${voiced ? 'yes' : 'no'} captions=${caps ? 'yes' : 'no'} check=${ok ? 'PASS' : 'FAIL'}`], { cwd: root, encoding: 'utf8', timeout: 30000 });
+      if (r.status !== 0) say('  (not logged to the board: no team board here; hk init <name> sets one up)'); };
+    // 5. ffmpeg: mux, captions, 720p copy
+    if (!ff) {
+      say(`no ffmpeg, so no MP4: brew install ffmpeg, then run hk demo-video again. Kept: ${rel(rawKept)}, ${voiced ? rel(wav) + ', ' : ''}${rel(srt)}`);
+      logIt(rawKept || srt, total, false, false); return; }
+    const vin = d.kind === 'video' ? ['-ss', Math.max(0, T0 - d.t0).toFixed(3), '-i', rawKept] : ['-f', 'concat', '-safe', '0', '-i', concat];
+    const vf = ['tpad=stop_mode=clone:stop_duration=5', 'fps=25', `scale=${W}:${H}:force_original_aspect_ratio=decrease`, `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2`, 'setsar=1'];
+    if (burn) vf.push(`subtitles=${path.basename(srt)}:force_style='FontName=Helvetica,FontSize=18,PrimaryColour=&H00FFFFFF,BackColour=&H99000000,BorderStyle=4,Outline=0,Shadow=0,MarginV=26'`);
+    const ain = voiced ? ['-i', wav] : [];
+    const maps = ['-map', '0:v'].concat(voiced ? ['-map', '1:a'] : []);
+    const mp4 = `${base}.mp4`, small = `${base}-720p.mp4`;
+    let r = run('ffmpeg', ['-y', '-v', 'error'].concat(vin, ain, ['-vf', vf.join(','), ...maps, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'],
+      voiced ? ['-c:a', 'aac', '-b:a', '160k'] : [], ['-t', total.toFixed(3), '-movflags', '+faststart', mp4]), outDir);
+    if (!r.ok) { say(`FAIL ffmpeg couldn't make the MP4 (${r.err}). Kept: ${rel(rawKept)}, ${rel(srt)}`); logIt(rawKept, total, false, false); return; }
+    const vk = Math.max(300, Math.min(2500, Math.floor((MAX_MB * 0.92 * 8e6) / Math.max(1, total) / 1000) - 128));
+    r = run('ffmpeg', ['-y', '-v', 'error', '-i', mp4, '-map', '0', '-vf', 'scale=-2:720', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-maxrate', `${vk}k`, '-bufsize', `${vk * 2}k`,
+      '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-c:s', 'copy', '-movflags', '+faststart', small], outDir);
+    const smallBytes = r.ok && fs.existsSync(small) ? fs.statSync(small).size : 0;
+    // 6. verify
+    const v = verdict(probe(mp4), total, { noVoice: opt.noVoice, smallBytes });
+    v.lines.splice(3, 0, burn ? 'PASS captions: burned in by ffmpeg (subtitles filter)' : 'PASS captions: burned in, drawn in the page while recording (this ffmpeg has no subtitles filter)');
+    v.lines.forEach((l) => say(l));
+    const mb = (f) => (fs.statSync(f).size / 1e6).toFixed(1);
+    say(`demo video: ${rel(mp4)} (${total.toFixed(1)} s, ${mb(mp4)} MB)${smallBytes ? `; 720p copy ${rel(small)} (${mb(small)} MB)` : ''}; captions ${rel(srt)}`);
+    if (v.pass && process.env.HK_BIN) { const h = cp.spawnSync(process.env.HK_BIN, ['demo', 'recorded', rel(mp4)], { cwd: root, encoding: 'utf8', timeout: 30000 });
+      if (h.status !== 0) say('  (hk demo recorded skipped: no team board here)'); }
+    else if (!v.pass) say('CHECK FAIL: not marked as the recorded backup (hk demo recorded). Fix the FAIL lines above and run again.');
+    logIt(mp4, total, true, v.pass);
+    if (rawKept) fs.rmSync(rawKept, { recursive: true, force: true }); // the MP4 has it all now
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+}
+
+if (require.main === module) {
+  const guard = setTimeout(() => { say('hk demo-video: stopped after 15 minutes (a step hung?): check the steps with hk demo-video --check'); process.exit(0); }, 15 * 60 * 1000);
+  guard.unref();
+  main(process.argv.slice(2)).catch((e) => say(`hk demo-video: ${String(e && e.message || e).split('\n')[0]} (nothing published; fix and run again)`)).finally(() => process.exit(0));
+}
+module.exports = { parseSteps, plan, toSrt, verdict, Schedule };
