@@ -791,20 +791,33 @@ mode_line(){ # what the agent is told at session start / in status
   night_on && echo "NIGHT SHIFT until $(hm "$(mode_get night_until)"): build on branches, critique each other's work, merge only what's approved, until the Done-when list in .hackathon/state/NIGHT.md passes."
   if [ "${st%% *}" = on ]; then u=${st#on }; [ "$u" = 0 ] && u="" || u=" until $(hm "$u")"
     echo "AUTONOMOUS MODE ON$u: don't wait for or ask the human. Decide, log it with hk decide, and keep going until your work runs out (rules in CLAUDE.md)."; fi; }
+fleet_live(){ # task ids whose fleet builder is at work now: its worktree exists and something in it changed within HK_FLEET_LIVE_MIN (20) minutes
+  local d id; [ -d "$H/fleet" ] || return 0
+  for d in "$H"/fleet/*/; do [ -e "${d}.git" ] || continue; id=${d%/}; id=${id##*/}
+    [ -n "$(find "$d" -path "${d}node_modules" -prune -o -path "${d}.next" -prune -o -mmin "-${HK_FLEET_LIVE_MIN:-20}" -print 2>/dev/null | head -n 1)" ] && echo "$id"
+  done; return 0; }
+solo_me(){ # solo mode is mine and hasn't run out (solo ends by itself at solo_until)
+  local u; [ "$(mode_get solo)" = "@$ME" ] || return 1; u=$(mode_get solo_until); u=${u:-0}
+  [ "$u" = 0 ] || [ "$(now)" -lt "$u" ]; }
 next_step(){ # the next concrete thing an autonomous agent should do, or nothing when work has run out
-  local solo nx last ld lr
+  local solo nx last ld lr live rv
   night_on && { night_next; return; }
-  solo=$(mode_get solo)
+  if [ "$(mode_get orch)" = "@$ME" ]; then   # the orchestrator claims nothing and builds nothing: only what is waiting on it
+    rv=$(awk -F'|' -v me="@$ME" 'function t(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x } NR > 2 && t($4) == me && t($6) == "pending" { printf "%s ", t($2) }' "$WT/REVIEWS.md" 2>/dev/null)
+    [ -n "$rv" ] && echo "You orchestrate: review what is waiting (${rv% }): hk orch review <id>, then hk orch merge <id> --approve; then hk orch tick."
+    return 0; fi
+  live=" $(fleet_live | tr '\n' ' ')"   # tasks a fleet builder is already on: never nag about them (the builder reports when it's done)
+  solo=$(mode_get solo); solo_me || solo=-
   if [ "$solo" = "@$ME" ]; then
-    nx=$(awk -F'|' -v me="@$ME" "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" {
-      o = trim($(C["owner"])); id = trim($2); r = trim($(C["ref"]))
+    nx=$(awk -F'|' -v me="@$ME" -v live="$live " "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" {
+      o = trim($(C["owner"])); id = trim($2); r = trim($(C["ref"])); if (index(live, " " id " ")) next
       if (o == me) { print "Finish task " id " (" r ") through the builder agent, then /handoff " id " <path:line>."; exit }
       if (!f) f = "Task " id " (" r ", owner " o ") is still open: take it with hk claim " id " and give it to the builder agent." }
       END { if (f) print f }' "$WT/BOARD.md" | head -n1)
   else
-    nx=$(awk -F'|' -v me="@$ME" "$AWKLIB"' hdr() { next }
+    nx=$(awk -F'|' -v me="@$ME" -v live="$live " "$AWKLIB"' hdr() { next }
       isrow() { id = trim($2); st[id] = trim($(C["status"])); ow[id] = trim($(C["owner"])); dp[id] = trim($(C["deps"])); rf[id] = trim($(C["ref"])); ord[++n] = id }
-      END { for (i = 1; i <= n; i++) { id = ord[i]; if (ow[id] == me && st[id] != "done") { print "Finish your task " id " (" rf[id] ") through the builder agent, then /handoff " id " <path:line>."; exit } }
+      END { for (i = 1; i <= n; i++) { id = ord[i]; if (ow[id] == me && st[id] != "done" && !index(live, " " id " ")) { print "Finish your task " id " (" rf[id] ") through the builder agent, then /handoff " id " <path:line>."; exit } }
         for (i = 1; i <= n; i++) { id = ord[i]; if (st[id] != "todo" || ow[id] != "-") continue
           ok = 1; k = split(dp[id], d, ","); for (j = 1; j <= k; j++) if (d[j] != "-" && d[j] != "" && st[d[j]] != "done") ok = 0
           if (ok) { print "Claim the next task: hk claim " id " (" rf[id] "), then give it to the builder agent (id, card, demo path, contracts); do not build it yourself."; exit } } }' "$WT/BOARD.md")
@@ -821,6 +834,7 @@ next_step(){ # the next concrete thing an autonomous agent should do, or nothing
 fleet_hint(){ # fleet on with free slots and claimable work: say so (the orchestrator runs builders side by side)
   local n used free ready; n=$(cfg fleet); [ "$n" -gt 0 ] 2>/dev/null || return 0
   [ "$(mode_get solo)" = - ] || [ -z "$(mode_get solo)" ] || [ "$(mode_get solo)" = "@$ME" ] || return 0
+  [ "$(mode_get orch)" = "@$ME" ] && return 0   # the orchestrator runs no builders of its own
   used=0; for d in "$H"/fleet/*/; do [ -e "${d}.git" ] && used=$((used + 1)); done; free=$((n - used)); [ "$free" -gt 0 ] || return 0
   ready=$(awk -F'|' -v me="@$ME" "$AWKLIB"' hdr() { next }
     isrow() { id = trim($2); st[id] = trim($(C["status"])); ow[id] = trim($(C["owner"])); dp[id] = trim($(C["deps"])); ord[++n] = id }
@@ -1537,7 +1551,7 @@ _mergeboard) # git merge driver: 3-way merge of a table by its first column; onl
 
 claim)
   id=${1:-}; valid_id "$id"; take=0; [ "${2:-}" = --take ] && take=1
-  [ "$(mode_get orch)" = "@$ME" ] && die "ORCHESTRATOR: you coordinate and don't build. Give $id to a teammate: hk assign $id @name (to build yourself, your human steps down: hk orch release)"
+  [ "$(mode_get orch)" = "@$ME" ] && die "ORCHESTRATOR: you coordinate and don't build. Give $id to a teammate: hk assign $id @name (to build yourself, step down first: run hk orch release, then hk claim $id)"
   need; lock
   for attempt in 1 2 3 4 5; do
     before=$(rref)
@@ -2717,6 +2731,7 @@ autostop) # Stop hook: in autonomous mode keep the agent going while work remain
   fp=$( { cat "$WT/BOARD.md" "$WT/LOG.md"; gm rev-parse HEAD; gm status --porcelain; } 2>/dev/null | cksum | cut -d' ' -f1)
   pf=""; cnt=0; [ -f "$H/.autofp" ] && read -r pf cnt < "$H/.autofp"
   if [ "$fp" = "$pf" ]; then cnt=$((cnt + 1)); else cnt=0; fi
+  [ -n "$(fleet_live)" ] && cnt=0   # a fleet builder at work is progress: never call it stuck (or send deep onto its files)
   stuck=$(cfg auto_stuck)
   if [ "$cnt" -ge "$stuck" ]; then   # no progress at all: stop instead of spinning, tell the humans
     rm -f "$H/.autofp"; bg log "STUCK (autonomous): no progress after $cnt tries on: $nx"; exit 0; fi
