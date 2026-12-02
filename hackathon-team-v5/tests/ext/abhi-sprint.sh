@@ -79,4 +79,28 @@ has "...cut at the end of a clause, not mid-word" "$c1" "explains each paragraph
 has "a sponsor PLAN.md marks FAKE is said to be simulated" "$c1" "Claude (simulated) writes"
 has "a POST step becomes a POST API check" "$d" "> api POST /api/run"
 
+echo "# C. small fixes"
+newteam fd d1:dee; D1=$T/d1/.hackathon
+has "hk add --help shows the usage" "$(hk d1 add --help)" 'usage: hk add <id> "files:'; hasnt "...and adds nothing" "$(board fd)" "--help"
+has "an option where the id goes is refused with the usage" "$(hk d1 add --size m)" "is an option, not a task id"
+fmt $(( $(date +%s) + 122*60 )) > "$D1/deadline"; hk d1 go done intake "no partner challenge: x" >/dev/null; o=$(hk d1 go ask "Railmate")
+has "two hours left: the pick wait is 5% of it (6 minutes)" "$o" "in 6m"
+fmt $(( $(date +%s) + 20*60 )) > "$D1/deadline"; has "...never under 2 minutes" "$(hk d1 go ask "Railmate")" "in 2m"
+fmt $(( $(date +%s) + 9*3600 )) > "$D1/deadline"; has "...never over 10 minutes" "$(hk d1 go ask "Railmate")" "in 10m"
+hasnt "go ask says UNATTENDED only when autonomous mode is on" "$(hk d1 go ask "Railmate")" "UNATTENDED"
+hk d1 auto on >/dev/null; has "...and does when it is" "$(hk d1 go ask "Railmate")" "UNATTENDED (autonomous mode is on)"; hk d1 auto off >/dev/null
+hk d1 config profile qualifier >/dev/null; fmt $(( $(date +%s) + 110*60 + 59 )) > "$D1/deadline"
+o=$(hk d1 advise due; hk d1 clock); hasnt "the advisor never fires before the skeleton ships (the ideas phase)" "$o" "ADVISE DUE"; hasnt "...nor on the clock line" "$o" "ADVISOR:"
+printf '{"name":"x"}\n' > "$T/d1/package.json"; hk d1 go done scaffold "x, local only" >/dev/null; has "...after it, it does" "$(hk d1 advise due)" "ADVISE DUE"
+hk d1 advise log "first move" >/dev/null; hk d1 demo green http://x >/dev/null; hasnt "...and not again within 30 minutes" "$(hk d1 advise due)" "ADVISE DUE"
+hk d1 log "BLOCKED orch release needs a human" >/dev/null; hk d1 log "ORCH OFF (@dee stepped down)" >/dev/null; hk d1 log "BLOCKED the API key for Boat" >/dev/null
+hk d1 log "ANSWER @dee: the key is in the team vault" >/dev/null; hk d1 log "ASK @otto: which currency?" >/dev/null
+b=$(hk d1 brief --advisor); hasnt "the advisor's brief drops a block that was resolved" "$b" "BLOCKED orch release"; hasnt "...and one that was answered" "$b" "API key for Boat"; has "...but keeps an open question" "$b" "ASK @otto: which currency?"
+printf '# Intake: x\n\n## Load-bearing sponsor tech\n- Anthropic Claude: plans\n- Boat: runs the VMs\n' > "$D1/INTAKE.md"
+o=$(hk d1 team-check); has "no model key: team-check WARNs (not OK) and names the missing keys" "$o" "WARN model: no model or sponsor key on this machine: the demo runs simulated. Missing: ANTHROPIC_API_KEY BOAT_API_KEY"
+hasnt "...and the line is not counted as OK" "$o" "OK   model"
+o=$(cd "$T/d1" && env -u HK_HUMAN_TOKEN CLAUDECODE=1 bash .hackathon/bin/hk config set autoapprove=on 2>&1); has "a human-only command says the rest of the call didn't run" "$o" "Anything chained after it in the same call (&&) did not run: run the other commands separately"
+o=$(cd "$T/d1" && printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git reset --hard && hk add x \"files: a\""},"permission_mode":"default"}' | HH_ROOT="$T/d1" HK_GUARD=on node "$HARN/bin/hh.js" guard 2>&1)
+has "the guard says the whole call was rejected" "$o" "The whole call was rejected, so none of its other commands ran"
+
 echo; echo "abhi-sprint.sh: passed $pass, failed $fail"; [ "$fail" = 0 ]

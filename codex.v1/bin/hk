@@ -580,6 +580,8 @@ adv_min(){ local s; s=$(clock_min "$H/start"); case $s in ''|bad) echo 0;; *) s=
 advise_due(){ # the advisor checkpoint that is due and not yet run (scaffold | slice | prestop), or nothing. Once each, for the whole team.
   [ "$(cfg advisor)" = on ] && [ -f "$WT/LOG.md" ] || return 0
   local L=$WT/LOG.md n a m f cp=
+  grep -qE '^[0-9:]+ @[^ ]+ GO scaffold done ' "$L" || return 0   # nothing to steer before there is a skeleton (and a pick)
+  log_ages "$L" | awk -v g="${HK_ADVISE_GAP_MIN:-30}" '$4 == "ADVISE" && $1 < g { f = 1 } END { exit !f }' && return 0   # at most one every 30 minutes
   a=$(grep -n -E '^[0-9:]+ @[^ ]+ ADVISE ' "$L" | tail -n1 | cut -d: -f1); a=${a:-0}
   n=$(grep -n -E '^[0-9:]+ @[^ ]+ GO scaffold done ' "$L" | head -n1 | cut -d: -f1); [ -n "$n" ] && [ "$a" -lt "$n" ] && [ ! -e "$H/.hh/advise/scaffold" ] && cp=scaffold
   n=$(grep -n -E '^[0-9:]+ @[^ ]+ DEMO GREEN' "$L" | head -n1 | cut -d: -f1); [ -n "$n" ] && [ "$a" -lt "$n" ] && [ ! -e "$H/.hh/advise/slice" ] && cp=slice
@@ -802,6 +804,14 @@ mode_line(){ # what the agent is told at session start / in status
   night_on && echo "NIGHT SHIFT until $(hm "$(mode_get night_until)"): build on branches, critique each other's work, merge only what's approved, until the Done-when list in .hackathon/state/NIGHT.md passes."
   if [ "${st%% *}" = on ]; then u=${st#on }; [ "$u" = 0 ] && u="" || u=" until $(hm "$u")"
     echo "AUTONOMOUS MODE ON$u: don't wait for or ask the human. Decide, log it with hk decide, and keep going until your work runs out (rules in CLAUDE.md)."; fi; }
+sc_sponsor_kits(){ # the kits of INTAKE.md's (else PLAN.md's) load-bearing sponsors, one per line
+  local sp k; [ -d "$PLUGIN/kits" ] || return 0
+  sp=$( { tr -d '\r' < "$H/INTAKE.md" | awk '/^## / { s = (tolower($0) ~ /load-bearing sponsor/); next } s && /^- /'; grep -m1 -iE '^- *Sponsor' "$H/PLAN.md"; } 2>/dev/null | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ')
+  for k in "$PLUGIN"/kits/*/; do k=${k%/}; k=${k##*/}; [ -f "$PLUGIN/kits/$k/kit.conf" ] || continue; case " $(printf '%s' "$sp" | tr '\n' ' ') " in *" ${k%%-*} "*) echo "$k";; esac; done; }
+go_pick_wait(){ # seconds to wait for the human's pick: HK_GO_PICK_WAIT, else about 5% of the time left (at least 2, at most 10 minutes)
+  local w m; w=${HK_GO_PICK_WAIT:-}; case $w in ''|*[!0-9]*) w=;; esac; [ -n "$w" ] && { echo "$w"; return; }
+  m=$(mins_left); case $m in ''|*[!0-9-]*) echo 600; return;; esac
+  w=$(( m * 60 * 5 / 100 )); [ "$w" -lt 120 ] && w=120; [ "$w" -gt 600 ] && w=600; echo "$w"; }
 fleet_live(){ # task ids whose fleet builder is at work now: its worktree exists and something in it changed within HK_FLEET_LIVE_MIN (20) minutes
   local d id; [ -d "$H/fleet" ] || return 0
   for d in "$H"/fleet/*/; do [ -e "${d}.git" ] || continue; id=${d%/}; id=${id##*/}
@@ -1190,7 +1200,7 @@ human_only(){ # modes that widen what agents may do are switched on by humans, n
   local t; t=$(rf "$GCONF/human-token")
   [ -n "$t" ] && [ "${HK_HUMAN_TOKEN:-}" = "$t" ] && return 0   # the dashboard (hk ui) acting for the human who clicked
   [ -z "${CLAUDECODE:-}" ] && ! agent_parent && return 0
-  die "hk: '$1' must be switched on by a human: run it in your own terminal (or click it in the dashboard, hk ui), not through Claude Code. (Agents may still turn it off.)"; }
+  die "hk: '$1' must be switched on by a human: run it in your own terminal (or click it in the dashboard, hk ui), not through Claude Code. (Agents may still turn it off.) Anything chained after it in the same call (&&) did not run: run the other commands separately."; }
 discord_url(){ local u; u=$(cat "$H/.discord" 2>/dev/null || true)
   [ "$u" = off ] && return 1
   [ -n "$u" ] || u=$(cat "$GCONF/discord" 2>/dev/null || true)
@@ -1361,8 +1371,8 @@ watch) # Stop/SessionStart hook with asyncRewake: wait for an urgent event, then
     if [ -e "$1" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $((SECONDS - born)) -ge "$hold" ] && m=$(inbox_take); then : > "$H/.hh/agent/busy"; printf '%s\n' "$m" | capc 9000; exit 2; fi
     # /hackathon:go's one question went unanswered for its wait (10 minutes): one wake, so #1 is taken and the fast lane moves on
     gq=$(rf "$H/.hh/go/ask"); gt=${gq%% *}; case $gt in ''|*[!0-9]*) gt=;; esac
-    if [ -n "$gt" ] && [ ! -e "$H/.hh/go/ask-fired" ] && [ ! -s "$H/.hh/go/pick" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $(( $(now) - gt )) -ge "${HK_GO_PICK_WAIT:-600}" ]; then
-      : > "$H/.hh/go/ask-fired"; : > "$H/.hh/agent/busy"; echo "GO: nobody chose an idea within $(( ${HK_GO_PICK_WAIT:-600} / 60 )) minutes. Take #1 (${gq#* }): hk go pick --default, say so in one line, and carry on with /hackathon:go from the plan phase."; exit 2; fi
+    if [ -n "$gt" ] && [ ! -e "$H/.hh/go/ask-fired" ] && [ ! -s "$H/.hh/go/pick" ] && [ ! -e "$H/.hh/agent/busy" ] && [ $(( $(now) - gt )) -ge "$(go_pick_wait)" ]; then
+      : > "$H/.hh/go/ask-fired"; : > "$H/.hh/agent/busy"; echo "GO: nobody chose an idea within $(( $(go_pick_wait) / 60 )) minutes. Take #1 (${gq#* }): hk go pick --default, say so in one line, and carry on with /hackathon:go from the plan phase."; exit 2; fi
     # one fetch per interval for the whole clone: another session's hooks, another watcher or the dashboard may just have done it
     lf=$(rf "$H/.fetched" 0); case $lf in ''|*[!0-9]*) lf=0;; esac
     if [ $(( $(now) - lf )) -ge "$iv" ] && trylock "$H/.fetch.lock"; then now > "$H/.fetched"; fetch; unlock "$H/.fetch.lock"; fi
@@ -1649,6 +1659,7 @@ EOF
   [ -n "$endwhy" ] && { unlock "$LOCK"; night_end "$endwhy"; }; exit 0 ;;
 
 add)
+  case ${1:-} in ''|-h|--help|help) echo 'usage: hk add <id> "files: <paths>; do: <what>; done: <check>" [--after <id,id>] [--size s|m|h]'; [ -n "${1:-}" ]; exit $?;; -*) die "hk add: '$1' is an option, not a task id. usage: hk add <id> \"files: ...; done: ...\" [--after <ids>] [--size s|m|h]";; esac
   id=${1:-}; valid_id "$id"; shift; ref=-; after=-
   size=-
   while [ $# -gt 0 ]; do case $1 in --after) after=$(printf '%s' "${2:-}" | tr -d ' |'); shift; [ $# -gt 0 ] && shift;; --size) size=${2:-}; shift; [ $# -gt 0 ] && shift;; *) ref=$(cell "$1"); shift;; esac; done
@@ -1869,7 +1880,7 @@ sponsor-check) # a heuristic: is each sponsor's tech (INTAKE.md, else PLAN.md) r
 team-check) # is this machine ready for the event? One line per check, OK or FIX with the exact command. Network checks run
   # side by side, 8 s each at most, so the whole check stays well under 30 s; nothing here changes anything
   ghc=${HK_GH:-gh}; tc=$(mktemp -d 2>/dev/null) || die "hk team-check: no temp dir"; nfix=0
-  tk(){ if [ "$1" = OK ]; then printf 'OK   %s: %s\n' "$2" "$3"; else printf 'FIX  %s: %s\n' "$2" "$3"; nfix=$((nfix+1)); fi; }
+  tk(){ if [ "$1" = OK ]; then printf 'OK   %s: %s\n' "$2" "$3"; elif [ "$1" = WARN ]; then printf 'WARN %s: %s\n' "$2" "$3"; else printf 'FIX  %s: %s\n' "$2" "$3"; nfix=$((nfix+1)); fi; }
   vge(){ awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'; }
   hasgh=0; command -v "$ghc" >/dev/null 2>&1 && hasgh=1
   if [ $hasgh = 1 ]; then
@@ -1904,6 +1915,9 @@ team-check) # is this machine ready for the event? One line per check, OK or FIX
   elif [ ! -d "$ROOT/.design/node_modules" ]; then tk FIX design ".design/ is cloned but not installed: npm --prefix .design ci"
   else tk OK design ".design/ cloned and installed (its audit saves screenshots to .audit/)"; fi
   for k in model deploy; do rc=$(cat "$tc/$k.rc" 2>/dev/null); l=$(head -n1 "$tc/$k" 2>/dev/null)
+    if [ $k = model ] && case $l in "MODEL SKIP"*) true;; *) false;; esac; then   # no key here: the demo would run simulated; say which keys
+      ks=; for sp in $(sc_sponsor_kits); do e=$(sed -n 's/^env=//p' "$PLUGIN/kits/$sp/kit.conf" 2>/dev/null | head -n1 | tr -d '\r'); [ -n "$e" ] && ! grep -qE "^$e=." "$ROOT/.env.local" "$ROOT/.env" 2>/dev/null && [ -z "$(eval "echo \${$e:-}")" ] && ks="$ks $e"; done
+      tk WARN model "no model or sponsor key on this machine: the demo runs simulated. Missing:${ks:- ANTHROPIC_API_KEY (or the model key your demo uses)}. Put them in .env.local, then hk preflight model"; continue; fi
     case $rc in 0) tk OK "$k" "$l";; 2) [ $k = model ] && tk OK "$k" "$l" || tk FIX "$k" "$l";; '') tk FIX "$k" "not checked (needs Node.js 18+): brew install node, then hk preflight $k";;
       124|137|142|143) tk FIX "$k" "no answer in 8 s: hk preflight $k (run it alone; it may need longer)";; *) tk FIX "$k" "${l:-failed}";; esac; done
   rm -rf "$tc"
@@ -2127,7 +2141,7 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
 
 go) # the fast lane (/hackathon:go): from the pasted challenge to everyone building. hk keeps the phase state and the GO lines; the
   # command does the work. Phases done (their file, a GO line on the board, or this clone's marker) are skipped; nothing here blocks.
-  GD=$H/.hh/go; PH="intake ideas plan design scaffold ready"; GW=${HK_GO_PICK_WAIT:-600}; case $GW in ''|*[!0-9]*) GW=600;; esac
+  GD=$H/.hh/go; PH="intake ideas plan design scaffold ready"; GW=$(go_pick_wait)
   go_min(){ local s; s=$(clock_min "$H/start")   # minutes since the event started (.hackathon/start), else since the first hk go in this clone
     case $s in ''|bad) mkdir -p "$GD"; [ -s "$GD/t0" ] || now > "$GD/t0"; s=$(rf "$GD/t0" 0); case $s in ''|*[!0-9]*) s=$(now);; esac; echo $(( ($(now) - s) / 60 ));;
       *) s=$(( -s )); [ "$s" -lt 0 ] && s=0; echo "$s";; esac; }
@@ -2191,7 +2205,7 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
     ask) top=$(oneline "${1:-}"); [ -n "$top" ] || die 'usage: hk go ask "<idea #1>" ["<idea #2>" "<idea #3>"]   (by name, in the order shown)'
       no_secret "$*"; mkdir -p "$GD"; rm -f "$GD/pick" "$GD/ask-fired"; { echo "$(now) $top"; shift; for x in "$@"; do oneline "$x"; echo; done; } > "$GD/ask"
       echo "ASKED: the human chooses (hk go pick \"<their answer>\"). Nobody answers in $((GW / 60))m: #1 ($top) is taken, and hk go wait says when."
-      if auto_on || night_on; then echo "UNATTENDED (autonomous mode): don't stop here. Run the ready phase's checks now, then hk go wait until it says PICKED or PICK TIMEOUT."; fi ;;
+      if auto_on; then echo "UNATTENDED (autonomous mode is on): don't stop here. Run the ready phase's checks now, then hk go wait until it says PICKED or PICK TIMEOUT."; fi ;;
     pick) def=0; [ "${1:-}" = --default ] && { def=1; shift; }; idea=$(oneline "$*"); a=$(rf "$GD/ask")
       if [ $def = 1 ]; then [ -n "$a" ] || die "GO: nothing was asked, so there is no default (hk go ask \"<the #1 idea>\" first)"
         l=$(go_ask); l=${l%% *}; [ "${l:-0}" -le 0 ] || die "GO: the human still has $((l / 60))m$((l % 60))s to choose. hk go pick --default works after that; their own answer: hk go pick \"<idea>\""
@@ -2495,7 +2509,11 @@ brief) # what a reviewer needs, in one screen (brief <id>); brief --advisor: the
         hdr() { next } isrow() { id = trim($2); st = trim($(C["status"])); c[st]++; if (st == "done") { if (++nd > 15) next } else if (++no > 60) { more++; next }
           printf "%s | %s | %s | %s | %s\n", id, trim($(C["owner"])), st, (sz[id] == "" ? "-" : sz[id]), substr(trim($(C["ref"])), 1, 140) }
         END { printf "(done %d, doing %d, todo %d%s)\n", c["done"], c["doing"], c["todo"], (more ? "; +" more " open tasks not shown" : "") }' "$WT/TASKMETA.md" "$WT/BOARD.md" 2>/dev/null
-      echo "## Signals (the last of each)"; for v in JUDGE-ME POLISH ORIGINALITY PULSE DEMO-GUARD "DEMO GREEN" "DEMO RED" ADVISE BLOCKED; do grep -E "^[0-9:]+ @[^ ]+ $v" "$L" 2>/dev/null | tail -n1 | cut -c1-300; done
+      echo "## Signals (the last of each; questions and blocks already answered are left out)"; for v in JUDGE-ME POLISH ORIGINALITY PULSE DEMO-GUARD "DEMO GREEN" "DEMO RED" ADVISE; do grep -E "^[0-9:]+ @[^ ]+ $v" "$L" 2>/dev/null | tail -n1 | cut -c1-300; done
+      awk '{ who = $2; v = $3 } v == "BLOCKED" || v == "ASK" || v == "STUCK" { open[who] = $0; next }
+        v == "ANSWER" || v == "UNBLOCKS" || v == "UNBLOCKED" { t = $4; sub(/:$/, "", t); delete open[t]; next }
+        v == "DECISION" || v == "ORCH" || v == "DONE" || v == "CLAIMED" || v == "ASSIGNED" || v == "RELEASED" { delete open[who] }
+        END { for (k in open) print open[k] }' "$L" 2>/dev/null | tail -n 3 | cut -c1-300
       echo "## Changed since the last checkpoint"; b=$(rf "$H/.hh/advise-at"); { [ -n "$b" ] && gm cat-file -e "$b^{commit}" 2>/dev/null; } || b=$(gm rev-list --max-parents=0 HEAD 2>/dev/null | head -n1)
       [ -n "$b" ] && gm diff --stat "$b" HEAD -- . ':!.hackathon' 2>/dev/null | tail -n 16 | cut -c1-160
       echo "## Code map (.hackathon/MAP.md, first lines)"; head -n 70 "$H/MAP.md" 2>/dev/null | cut -c1-160
@@ -2750,7 +2768,7 @@ permit) # PermissionRequest hook: in autonomous mode approve the prompt (deny ru
   fi
   if printf '%s' "$input" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Bash|exec)"' \
      && printf '%s' "$input" | tr '\n' ' ' | grep -Eq "$RISKY"; then   # whole hook JSON: portable, errs towards refusing
-    m="AUTONOMOUS MODE: this command can destroy work or change the team modes, so it is never auto-approved. Take a safer route (commit or stash instead of reset/clean/restore, delete single files, leave modes to the humans), or post it for a human: hk log BLOCKED needs a human - <what and why>"
+    m="AUTONOMOUS MODE: this command can destroy work or change the team modes, so it is never auto-approved (the whole call was rejected: run its other commands separately). Take a safer route (commit or stash instead of reset/clean/restore, delete single files, leave modes to the humans), or post it for a human: hk log BLOCKED needs a human - <what and why>"
     [ "$DEVIN" = 1 ] && printf '{"decision":"block","reason":"%s"}\n' "$m" || printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"%s"}}}\n' "$m"
     exit 0
   fi

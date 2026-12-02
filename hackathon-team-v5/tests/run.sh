@@ -2175,7 +2175,7 @@ tcheck(){ (cd "$T/qf" && env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENER
 o=$(tcheck GHREPOS="Hack-Design Hack-Ideas" GHMAIN=1.0.0)
 has "everything there: plugin OK (main older)" "$o" "OK   plugin:"; has "...gh logged in" "$o" "OK   gh: logged in"
 has "...Hack-Design readable" "$o" "OK   Hack-Design: CriticalRegion/Hack-Design readable"; has "...Hack-Ideas readable" "$o" "OK   Hack-Ideas: CriticalRegion/Hack-Ideas readable"
-has "...node and git" "$o" "OK   git:"; has "...a model line" "$o" "model: MODEL SKIP"; has "...a deploy line" "$o" "deploy: "
+has "...node and git" "$o" "OK   git:"; has "...a model line" "$o" "WARN model: no model or sponsor key"; has "...a deploy line" "$o" "deploy: "
 has "no .design/: the exact clone command" "$o" "FIX  design: .design/ isn't cloned here: gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci"
 mkdir -p "$T/qf/.design"; has ".design/ without npm install: the install command" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "FIX  design: .design/ is cloned but not installed: npm --prefix .design ci"
 mkdir -p "$T/qf/.design/node_modules"; has ".design/ installed: OK" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "OK   design: .design/ cloned and installed"
@@ -2767,14 +2767,15 @@ b=$(hk va1 brief --advisor); n=$(printf '%s' "$b" | wc -c | tr -d ' ')
 [ "$n" -le 48000 ] && ok "the brief stays under the 12k-token cap on a board of 150 tasks and a 400-line map ($n chars, ~$((n / 4)) tokens)" || no "the brief stays under the cap" "$n chars"
 has "...with the idea" "$b" "Railmate books the trip"; has "...the criteria and weights" "$b" "Impact: 60% (given)"; has "...the board, cut with a count" "$b" "open tasks not shown"; has "...the last signals" "$b" "JUDGE-ME 3/5"; has "...and the code map" "$b" "src/file1.ts"
 hasnt "no checkpoint is due at the start" "$(hk va1 advise due)" "ADVISE DUE"
-fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; has "30 minutes before the feature stop: the prestop checkpoint" "$(hk va1 advise due)" "ADVISE DUE: prestop"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "30 minutes before the feature stop, but no skeleton yet: no checkpoint (nothing to steer)" "$(hk va1 advise due)" "ADVISE DUE"
 fmt $(( $(date +%s) + 9*3600 )) > "$VA/deadline"
 (cd "$T/va1" && printf '{"name":"x"}\n' > package.json); hk va1 go done scaffold "starter, local only" >/dev/null
 has "after the skeleton ships: the scaffold checkpoint" "$(hk va1 advise due)" "ADVISE DUE: scaffold"; has "...raised on the clock line" "$(hk va1 clock)" "ADVISOR: checkpoint due (the skeleton has shipped)"
 has "hk advise log writes the ADVISE line" "$(hk va1 advise log "finish the booking route before the map")" "ADVISE +"; has "...on the board" "$(git -C "$T/core9.git" show hackathon-state:LOG.md)" "ADVISE +"
 hasnt "...and the checkpoint doesn't fire twice" "$(hk va1 advise due; hk va1 clock)" "checkpoint due"
-hk va1 demo green http://x >/dev/null; has "the first DEMO GREEN: the slice checkpoint" "$(hk va1 advise due)" "ADVISE DUE: slice"; hk va1 advise log "polish the first screen" >/dev/null; hasnt "...once" "$(hk va1 advise due)" "ADVISE DUE"
-fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "an advise in the last 45 minutes covers the pre-stop checkpoint" "$(hk va1 advise due)" "ADVISE DUE"
+hk va1 demo green http://x >/dev/null; hasnt "a checkpoint within 30 minutes of the last advice waits" "$(hk va1 advise due)" "ADVISE DUE"
+has "the first DEMO GREEN: the slice checkpoint" "$(cd "$T/va1" && HK_ADVISE_GAP_MIN=0 bash .hackathon/bin/hk advise due)" "ADVISE DUE: slice"; hk va1 advise log "polish the first screen" >/dev/null; hasnt "...once" "$(cd "$T/va1" && HK_ADVISE_GAP_MIN=0 bash .hackathon/bin/hk advise due)" "ADVISE DUE"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "an advise in the last 45 minutes covers the pre-stop checkpoint" "$(cd "$T/va1" && HK_ADVISE_GAP_MIN=0 bash .hackathon/bin/hk advise due)" "ADVISE DUE"
 hk va1 config set advisor=off >/dev/null; hasnt "advisor=off: no checkpoint is raised" "$(hk va1 clock)" "ADVISOR"; has "...and hk advise due says so" "$(hk va1 advise due)" "advisor=off"
 echo "YYYY-MM-DDTHH:MM" > "$VA/deadline"
 
