@@ -1,9 +1,10 @@
 // boat: run one shell command in a fresh cloud sandbox, then stop it. Uses fetch (Node 18+): nothing to install.
 // Official SDK: npm i @boatdev/sdk
+import { demoFetch } from "./replay"; // DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
 const BASE = "https://boat.dev/api/v1";
 
 async function call(path: string, key: string, init: RequestInit = {}, ms = 15_000) {
-  const res = await fetch(BASE + path, {
+  const res = await demoFetch("boat", BASE + path, {
     ...init,
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     signal: AbortSignal.timeout(ms),

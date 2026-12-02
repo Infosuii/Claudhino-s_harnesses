@@ -18,8 +18,11 @@ Checked 2026-12-01 against the official docs.
 - Free: 5 build credits a day, 30 a month (reset 00:00 UTC, no rollover), plus a small monthly Cloud and AI grant.
 - Pro from $25/month (100 credits), Business from $50/month. Hackathon sponsors often hand out Pro codes: redeem them before kickoff.
 
-## Quickest load-bearing use
-Build the judge-facing screens in Lovable on day one and let them call your real backend (your Next.js or FastAPI routes, Supabase tables, the other sponsor kits). The judges count Lovable as load-bearing when the demo URL **is** the Lovable app, not a mock-up next to it.
+## Load-bearing in 60 seconds
+**The one feature: the demo URL is the Lovable app.** Judges count Lovable as load-bearing when the screens they click were built and published in Lovable and call your real backend.
+- 0-20 s: open the published Lovable URL (it is PLAN.md's Live URL).
+- 20-45 s: the core flow calls your real routes (Supabase tables, the other sponsor kits), not mock data.
+- 45-60 s: say "built in Lovable in N hours, synced to our repo", and show a screen changed live by a prompt if time allows.
 
 How a team uses it on the day:
 1. One person owns the Lovable project and syncs it to the team repo before kickoff.

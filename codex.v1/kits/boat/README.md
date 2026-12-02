@@ -16,12 +16,22 @@ Checked 2026-12-01 against the official docs (docs.boat.dev). "boat" is taken to
 - Then from $20/month (100 sandboxes at once, 555 h included). Default size is 4 vCPU / 8 GB at $0.036/h.
 - Sync commands time out after 30 s by default (max 600 s). The API allows 10,000 requests a minute per IP.
 
-## Quickest load-bearing use
-Give your agent a `run_code` tool backed by `runInSandbox()`: the model's code runs in boat and the demo shows the real output (a computed answer, a generated file). Without boat the agent can only talk; with it, it acts. That's load-bearing.
+## Load-bearing in 60 seconds
+**The one feature: the agent runs real code in a fresh sandbox.** Give your agent a `run_code` tool backed by `runInSandbox()`.
+- 0-20 s: ask for something that needs computing (analyse this CSV, test this repo, render this chart).
+- 20-45 s: the screen shows the code the model wrote and "running in a boat sandbox", then the real stdout.
+- 45-60 s: the answer uses that output (a number, a file, a passing test), and the sandbox is stopped.
+Without boat the agent can only talk; with it, it acts.
 
 ## Add it
 `hk kit add boat` copies `client.ts` (`runInSandbox(command)`: create, wait until ready, run, stop) and, in a Next.js app, `app/api/boat/route.ts`.
 Smoke test the key: `hk kit check boat` (reads your account: no sandbox started). The snippets use fetch and the standard library. The SDKs are `npm i @boatdev/sdk` and `pip install boat-sdk`.
+
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each boat response is saved to `.demo-cache/boat/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
 
 ## Gotchas
 1. Always stop sandboxes (`POST /sandboxes/{id}/stop`, done in `finally`), or they bill until their TTL. Set `ttlSeconds` low for demos.

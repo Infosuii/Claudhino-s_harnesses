@@ -18,12 +18,22 @@ Checked 2026-12-01 against the official docs (docs.creem.io).
 - Test cards: `4111 1111 1111 1111` succeeds; `4507 9900 0000 0028` is declined. Any future expiry, any CVC.
 - No published rate limits. Webhooks retry 5 times (up to 6 h) and need a 2xx within 15 s.
 
-## Quickest load-bearing use
-Put the paywall on the demo path: the free result is shown, the "Unlock" button calls `createCheckout()`, Creem's page takes a test card, and `success_url` brings the user back to the unlocked feature. That's the commercial line in action, not a logo in the footer.
+## Load-bearing in 60 seconds
+**The one feature: a working paywall, tax handled.** The free result shows; "Unlock" calls `createCheckout()`; Creem's hosted page takes a test card; `success_url` brings the user back unlocked.
+- 0-20 s: show the free result and the locked part.
+- 20-45 s: click Unlock, pay with the test card on Creem's page (VAT added for the country).
+- 45-60 s: back in the app, the feature is unlocked. Pitch line: "Creem is merchant of record, so we sell worldwide from day one."
+That is the commercial line in action, not a logo in the footer.
 
 ## Add it
 `hk kit add creem` copies `client.ts` (`createCheckout()`) and, in a Next.js app, `app/api/creem/route.ts` (POST > `{ url }`; redirect the browser to it).
 Smoke test the key: `hk kit check creem` (reads your product: free). The snippets use fetch and the standard library. Creem's SDK is `npm i creem` (webhook helpers in `creem/webhooks`).
+
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Creem response is saved to `.demo-cache/creem/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
 
 ## Gotchas
 1. Test and live keys only work on their own host (`test-api.creem.io` vs `api.creem.io`). A 401 with a good key usually means the wrong host.

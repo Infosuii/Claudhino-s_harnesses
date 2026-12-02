@@ -26,6 +26,12 @@ Speak the product's key output, so the voice is how the user gets the result (a 
 Smoke test the key: `hk kit check elevenlabs` (lists models: no characters used). The snippets use fetch and the standard library. The SDKs are `npm i @elevenlabs/elevenlabs-js` and `pip install elevenlabs`.
 `hk demo-video --voice eleven` narrates the backup video with this key.
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each ElevenLabs response is saved to `.demo-cache/elevenlabs/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. 10k free characters go in one rehearsal. Cache the audio for fixed lines (intro, prompts) and upgrade to Starter before the event.
 2. Flash v2.5 doesn't normalise numbers and dates by default. Send `apply_text_normalization: "on"` or spell them out ("twelve fifteen").

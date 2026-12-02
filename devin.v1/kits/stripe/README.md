@@ -25,6 +25,12 @@ Put payment on the demo path: the user's action (book, unlock, donate) calls `cr
 `hk kit add stripe` copies `client.ts` (`createCheckout()` with an inline price, no dashboard setup) and, in a Next.js app, `app/api/stripe/route.ts` (POST > `{ url }`).
 Smoke test the key: `hk kit check stripe` (reads the balance: free). The snippets use fetch and the standard library. The SDKs are `npm i stripe` and `pip install stripe`; use them for webhook signature checks (`stripe.webhooks.constructEvent`).
 
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Stripe response is saved to `.demo-cache/stripe/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
+
 ## Gotchas
 1. Never put a live key (`sk_live_`) in a hackathon repo or demo. The check warns if it finds one.
 2. Amounts are in the smallest unit (`1999` = £19.99) and currencies are lower-case (`gbp`).

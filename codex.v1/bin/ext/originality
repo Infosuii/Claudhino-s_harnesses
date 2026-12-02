@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 'use strict';
 // hk originality "<idea in 1-3 sentences>" [--json]
+// hk originality --batch <file|-> [--json]   one idea per line ("name | idea" or just the idea): one ORIGINALITY line each (loggable as is)
 // Heuristic originality radar: how close is this idea to ~1,200 sourced past hackathon winners and to our own idea bank?
-// Reads the bank at $HK_DIR/ref/Hack-Ideas (Past-Winners/*.md, General/ideas/*.md, General/RANKING-round*.md).
+// Reads the bank at $HK_DIR/ref/Hack-Ideas (Past-Winners/*.md, General/ideas/*.md, General/RANKING-round*.md; plus General/TAGS.md and
+// Events/*/plans/*.md as extra context for the bank-idea match: a twisted pitch still finds its parent idea).
 // No dependencies: TF-IDF cosine blended with idf-weighted coverage over the whole corpus, light stemming, "shape" words boosted.
 // Fail-safe: any problem prints one line (what failed + the fix) and exits 0. Off: `hk config set originality off` or HK_OFF_originality=1.
 const fs = require('fs');
@@ -110,6 +112,35 @@ function parseIdeas(bank) {
   return out;
 }
 
+function section(text, head) { // body of "## <head>" up to the next "## "
+  const m = text.match(new RegExp('^##\\s+' + head + '[^\\n]*\\n([\\s\\S]*?)(?=^##\\s|(?![\\s\\S]))', 'mi'));
+  return m ? m[1] : '';
+}
+function parseExtras(bank, ideas) { // ready plans and TAGS.md: more words for the bank idea with the same id (or a new bank entry)
+  const byId = new Map(ideas.map(i => [i.id, i]));
+  const get = id => { let i = byId.get(id); if (!i) { i = { kind: 'idea', file: 'plans', id, name: id, parts: {} }; byId.set(id, i); ideas.push(i); } return i; };
+  const add = (i, k, v) => { if (v) i.parts[k] = ((i.parts[k] || '') + ' ' + v).trim(); };
+  const ev = path.join(bank, 'Events');
+  for (const d of ls(ev)) {
+    const pd = path.join(ev, d, 'plans');
+    for (const f of ls(pd)) {
+      const m = f.match(/^([A-Z][A-Z0-9]*-\d+)\.md$/); if (!m) continue;
+      const t = read(path.join(pd, f));
+      const i = get(m[1]);
+      add(i, 'one-liner', section(t, 'One-line pitch').replace(/^- *(User|Pain|Action) *:.*$/gmi, ''));
+      add(i, 'demo moment', section(t, 'Demo path'));
+    }
+  }
+  for (const line of read(path.join(bank, 'General', 'TAGS.md')).split('\n')) {
+    const c = line.split(' | ');
+    if (c.length < 5 || !/^[A-Z][A-Z0-9]*-\d+$/.test(c[0].trim())) continue;
+    const i = get(c[0].trim());
+    if (i.name === i.id) i.name = c[1].trim();
+    add(i, 'fits tracks', c[2] + ' ' + c[3]);
+    add(i, 'demo moment', c[4]);
+  }
+}
+
 function parseRanking(bank) {
   const gen = path.join(bank, 'General');
   const files = ls(gen).filter(x => /^RANKING.*\.md$/i.test(x))
@@ -164,8 +195,8 @@ function cut(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.l
 
 function main() {
   const argv = process.argv.slice(2);
-  let json = false, debug = false; const words = [];
-  for (const a of argv) { if (a === '--json') json = true; else if (a === '--debug') debug = true; else words.push(a); }
+  let json = false, debug = false, batch = null; const words = [];
+  for (let k = 0; k < argv.length; k++) { const a = argv[k]; if (a === '--json') json = true; else if (a === '--debug') debug = true; else if (a === '--batch') batch = argv[++k] || ''; else words.push(a); }
   const idea = words.join(' ').trim();
 
   // off switch: env first, then the team's setting
@@ -177,7 +208,8 @@ function main() {
       if (r.status === 0 && /^\s*off\s*$/i.test(r.stdout || '')) done(json ? JSON.stringify({ off: true }) : 'originality: off (hk config set originality on to enable); skipping.');
     } catch (e) { /* on */ }
   }
-  if (!idea) done('originality: give the idea in 1-3 sentences, e.g. hk originality "an agent that phones landlords about damp"');
+  if (batch === '') done('originality: --batch needs a file with one idea per line (or - for stdin), e.g. hk originality --batch ideas.txt');
+  if (batch === null && !idea) done('originality: give the idea in 1-3 sentences, e.g. hk originality "an agent that phones landlords about damp"');
 
   const hkdir = process.env.HK_DIR || path.join(process.env.HK_ROOT || process.cwd(), '.hackathon');
   const bank = path.join(hkdir, 'ref', 'Hack-Ideas');
@@ -187,6 +219,7 @@ function main() {
 
   const winners = parseWinners(bank), ideas = parseIdeas(bank), rank = parseRanking(bank);
   if (!winners.length) done('originality: no past-winner entries found in the bank (Past-Winners/*.md); skipping the check.');
+  parseExtras(bank, ideas);
 
   const docs = [];
   for (const wn of winners) { wn.tf = tfOf([{ text: wn.project, boost: 2 }, { text: wn.line, boost: 1 }, { text: wn.why, boost: 0.4 }, { text: wn.tech, boost: 0.3 }]); docs.push(wn); }
@@ -196,22 +229,50 @@ function main() {
     docs.push(id);
   }
   const idx = build(docs);
-  const q = { tf: tfOf([{ text: idea, boost: 1 }]) };
-  if (q.tf.size < 2) done('originality: the idea is too short to compare; say who it serves, what it does and how, in 1-3 sentences.');
-
-  const seen = new Set(); // the same project is listed in more than one file: show it once, at its best score
-  const sw = winners.map(d => Object.assign({ d }, score(q, d, idx.w))).sort((a, b) => b.pct - a.pct || b.cosine - a.cosine)
-    .filter(x => { const k = x.d.project.toLowerCase().replace(/[^a-z0-9]+/g, ''); if (seen.has(k)) return false; seen.add(k); return true; });
-  const si = ideas.map(d => Object.assign({ d }, score(q, d, idx.w))).sort((a, b) => b.pct - a.pct || b.cosine - a.cosine);
-  const top = sw.slice(0, 8), topI = si.slice(0, 3);
-  const best = top[0];
-  const verdict = best.pct > CLONE_MIN ? 'CLONE' : best.pct >= DISTINCT_MAX ? 'OVERLAPS' : 'DISTINCT';
   const label = x => `${x.d.project}${x.d.event ? ' (' + x.d.event + (x.d.year ? ' ' + x.d.year : '') + ')' : ''}`;
-  let sentence;
-  if (verdict === 'DISTINCT') sentence = `no past winner is close; nearest is ${label(best)} at ${best.pct}%.`;
-  else if (verdict === 'OVERLAPS') sentence = `strongest overlap: ${label(best)}, ${cut(best.d.line, 90)}`;
-  else sentence = `this looks like ${label(best)}: ${cut(best.d.line, 90)}`;
-  const selfIdea = topI[0] && topI[0].pct >= 85 ? topI[0] : null;
+
+  function analyse(text) {
+    const q = { tf: tfOf([{ text, boost: 1 }]) };
+    if (q.tf.size < 2) return null;
+    const seen = new Set(); // the same project is listed in more than one file: show it once, at its best score
+    const sw = winners.map(d => Object.assign({ d }, score(q, d, idx.w))).sort((a, b) => b.pct - a.pct || b.cosine - a.cosine)
+      .filter(x => { const k = x.d.project.toLowerCase().replace(/[^a-z0-9]+/g, ''); if (seen.has(k)) return false; seen.add(k); return true; });
+    const si = ideas.map(d => Object.assign({ d }, score(q, d, idx.w))).sort((a, b) => b.pct - a.pct || b.cosine - a.cosine);
+    const top = sw.slice(0, 8), topI = si.slice(0, 3), best = top[0];
+    const verdict = best.pct > CLONE_MIN ? 'CLONE' : best.pct >= DISTINCT_MAX ? 'OVERLAPS' : 'DISTINCT';
+    let sentence;
+    if (verdict === 'DISTINCT') sentence = `no past winner is close; nearest is ${label(best)} at ${best.pct}%.`;
+    else if (verdict === 'OVERLAPS') sentence = `strongest overlap: ${label(best)}, ${cut(best.d.line, 90)}`;
+    else sentence = `this looks like ${label(best)}: ${cut(best.d.line, 90)}`;
+    return { q, top, topI, best, verdict, sentence, selfIdea: topI[0] && topI[0].pct >= 85 ? topI[0] : null };
+  }
+
+  if (batch !== null) { // one line per idea, in the board's own format
+    let text = '';
+    try { text = batch === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(batch, 'utf8'); } catch (e) { done('originality: cannot read the batch file "' + batch + '"; give a file with one idea per line.'); }
+    const rows = [];
+    for (const raw of text.replace(/\r/g, '').split('\n')) {
+      const l = raw.trim(); if (!l || l[0] === '#') continue;
+      const bar = l.indexOf(' | ');
+      const name = bar > 0 ? l.slice(0, bar).trim() : l.split(/\s+/).slice(0, 5).join(' ');
+      const body = bar > 0 ? l.slice(bar + 3).trim() : l;
+      const r = analyse(body);
+      rows.push({ name, r });
+    }
+    if (!rows.length) done('originality: the batch file has no ideas (one per line, optional "name | idea").');
+    if (json) done(JSON.stringify(rows.map(({ name, r }) => r ? { name, verdict: r.verdict, similarity: r.best.pct, strongest_overlap: { project: r.best.d.project, event: r.best.d.event, year: r.best.d.year, link: r.best.d.link }, bank_idea: r.topI[0] ? { id: r.topI[0].d.id, name: r.topI[0].d.name, similarity: r.topI[0].pct } : null } : { name, error: 'too short' })));
+    const out = rows.map(({ name, r }) => {
+      if (!r) return `ORIGINALITY SKIP ${name}: too short to compare`;
+      const o = r.verdict === 'DISTINCT' ? `nearest ${r.best.d.project} ${r.best.pct}%` : cut(`${r.best.d.project} (${r.best.pct}%): ${r.best.d.line}`, 80);
+      return `ORIGINALITY ${r.verdict} ${name}: ${o}${r.selfIdea ? ' [bank idea ' + r.selfIdea.d.id + ']' : ''}`;
+    });
+    say(out.join('\n'));
+    process.exit(0);
+  }
+
+  const R = analyse(idea);
+  if (!R) done('originality: the idea is too short to compare; say who it serves, what it does and how, in 1-3 sentences.');
+  const { q, top, topI, best, verdict, sentence, selfIdea } = R;
 
   if (json) {
     const j = {

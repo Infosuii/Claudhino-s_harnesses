@@ -17,12 +17,22 @@ Checked 2026-12-01 against the official docs (docs.keenable.ai).
 - 10 requests per second per organisation, no hourly cap. Keyless: 1,000 an hour and 10 a second per IP.
 - 402 `insufficient_credits` means stop and top up (don't retry). 429 includes `Retry-After`.
 
-## Quickest load-bearing use
-Make search the first step of the core flow: user question > `keenableSearch()` > top 3 results into the model prompt > answer with citations rendered as links. Without the search the answer is stale or made up, and that's what makes it load-bearing.
+## Load-bearing in 60 seconds
+**The one feature: live web search grounding the answer, with sources.** User question > `keenableSearch()` > top 3 results into the model prompt > answer with citations as links.
+- 0-20 s: ask something that happened this week (the model alone can't know it).
+- 20-45 s: the screen shows the 3 sources Keenable found, then the answer citing them.
+- 45-60 s: click a citation: the page is real and says what the answer claims.
+Without the search the answer is stale or made up, and that is what makes it load-bearing.
 
 ## Add it
 `hk kit add keenable` copies `client.ts` (`keenableSearch(query)`) and, in a Next.js app, `app/api/keenable/route.ts`.
 Smoke test the key: `hk kit check keenable` (reads your account: free). The snippets use fetch and the standard library, so nothing to install. The SDKs are `npm i keenable` and `pip install keenable`.
+
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Keenable response is saved to `.demo-cache/keenable/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
 
 ## Gotchas
 1. Unknown body fields return 400. The API is strict: use snake_case (`max_results`, not `maxResults`) in raw HTTP.
