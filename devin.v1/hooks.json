@@ -1,0 +1,120 @@
+{
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 60,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" SessionStart session-start"
+        },
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; mkdir -p \"$HOME/.local/bin\"; rm -f \"$HOME/.local/bin/hk\"; printf '#!/bin/sh\\nexec bash \"%s/bin/hk\" \"$@\"\\n' \"$P\" > \"$HOME/.local/bin/hk\"; chmod +x \"$HOME/.local/bin/hk\""
+        },
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" start"
+        }
+      ]
+    }
+  ],
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" UserPromptSubmit prompt"
+        },
+        {
+          "type": "command",
+          "timeout": 5,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" prompt"
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" PostToolUse posttool"
+        },
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" post"
+        }
+      ]
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "exec|edit|write|MultiEdit|multiedit|notebook_edit",
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" PreToolUse pretool"
+        }
+      ]
+    },
+    {
+      "matcher": "exec|edit|write|MultiEdit|multiedit|notebook_edit|read|mcp__.*",
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 15,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" guard"
+        }
+      ]
+    }
+  ],
+  "PermissionRequest": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" PermissionRequest permit"
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 120,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec env HK_HOOK_FORMAT=devin bash \"$P/bin/hhw\" stop"
+        },
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" Stop autostop"
+        }
+      ]
+    }
+  ],
+  "PostCompaction": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "timeout": 30,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" PostCompaction rules"
+        },
+        {
+          "type": "command",
+          "timeout": 10,
+          "command": "P=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; if [ -z \"$P\" ]; then t=$(git rev-parse --show-toplevel 2>/dev/null) && t=$(cd \"$t\" && pwd -P) && P=$(cat \"$t/.hackathon/.plugin-root\" 2>/dev/null) && P=$(cd \"$P\" 2>/dev/null && pwd -P) || P=; case \"$P/\" in \"$t/\"*) P=;; esac; [ -f \"$P/.devin-plugin/plugin.json\" ] || P=; fi; [ -n \"$P\" ] || exit 0; exec bash \"$P/bin/hkd\" PostCompaction peek"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# hk kit: sponsor starter kits (hackathon-team-v5/kits/<sponsor>/).
+#   hk kit list                          the sponsors and their one-liners
+#   hk kit show <sponsor>                print the kit's README
+#   hk kit add <sponsor> [--lang ts|py]  copy the snippet into the project (never overwrites), print env vars and install line
+#   hk kit check [sponsor...|all]        smoke-test keys: the project's sponsors by default, one line each
+#   hk kit add health                    GET /api/health: each added sponsor's cheapest check ("ok via replay" when offline)
+#   Every snippet records and replays: DEMO_RECORD=1 saves responses to .demo-cache/, DEMO_REPLAY=1 serves them offline
+# Off switch: hk config set kits=off, or HK_OFF_kits=1. Always exits 0 (a problem prints one line with the fix).
+set -u
+PLUGIN=${HK_PLUGIN:-$(cd "$(dirname "$0")/../.." && pwd -P)}
+KITS=$PLUGIN/kits
+ROOT=${HK_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
+DIR=${HK_DIR:-$ROOT/.hackathon}
+
+if [ "${HK_OFF_kits:-}" = 1 ]; then echo "hk kit: off (HK_OFF_kits=1)"; exit 0; fi
+if [ -n "${HK_BIN:-}" ] && [ "$("$HK_BIN" config get kits 2>/dev/null | tail -n 1)" = off ]; then
+  echo "hk kit: off for this project (setting kits=off)"; exit 0; fi
+[ -d "$KITS" ] || { echo "hk kit: no kits folder at $KITS (update the plugin: claude plugin update hackathon@claudhino)"; exit 0; }
+
+conf(){ sed -n "s/^$2=//p" "$KITS/$1/kit.conf" 2>/dev/null | head -n 1 | tr -d '\r'; }
+all_kits(){ for d in "$KITS"/*/; do [ -f "$d/kit.conf" ] && basename "$d"; done; }
+sponsors(){ for k in $(all_kits); do [ "$(conf "$k" kind)" = tool ] || echo "$k"; done; }
+added(){ # the sponsor kits already copied into the project
+  for k in $(sponsors); do for d in app/api src/app/api src/sponsors; do
+    if [ -f "$ROOT/$d/$k/client.ts" ] || [ -f "$ROOT/$d/$k/client.py" ]; then echo "$k"; break; fi; done; done; }
+needed(){ # the project's sponsors: SRC <where>, then "-- <name>" for a sponsor with no kit, then one kit per line
+  in=$DIR/INTAKE.md; pl=$DIR/PLAN.md; sp=; src=
+  [ -f "$in" ] && sp=$(tr -d '\r' < "$in" | awk '/^## / { s = (tolower($0) ~ /load-bearing sponsor/); next } s && /^- / { l = substr($0, 3); i = index(l, ":"); if (i) l = substr(l, 1, i - 1); print l }' | grep -viE '^ *(none|n/a|-|<[^>]*>) *$')
+  [ -n "$sp" ] && src="INTAKE.md (Load-bearing sponsor tech)"
+  if [ -z "$sp" ] && [ -f "$pl" ]; then
+    sp=$(grep -m1 -iE '^- *Sponsor' "$pl" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//' | sed -E 's/ and /,/g; s/[;\/+]/,/g' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^ *$' | grep -viE '^(none|n/a|-|<[^>]*>)$')
+    [ -n "$sp" ] && src="PLAN.md (Sponsor or required tech)"; fi
+  if [ -z "$sp" ]; then sp=$(added); src="the kits added to this project"; fi
+  [ -n "$sp" ] || return 0
+  echo "SRC $src"; seen=
+  while IFS= read -r line; do [ -n "$line" ] || continue; k=$(resolve "$line")
+    if [ -z "$k" ]; then echo "-- $(printf '%s' "$line" | sed 's/^ *//; s/ *$//')"
+    else case " $seen " in *" $k "*) ;; *) seen="$seen $k"; echo "$k";; esac; fi
+  done <<EOF
+$sp
+EOF
+}
+health_list(){ # rewrite KITS in the project's health files to the added sponsors (the one line hk kit add keeps)
+  HLK=$(added | sed 's/.*/"&"/' | paste -sd, - | sed 's/,/, /g'); HL=
+  for f in app/api/health/client.ts src/app/api/health/client.ts src/health/client.ts src/health/client.py; do [ -f "$ROOT/$f" ] || continue
+    sed -e "s/^export const KITS: string\[\] = \[[^]]*\];/export const KITS: string[] = [$HLK];/" \
+        -e "s/^KITS: list = \[[^]]*\]/KITS: list = [$HLK]/" "$ROOT/$f" > "$ROOT/$f.tmp" && mv "$ROOT/$f.tmp" "$ROOT/$f" && HL="$HL $f"; done
+  return 0; }
+norm(){ printf '%s' "$1" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9.]/ /g'; }
+resolve(){ # a sponsor name or an INTAKE.md line -> the kit's folder name (empty if none)
+  n=$(norm "$1"); [ -n "$n" ] || return 0
+  for k in $(all_kits); do [ "$n" = "$k" ] && { echo "$k"; return 0; }; done
+  for k in $(all_kits); do for a in $(conf "$k" aliases | tr ' ' '\n'); do
+    case " $n " in *" $a "*) echo "$k"; return 0;; esac; done
+    case " $n " in *" $(norm "$k") "*) echo "$k"; return 0;; esac; done
+  # two-word names ("eleven labs") are matched whole
+  case " $n " in *" eleven labs "*) echo elevenlabs;; esac; return 0; }
+unknown(){ echo "hk kit: no kit for '$1'. Kits: $(all_kits | paste -sd' ' -)"; exit 0; }
+
+cmd=${1:-list}; [ $# -gt 0 ] && shift
+case $cmd in
+list|ls)
+  echo "Sponsor kits (hk kit show <sponsor> | add <sponsor> | check all):"
+  for k in $(sponsors); do printf '  %-12s %s\n' "$k" "$(conf "$k" oneliner)"; done
+  for k in $(all_kits); do [ "$(conf "$k" kind)" = tool ] && printf '  %-12s %s\n' "$k" "$(conf "$k" oneliner)"; done
+  echo "Offline demo: run it once with DEMO_RECORD=1, present with DEMO_REPLAY=1 (each kit's README); hk demo-guard before the pitch" ;;
+_needed) needed ;;
+_added) added ;;
+
+show)
+  [ -n "${1:-}" ] || { echo "usage: hk kit show <sponsor>   (hk kit list)"; exit 0; }
+  k=$(resolve "$1"); [ -n "$k" ] || unknown "$1"
+  tr -d '\r' < "$KITS/$k/README.md" ;;
+
+add)
+  s=; lang=
+  while [ $# -gt 0 ]; do case $1 in
+    --lang) lang=${2:-}; [ $# -gt 1 ] && shift;;
+    --lang=*) lang=${1#--lang=};;
+    -*) echo "hk kit add: unknown option $1 (usage: hk kit add <sponsor> [--lang ts|py])"; exit 0;;
+    *) s=$1;; esac; shift; done
+  [ -n "$s" ] || { echo "usage: hk kit add <sponsor> [--lang ts|py]   (hk kit list)"; exit 0; }
+  k=$(resolve "$s"); [ -n "$k" ] || unknown "$s"
+  langs=$(conf "$k" code)
+  [ -n "$langs" ] || { echo "$k is a no-code kit: nothing to copy. Read it: hk kit show $k"; exit 0; }
+  if [ -z "$lang" ]; then
+    if [ -f "$ROOT/package.json" ]; then lang=ts
+    elif [ -f "$ROOT/pyproject.toml" ] || [ -f "$ROOT/requirements.txt" ]; then lang=py; else lang=ts; fi
+    case " $langs " in *" $lang "*) ;; *) lang=${langs%% *};; esac
+  fi
+  case $lang in ts|py) ;; *) echo "hk kit add: --lang is ts or py (got '$lang')"; exit 0;; esac
+  case " $langs " in *" $lang "*) ;; *) echo "hk kit add: $k has no $lang snippet (it has: $langs). Try: hk kit add $k --lang ${langs%% *}"; exit 0;; esac
+  appdir=
+  if [ "$lang" = ts ] && [ -f "$ROOT/package.json" ] && grep -q '"next"[[:space:]]*:' "$ROOT/package.json"; then
+    if [ -d "$ROOT/src/app" ]; then appdir=src/app; elif [ -d "$ROOT/app" ]; then appdir=app; fi; fi
+  if [ -n "$appdir" ]; then dest=$appdir/api/$k; files="client.ts route.ts"
+  elif [ "$k" = health ]; then dest=src/health; files="client.$lang"
+  else dest=src/sponsors/$k; files="client.$lang"; fi
+  [ "$(conf "$k" kind)" = tool ] || files="$files replay.$lang"
+  mkdir -p "$ROOT/$dest" 2>/dev/null || { echo "hk kit add: can't create $dest (check the folder's permissions)"; exit 0; }
+  added=; kept=
+  for f in $files; do
+    if [ -e "$ROOT/$dest/$f" ]; then kept="$kept $dest/$f"
+    else src=$KITS/$k/$f; [ -f "$src" ] || src=$KITS/_replay/$f
+      cp "$src" "$ROOT/$dest/$f" && added="$added $dest/$f"; fi; done
+  [ -n "$kept" ] && echo "kept (already there, not overwritten):$kept"
+  if [ -z "$added" ]; then echo "KIT $k: nothing added (every file already exists)"; exit 0; fi
+  echo "KIT $k added:$added"
+  health_list
+  if [ "$k" = health ]; then
+    echo "  checks: ${HLK:-nothing yet (each hk kit add <sponsor> adds itself here)}"
+    if [ -n "$appdir" ]; then echo '  route: GET /api/health -> {"ok", "mode", "checks": [{"name", "ok", "ms", "detail"}]}'
+    else echo "  serve runHealth() / run_health() as GET /api/health (the top of the file shows how)"; fi
+    [ -n "${HK_BIN:-}" ] && "$HK_BIN" log "KIT health added:$added" >/dev/null 2>&1
+    exit 0; fi
+  [ -n "$HL" ] && echo "  health:$HL now checks $HLK"
+  [ -n "$appdir" ] && echo "  route: /api/$k  (see the top of route.ts for how to call it)"
+  env=$(conf "$k" env); opt=$(conf "$k" optional)
+  [ -n "$env" ] && echo "  set in .env.local: $(printf '%s' "$env" | sed 's/\([A-Z0-9_][A-Z0-9_]*\)/\1=.../g')${opt:+   (optional: $opt)}"
+  if [ -d "$ROOT/.git" ] || git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$ROOT" check-ignore -q .env.local 2>/dev/null || echo "  .env.local is NOT git-ignored: echo .env.local >> .gitignore  (keys must never be committed)"; fi
+  pkg=$(conf "$k" "$( [ "$lang" = ts ] && echo npm || echo pip )")
+  if [ "$k" = framer ]; then echo "  install: npm i framer-api"
+  elif [ -n "$pkg" ]; then echo "  install: nothing (fetch / standard library). The official SDK, if you outgrow it: $( [ "$lang" = ts ] && echo "npm i $pkg" || echo "pip install $pkg")"
+  else echo "  install: nothing (fetch / standard library)"; fi
+  echo "  then: hk kit check $k   (offline demo: run it once with DEMO_RECORD=1, present with DEMO_REPLAY=1)"
+  [ -n "${HK_BIN:-}" ] && "$HK_BIN" log "KIT $k added:$added" >/dev/null 2>&1
+  exit 0 ;;
+
+check)
+  list=; note=
+  if [ "${1:-}" = all ]; then list=$(sponsors)
+  elif [ $# -gt 0 ]; then for w in "$@"; do k=$(resolve "$w"); [ -n "$k" ] || unknown "$w"; list="$list $k"; done
+  else
+    nd=$(needed)
+    if [ -z "$nd" ]; then note="no sponsors in INTAKE.md (## Load-bearing sponsor tech) or PLAN.md (- Sponsor or required tech:), and no kits added: checking every kit"; list=$(sponsors)
+    else list=$(printf '%s\n' "$nd" | grep -v -e '^SRC ' -e '^-- ' | paste -sd' ' -)
+      note=$(printf '%s\n' "$nd" | sed -n 's/^-- \(.*\)$/--   \1: no kit for it (hk kit list)/p'); fi
+  fi
+  [ -n "$note" ] && printf '%s\n' "$note"
+  [ -n "$(printf '%s' "$list" | tr -d ' ')" ] || exit 0
+  tmp=$(mktemp -d 2>/dev/null) || { echo "hk kit check: no temp folder"; exit 0; }
+  for k in $list; do ( HK_ROOT=$ROOT bash "$KITS/$k/check.sh" > "$tmp/$k" 2>&1 || true ) & done; wait
+  for k in $list; do
+    l=$(grep -E '^(OK|FIX) ' "$tmp/$k" | head -n 1)
+    [ -n "$l" ] || l="FIX  $k: the check printed nothing useful: bash $KITS/$k/check.sh"
+    echo "$l"; done
+  rm -rf "$tmp" ;;
+
+help|-h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) echo "hk kit: unknown command '$cmd'"; sed -n '3,6p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac
+exit 0

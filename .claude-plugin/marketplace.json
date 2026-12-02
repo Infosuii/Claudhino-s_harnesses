@@ -1,0 +1,19 @@
+{
+  "name": "claudhino",
+  "owner": {
+    "name": "CriticalRegion"
+  },
+  "description": "Claudhino's harnesses: Claude Code setups for specific kinds of work",
+  "plugins": [
+    {
+      "name": "hackathon",
+      "source": "./hackathon-team-v5",
+      "description": "Hackathon team harness (v5): setup interview, Opus kickoff, a designer that locks the UI first, team board with live events shared with teammates on Devin and Codex, a local dashboard (hk ui), autonomous/solo modes, max profile and fleet mode, comms-only mode, a night shift where agents build and critique each other toward a goal, pause/off per project."
+    },
+    {
+      "name": "hackathon-panel",
+      "source": "./hackathon-panel",
+      "description": "A panel beside the chat for the hackathon harness: clock and phase, modes, the whole team's board and feed, and buttons for the next step (claim, build, hand off, kickoff, ship). Install alongside hackathon."
+    }
+  ]
+}

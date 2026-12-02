@@ -1,0 +1,42 @@
+{
+  "name": "hackathon",
+  "version": "1.7.3",
+  "description": "Hackathon team harness for Codex: per-event setup interview, ideas and a lean plan, demo-first rules (switchable), a deadline clock, a git-based team board with live events shared with teammates on Claude Code and Devin, autonomous and solo modes, a night shift, a safety guard, and a local dashboard (hk ui).",
+  "author": {
+    "name": "CriticalRegion",
+    "url": "https://github.com/CriticalRegion"
+  },
+  "homepage": "https://github.com/CriticalRegion/Claudhino-s_harnesses",
+  "repository": "https://github.com/CriticalRegion/Claudhino-s_harnesses",
+  "license": "MIT",
+  "keywords": [
+    "hackathon",
+    "team",
+    "coordination",
+    "hooks",
+    "agents",
+    "demo",
+    "codex"
+  ],
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "Hackathon team harness",
+    "shortDescription": "Keep a hackathon team's agents on the demo path, on the clock and out of each other's files",
+    "longDescription": "One board for the whole team, on its own git branch: claims with one winner, dependencies, one-line events that reach each agent mid-task. Demo-first rules and a deadline clock keep the work shippable. Teammates on Claude Code and Devin share the same board. hk ui opens a local dashboard.",
+    "developerName": "CriticalRegion",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/CriticalRegion/Claudhino-s_harnesses",
+    "defaultPrompt": [
+      "Set up the hackathon harness in this project.",
+      "Show the team board and what I should take next."
+    ],
+    "brandColor": "#14213D"
+  }
+}
