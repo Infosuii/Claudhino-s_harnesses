@@ -271,6 +271,7 @@ For teams on plans where usage isn't the limit, most of the harness's savings co
 
   - **One steps file, three uses**: `.hackathon/demo-steps.md` drives `hk smoke [url]` (every goto and every demo API answers 2xx within 3 s; with a browser the clicks and types run and a console error fails; then DEMO GREEN or RED by itself), the backup video (`hk demo-video`) and the rehearsal. `hk smoke init` writes it from the demo path; `> api GET /api/x` lines add API checks. After a push to main that touches the demo path it runs in the background and reports only a RED. `/hackathon:demo-check` tries it first. Off (the background run): `hk config set smoke=off`.
   - **The orchestrator loop**: `hk orch tick` every 10 minutes assigns idle teammates their next task (files clear, the kind they have been doing, only fixes after the feature stop), lists waiting reviews and unanswered questions, and runs the pulse and the advisor checkpoint when due; `hk orch review <id>` is a two-minute review packet and `hk orch merge <id> --approve` merges and pushes. Pause the auto-assign: `hk orch pause` (`hk orch resume`); undo an assignment: `hk release <id>`.
+  - **Showcase** (Naman): `/hackathon:showcase` and `hk showcase`; `/hackathon:ship` runs it. Off: `hk config set showcase=off`.
   - Also: `hk cmd <name>` prints a command's steps from this plugin version; `hk team-check` flags an older `hk` on PATH.
 
 - Adapted from [ECC](https://github.com/affaan-m/ECC) (MIT): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

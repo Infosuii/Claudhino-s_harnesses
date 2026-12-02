@@ -1,0 +1,381 @@
+#!/usr/bin/env node
+// hk showcase [url] [--out <dir>] [--no-screens]: the submission and proof pack, in .hackathon/showcase/:
+//   architecture.svg + architecture.mmd   User > screens > API routes > sponsor services and data, LOAD-BEARING from hk sponsor-check
+//   screens/01-<page>-1280.png, -390.png  full-page screenshots of PLAN.md's demo path (url: argument, else Live URL, else local URL)
+//   README.project.md                    a judge-ready README (under 120 lines); submission.md: the Devpost-style form fields
+// hk showcase --apply-readme   merges README.project.md into README.md (keeps the sections it lacks; the old one is saved first)
+// Off: hk config set showcase=off, or HK_OFF_showcase=1. Reads PLAN.md, PITCH.md, the board's LOG.md; never commits. Exits 0.
+'use strict';
+const fs = require('fs'), path = require('path'), cp = require('child_process'), os = require('os');
+const say = (s) => process.stdout.write(s + '\n');
+const PLUGIN = process.env.HK_PLUGIN || path.resolve(__dirname, '..', '..');
+const ROOT = process.env.HK_ROOT || (() => { const r = cp.spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : process.cwd(); })();
+const HKDIR = process.env.HK_DIR || path.join(ROOT, '.hackathon');
+const read = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/\r/g, ''); } catch { return ''; } };
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).replace(/[ ,;:.-]+$/, '') + '…' : s; };
+const uniq = (a) => [...new Set(a)];
+const notes = [];
+const note = (s) => notes.push(s);
+const FILL = (what) => `<fill in: ${what}>`;
+
+// ---------- inputs ----------
+function readPlan() {
+  const t = read(path.join(HKDIR, 'PLAN.md')); if (!t) note('PLAN.md: none (.hackathon/PLAN.md), so no pitch, demo path or URL: /hackathon:kickoff writes it');
+  const lines = t.split('\n');
+  const field = (re) => { const l = lines.find((x) => re.test(x)); if (!l) return ''; const v = l.replace(/^- *[^:(]*(\([^)]*\))? *: */, '').trim(); return /^<.*>$/.test(v) ? '' : v; };
+  const url = (re) => { const m = (lines.find((x) => re.test(x)) || '').match(/(https?:\/\/[^\s)`'"<>]+|localhost:\d+[^\s)`'"<>]*)/); return m ? (m[1].startsWith('http') ? m[1] : 'http://' + m[1]) : ''; };
+  const dp = []; let on = false;
+  for (const l of lines) { if (/^- *Demo path/i.test(l)) { on = true; const v = l.replace(/^- *[^:(]*(\([^)]*\))? *: */, ''); if (v.trim()) dp.push(v); continue; }
+    if (on && /^(- |#)/.test(l)) on = false; if (on && /^([ \t]+|\d+\.)/.test(l)) dp.push(l.trim()); }
+  const pages = [];
+  for (const l of dp) for (const m of l.matchAll(/(?:^|[\s`("'“])(\/(?!\/)[A-Za-z0-9._~\-/?=&%[\]]*)/g)) {
+    const p = m[1].replace(/[.,;:)]+$/, ''); if (/\.(tsx?|jsx?|py|md|css)$/.test(p) || p.startsWith('/api/')) continue; if (!pages.includes(p)) pages.push(p); }
+  let steps = dp.length > 1 ? dp : (dp[0] || '').split(/\s*(?:;|,? then |→|->|>\s|, )\s*/);
+  steps = steps.map((s) => s.replace(/^\d+[.)]\s*|^-\s*/, '').replace(/\s*\((?:files?|see)\b[^)]*\)/gi, '').replace(/^\(?\d-\d steps[^)]*\)?:?\s*/i, '').trim()).filter((s) => s.length > 2 && !/^<.*>$/.test(s));
+  return { has: !!t, pitch: field(/^- *One-line pitch/i).replace(/\s*\([^)]*\)\s*$/, ''), user: field(/^- *User\b/i), pain: field(/^- *Pain\b/i), action: field(/^- *Action\b/i),
+    stack: field(/^- *Stack/i), team: field(/^- *Team\b/i), mocked: field(/^- *Mocked/i), commercial: field(/^- *Commercial line/i),
+    live: url(/^- *Live URL/i), local: url(/^- *(Dev command|Local URL)/i), pages, steps };
+}
+function readPitch() {
+  const t = read(path.join(HKDIR, 'PITCH.md')); if (!t) note('PITCH.md: none, so no script, Q&A or "what\'s next" lines: /hackathon:pitch writes it');
+  const sec = (h) => { const m = t.split(/^## /m).find((x) => x.toLowerCase().startsWith(h)); return m ? m.split('\n').slice(1).join('\n').trim() : ''; };
+  const qa = sec('q&a'), title = (t.match(/^# *Pitch: *([^(\n]+)/m) || [])[1] || '';
+  const notBuilt = (qa.split(/not built[^\n]*\n/i)[1] || '').split('\n').filter((l) => /^- /.test(l) && !/<[^>]+>/.test(l))
+    .map((l) => { const m = l.slice(2).match(/^(.*?):\s*how we'?d add it:\s*(.*)$/i); return m ? { what: m[1].trim(), how: m[2].trim() } : { what: l.slice(2).trim(), how: '' }; });
+  const opening = ((sec('script').split('\n').find((l) => /opening/i.test(l)) || '').replace(/^.*?opening:?\s*/i, '')).trim();
+  return { has: !!t, title: title.trim(), tagline: ((t.match(/^tagline:\s*(.+)$/im) || [])[1] || '').trim(), notBuilt, opening: /^<.*>$/.test(opening) ? '' : opening,
+    commercial: sec('commercial line').split('\n')[0] || '' };
+}
+function boardLog() { return read(path.join(HKDIR, 'state', 'LOG.md')); }
+function sponsorCheck() { // reuse hk sponsor-check (never re-implemented): LOAD-BEARING / DECORATIVE / MISSING lines
+  const hk = path.join(PLUGIN, 'bin', 'hk'); // the plugin's own hk (HK_BIN is the same file in real use)
+  const r = cp.spawnSync('bash', [hk, 'sponsor-check'], { cwd: ROOT, encoding: 'utf8', timeout: 30000, env: Object.assign({}, process.env) });
+  const out = (r.stdout || '') + (r.stderr || ''); const list = [];
+  for (const l of out.split('\n')) { const m = l.match(/^(LOAD-BEARING|DECORATIVE|MISSING) +([^:]+): (.*)$/); if (!m) continue;
+    const at = (m[3].match(/[A-Za-z0-9_./@\[\]()-]+\.[a-z]+:\d+/) || [''])[0];
+    list.push({ name: m[2].trim(), verdict: m[1], at, onPath: /on the demo path/.test(m[3]), why: m[3] }); }
+  if (!list.length) note(`sponsor-check: ${(out.split('\n').find((l) => l.trim()) || 'no answer').slice(0, 140)}`);
+  const junk = (n) => n.length < 3 || n.split(/\s+/).length > 4 || /[()$>:;]|^(maybe|optional|must|use|the|and)\b/i.test(n) || (!/^[A-Z0-9]/.test(n) && !kitLine(n));
+  const bad = list.filter((s) => junk(s.name));
+  if (bad.length) note(`sponsor-check: ${bad.length} name(s) look like pieces of a sentence (${bad.slice(0, 2).map((s) => `"${clip(s.name, 24)}"`).join(', ')}), left out: list each sponsor as "- Name: what it does" under INTAKE.md's ## Load-bearing sponsor tech`);
+  return list.filter((s) => !junk(s.name));
+}
+
+// ---------- the app: screens, API routes, data stores ----------
+function files() {
+  const r = cp.spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  let fl = r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+  if (!fl.length) { const walk = (d, rel) => { let es = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch {}
+      for (const e of es) { if (/^(node_modules|\.git|\.next|dist|build|\.venv|venv|__pycache__)$/.test(e.name)) continue; const p = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(path.join(d, e.name), p); else fl.push(p); } }; walk(ROOT, ''); }
+  return fl.filter((f) => !/(^|\/)(node_modules|\.hackathon|\.design|\.audit|\.next|dist|build)\//.test(f) && fs.existsSync(path.join(ROOT, f)));
+}
+const STORES = [ // name, dependency or code pattern
+  ['Supabase', /@supabase\/|supabase-js|\bsupabase\b/i], ['Postgres', /["'](pg|postgres|@neondatabase\/serverless|psycopg2?|asyncpg)["']|\bpsycopg/], ['Prisma', /@prisma\/client|\bprisma\b/],
+  ['Drizzle', /drizzle-orm/], ['SQLite', /better-sqlite3|["']sqlite3?["']|\bimport sqlite3\b/], ['Redis', /ioredis|@upstash\/redis|["']redis["']/], ['MongoDB', /mongoose|["']mongodb["']|pymongo/],
+  ['Firebase', /firebase-admin|["']firebase\//], ['DynamoDB', /client-dynamodb|dynamodb/i]];
+function scanApp(fl) {
+  const text = {}; const T = (f) => (text[f] !== undefined ? text[f] : (text[f] = (() => { try { const st = fs.statSync(path.join(ROOT, f)); return st.size < 300000 ? read(path.join(ROOT, f)) : ''; } catch { return ''; } })()));
+  const code = fl.filter((f) => /\.(tsx?|jsx?|mjs|cjs|py|vue|svelte)$/.test(f));
+  const seg = (s) => s.split('/').filter((x) => x && !/^\(.*\)$/.test(x) && !x.startsWith('@')).join('/');
+  const screens = [], apis = [], isNext = /"next"\s*:/.test(read(path.join(ROOT, 'package.json')));
+  for (const f of code) {
+    let m;
+    if ((m = f.match(/^(?:src\/)?app\/(.*?)\/?page\.(tsx|jsx|ts|js|mdx)$/)) || (m = f.match(/^(?:src\/)?app\/()page\.(tsx|jsx|ts|js|mdx)$/))) screens.push({ route: '/' + seg(m[1]), file: f });
+    else if ((m = f.match(/^(?:src\/)?app\/(.*?)\/?route\.(ts|js)$/))) apis.push({ route: '/' + seg(m[1]), file: f, methods: uniq([...T(f).matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|PATCH|DELETE)\b/g)].map((x) => x[1])) });
+    else if (isNext && (m = f.match(/^(?:src\/)?pages\/api\/(.*)\.(tsx?|jsx?)$/))) apis.push({ route: '/api/' + m[1].replace(/\/?index$/, ''), file: f, methods: [] });
+    else if (isNext && (m = f.match(/^(?:src\/)?pages\/(.*)\.(tsx|jsx|js)$/)) && !/(^|\/)_(app|document|error)$/.test(m[1])) screens.push({ route: '/' + m[1].replace(/\/?index$/, ''), file: f });
+    else if ((m = f.match(/^src\/routes\/(.*)\.(tsx|jsx|ts|js|svelte)$/)) && !/(^|\/)(__root|\+layout|_layout)/.test(m[1])) screens.push({ route: '/' + m[1].replace(/\/?(index|\+page)$/, '').replace(/\./g, '/').replace(/\$(\w+)/g, '[$1]'), file: f });
+    else if ((m = f.match(/^supabase\/functions\/([^/]+)\/index\.ts$/))) apis.push({ route: `fn ${m[1]}`, file: f, methods: [] });
+    else if (/\.py$/.test(f)) for (const r of T(f).matchAll(/@\w+\.(route|get|post|put|patch|delete)\(\s*["']([^"']+)["'](?:[^)]*methods\s*=\s*\[([^\]]*)\])?/g))
+      apis.push({ route: r[2], file: f, methods: r[1] === 'route' ? (r[3] ? r[3].replace(/["'\s]/g, '').split(',') : ['GET']) : [r[1].toUpperCase()] });
+    if (/\.(tsx|jsx)$/.test(f) && /^src\//.test(f) && !/^src\/routes\//.test(f)) for (const r of T(f).matchAll(/(?:<Route[^>]*\spath=|\bpath:\s*)["'](\/[^"']*)["']/g)) screens.push({ route: r[1], file: f });
+    if (/\.(tsx|jsx)$/.test(f)) for (const r of T(f).matchAll(/pathname\s*===?\s*["'](\/[^"']*)["']/g)) screens.push({ route: r[1], file: f });
+    if (/^\s*["']use server["']/m.test(T(f)) && !/(^|\/)(page|route|layout)\.[tj]sx?$/.test(f)) apis.push({ route: `server: ${path.basename(f)}`, file: f, methods: [] });
+  }
+  // relative imports, to follow a sponsor call from a lib file up to the route or page that uses it
+  const resolve = (from, spec) => { if (!/^(\.|@\/|~\/)/.test(spec)) return '';
+    const base = spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)) : spec.replace(/^[@~]\//, fs.existsSync(path.join(ROOT, 'src')) ? 'src/' : '');
+    return code.find((c) => c === base || c.replace(/\.(tsx?|jsx?|mjs|cjs)$/, '') === base || c.replace(/\/index\.(tsx?|jsx?)$/, '') === base) || ''; };
+  const imports = {}; for (const f of code) imports[f] = uniq([...T(f).matchAll(/(?:import[^'"]*from\s*|import\s*\(\s*|require\(\s*)["']([^"']+)["']/g)].map((x) => resolve(f, x[1])).filter(Boolean));
+  const deps = read(path.join(ROOT, 'package.json')) + '\n' + read(path.join(ROOT, 'requirements.txt')) + '\n' + read(path.join(ROOT, 'pyproject.toml'));
+  const stores = STORES.filter(([, re]) => re.test(deps) || code.some((f) => re.test(T(f)))).map(([n, re]) => ({ name: n, re }));
+  if (!screens.length && (fs.existsSync(path.join(ROOT, 'index.html')) || isNext)) screens.push({ route: '/', file: code.find((f) => /^src\/(App|main)\.(tsx|jsx)$/.test(f)) || '' });
+  return { screens: uniqBy(screens, 'route'), apis: uniqBy(apis, 'route'), stores, imports, T, deps, code };
+}
+function routeRe(r) { // "/api/x/[id]" -> matches '/api/x/42', `/api/x/${id}`, "/api/x?y"
+  const body = r.split(/(\[[^\]]+\])/).map((p) => (p.startsWith('[') ? '[^"\'`/]+' : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('');
+  return new RegExp(`["'\`]${body}(?:["'\`?/#])`); }
+function uniqBy(a, k) { const s = new Set(); return a.filter((x) => (s.has(x[k]) ? false : s.add(x[k]))); }
+function users(imports, file, depth = 3) { // the files that import `file`, up to `depth` levels
+  let lvl = [file]; const seen = new Set(lvl);
+  for (let d = 0; d < depth && lvl.length; d++) { const next = []; for (const [f, im] of Object.entries(imports)) if (!seen.has(f) && im.some((x) => lvl.includes(x))) { seen.add(f); next.push(f); } lvl = next; }
+  return [...seen];
+}
+
+// ---------- the graph ----------
+function buildGraph(plan, sc, app) {
+  const N = []; const E = []; const id = (p, i) => `${p}${i}`;
+  N.push({ id: 'user', layer: 0, label: 'User', sub: clip(plan.user, 26) });
+  // screens: the demo path first, in order, then the rest (8 at most)
+  const demo = plan.pages.map((p) => app.screens.find((s) => s.route === p.split('?')[0]) || { route: p.split('?')[0], file: '' });
+  const scr = uniqBy(demo.concat(app.screens), 'route'); const shownS = scr.slice(0, 8);
+  shownS.forEach((s, i) => N.push({ id: id('s', i), layer: 1, label: s.route, sub: plan.pages.includes(s.route) ? `demo step ${plan.pages.indexOf(s.route) + 1}` : '', file: s.file, route: s.route }));
+  if (scr.length > 8) N.push({ id: 'smore', layer: 1, label: `+${scr.length - 8} more screens`, more: true });
+  // sponsors and where they are called
+  const sp = sc.filter((s) => s.verdict !== 'MISSING');
+  const owners = sp.map((s) => { const f = s.at.split(':')[0]; return { s, f, up: f ? users(app.imports, f) : [] }; });
+  const apiScore = (a) => owners.filter((o) => o.up.includes(a.file)).length * 10 + (/^\/api|^fn |^server:/.test(a.route) ? 1 : 0);
+  const apis = app.apis.slice().sort((a, b) => apiScore(b) - apiScore(a)); const shownA = apis.slice(0, 8);
+  shownA.forEach((a, i) => N.push({ id: id('a', i), layer: 2, label: `${a.methods.length ? a.methods.join(' ') + ' ' : ''}${a.route}`, sub: clip(a.file, 34), file: a.file }));
+  if (apis.length > 8) N.push({ id: 'amore', layer: 2, label: `+${apis.length - 8} more routes`, more: true });
+  sp.forEach((s, i) => N.push({ id: id('p', i), layer: 3, label: s.name, sub: s.verdict === 'LOAD-BEARING' ? 'LOAD-BEARING' : 'used, not on the demo path', lb: s.verdict === 'LOAD-BEARING', sponsor: true }));
+  const spNames = sp.map((s) => s.name.toLowerCase());
+  const stores = app.stores.filter((st) => !spNames.some((n) => n.includes(st.name.toLowerCase()))).slice(0, 4);
+  stores.forEach((st, i) => N.push({ id: id('d', i), layer: 3, label: st.name, sub: 'data', store: true, re: st.re }));
+  const byFile = (f, layer) => N.filter((n) => n.layer === layer && n.file && n.file === f);
+  // edges: user -> screens; screen -> api (the page or what it imports names the route); api|screen -> sponsor (sponsor-check's file); api -> store
+  N.filter((n) => n.layer === 1 && !n.more).forEach((n) => E.push({ from: 'user', to: n.id }));
+  for (const s of N.filter((n) => n.layer === 1 && n.file)) { const src = [s.file].concat(app.imports[s.file] || []).map(app.T).join('\n');
+    for (const a of N.filter((n) => n.layer === 2 && n.file)) { const r = (shownA.find((x) => x.file === a.file) || {}).route || '';
+      if (r.startsWith('/') && routeRe(r).test(src)) E.push({ from: s.id, to: a.id }); } }
+  owners.forEach((o, i) => { const to = id('p', i); const label = o.s.at ? clip(o.s.at.split('/').slice(-2).join('/'), 30) : '';
+    let from = N.filter((n) => n.layer === 2 && n.file && o.up.includes(n.file)).map((n) => n.id); // a call made in a screen shows as its component, in the API column
+    if (!from.length && o.f) { const scr = N.find((n) => n.layer === 1 && n.file === o.f); if (scr) E.push({ from: scr.id, to: `x${i}` }); N.push({ id: `x${i}`, layer: 2, label: `${/\.(tsx|jsx|vue|svelte)$/.test(o.f) ? 'component' : 'code'}: ${path.basename(o.f)}`, sub: clip(o.f, 34), file: o.f }); from = [`x${i}`]; }
+    from.slice(0, 3).forEach((f) => E.push({ from: f, to, label, lb: o.s.verdict === 'LOAD-BEARING' })); });
+  for (const d of N.filter((n) => n.store)) { let k = 0; for (const a of N.filter((n) => n.layer === 2 && n.file)) {
+    const src = [a.file].concat(app.imports[a.file] || []).map(app.T).join('\n'); if (k < 4 && d.re.test(src)) { E.push({ from: a.id, to: d.id }); k++; } } }
+  return { N, E: uniqBy(E.map((e) => Object.assign(e, { k: e.from + '>' + e.to })), 'k') };
+}
+
+// ---------- theme ----------
+function theme() {
+  const t = { bg: '#ffffff', ink: '#111827', muted: '#6b7280', box: '#f3f4f6', line: '#9ca3af', accent: '#2563eb', accentBg: '#eff6ff', data: '#059669', from: 'neutral' };
+  const src = [path.join(HKDIR, 'DESIGN.md'), path.join(ROOT, '.design', 'tokens.json'), path.join(ROOT, 'app', 'globals.css'), path.join(ROOT, 'src', 'app', 'globals.css'), path.join(ROOT, 'src', 'index.css')];
+  for (const f of src) { const s = read(f); if (!s) continue;
+    const hex = (re) => { const m = s.match(re); return m ? m[1] : ''; };
+    const a = hex(/(?:primary|accent|brand)[\w-]*["']?\s*[:=]\s*["']?(#[0-9a-fA-F]{6})\b/i);
+    if (a && contrast(a) >= 3) { t.accent = a; t.accentBg = a + '14'; t.from = path.relative(ROOT, f); break; } }
+  return t;
+}
+
+function contrast(hex) { // against white (the diagram's background): 3 is enough for bold text and lines
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 1.05 / (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] + 0.05); }
+
+// ---------- SVG + Mermaid ----------
+function svg(G, title, T) {
+  const COL = [{ x: 30, w: 150, h: 'User' }, { x: 225, w: 250, h: 'Screens' }, { x: 525, w: 290, h: 'API and server' }, { x: 1000, w: 250, h: 'Sponsor services and data' }];
+  const BH = 58, GAP = 20, TOP = 120;
+  const toSp = (n) => G.E.filter((e) => e.from === n.id && e.label).length; // the API nodes that call a sponsor go first: short edges
+  const per = [0, 1, 2, 3].map((l) => G.N.filter((n) => n.layer === l).map((n, i) => [n, i])
+    .sort((a, b) => (l === 2 ? (b[0].more ? -1 : toSp(b[0])) - (a[0].more ? -1 : toSp(a[0])) : 0) || a[1] - b[1]).map((x) => x[0]));
+  const rows = Math.max(...per.map((p) => p.length), 1), Hh = Math.max(720, TOP + rows * (BH + GAP) + 90);
+  for (let l = 0; l < 4; l++) { const col = per[l], h = col.length * (BH + GAP) - GAP, y0 = TOP + Math.max(0, (Hh - 90 - TOP - h) / 2);
+    col.forEach((n, i) => Object.assign(n, { x: COL[l].x, y: y0 + i * (BH + GAP), w: COL[l].w, h: BH })); }
+  const at = Object.fromEntries(G.N.map((n) => [n.id, n]));
+  const fit = (s, w, px) => clip(s, Math.floor((w - 24) / (px * 0.56)));
+  const o = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 ${Hh}" width="1280" height="${Hh}" font-family="Inter, Helvetica, Arial, sans-serif">`,
+    `<rect width="1280" height="${Hh}" fill="${T.bg}"/>`, `<text x="30" y="50" font-size="28" font-weight="700" fill="${T.ink}">${esc(fit(title, 1100, 28))}</text>`,
+    `<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" fill="${T.line}"/></marker>`,
+    `<marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" fill="${T.accent}"/></marker></defs>`];
+  COL.forEach((c) => o.push(`<text x="${c.x}" y="96" font-size="15" font-weight="600" fill="${T.muted}" letter-spacing="1">${esc(c.h.toUpperCase())}</text>`));
+  const labels = [], labelled = new Set();
+  for (const e of G.E) { const a = at[e.from], b = at[e.to]; if (!a || !b || a.y === undefined || b.y === undefined) continue;
+    const x1 = a.x + a.w, y1 = a.y + a.h / 2, x2 = b.x - 2, y2 = b.y + b.h / 2, mx = (x1 + x2) / 2;
+    o.push(`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${e.lb ? T.accent : T.line}" stroke-width="${e.lb ? 3 : 1.6}"${b.sponsor && !e.lb ? ' stroke-dasharray="6 5"' : ''} marker-end="url(#${e.lb ? 'arA' : 'ar'})"/>`);
+    if (e.label && !labelled.has(e.to)) { labelled.add(e.to); const tw = e.label.length * 7.6 + 14, lx = x2 - 14 - tw / 2, ly = y2 - 16; // just left of the sponsor, above its arrow
+      labels.push(`<rect x="${lx - tw / 2}" y="${ly - 12}" width="${tw}" height="20" rx="4" fill="${T.bg}" stroke="${e.lb ? T.accent : T.line}" stroke-width="1"/><text x="${lx}" y="${ly + 3}" font-size="12.5" text-anchor="middle" fill="${T.ink}" font-family="Menlo, monospace">${esc(e.label)}</text>`); } }
+  for (const n of G.N) { if (n.y === undefined) continue;
+    const stroke = n.lb ? T.accent : n.store ? T.data : T.line, fill = n.lb ? T.accentBg : n.user ? T.bg : T.box;
+    o.push(`<g><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.id === 'user' ? 29 : 10}" fill="${fill}" stroke="${stroke}" stroke-width="${n.lb ? 3 : 1.5}"${n.sponsor && !n.lb ? ' stroke-dasharray="6 5"' : ''}/>`);
+    o.push(`<text x="${n.x + 12}" y="${n.y + (n.sub ? 25 : 35)}" font-size="17" font-weight="600" fill="${T.ink}">${esc(fit(n.label, n.w, 17))}</text>`);
+    if (n.sub) o.push(`<text x="${n.x + 12}" y="${n.y + 45}" font-size="13" ${n.lb ? `font-weight="700" fill="${T.accent}"` : `fill="${T.muted}"`}>${esc(fit(n.sub, n.w, 13))}</text>`);
+    o.push('</g>'); }
+  o.push(...labels);
+  o.push(`<text x="30" y="${Hh - 30}" font-size="14" fill="${T.muted}"><tspan font-weight="700" fill="${T.accent}">LOAD-BEARING</tspan> = called in a file on PLAN.md's demo path (hk sponsor-check). Dashed = used, not on the demo path. Labels: where the call is.</text>`);
+  o.push('</svg>'); return o.join('\n') + '\n';
+}
+function mermaid(G) {
+  const q = (s) => `"${String(s).replace(/"/g, '#quot;')}"`; const o = ['flowchart LR'];
+  const names = ['User', 'Screens', 'API and server', 'Sponsor services and data'];
+  for (let l = 0; l < 4; l++) { const ns = G.N.filter((n) => n.layer === l); if (!ns.length) continue;
+    if (l) o.push(`  subgraph L${l}[${q(names[l])}]`);
+    for (const n of ns) o.push(`  ${l ? '  ' : ''}${n.id}${n.id === 'user' ? `((${q(n.label)}))` : n.store ? `[(${q(n.label)})]` : `[${q(n.label + (n.lb ? ' · LOAD-BEARING' : ''))}]`}`);
+    if (l) o.push('  end'); }
+  for (const e of G.E) o.push(`  ${e.from} ${e.lb ? '==>' : e.label ? '-.->' : '-->'}${e.label ? `|${q(e.label)}|` : ''} ${e.to}`);
+  const lb = G.N.filter((n) => n.lb).map((n) => n.id);
+  o.push('  classDef lb fill:#eff6ff,stroke:#2563eb,stroke-width:3px'); if (lb.length) o.push(`  class ${lb.join(',')} lb`);
+  return o.join('\n') + '\n';
+}
+
+// ---------- screenshots (hk demo-video's browser finder) ----------
+async function screenshots(url, pages, dir) {
+  if (process.env.HK_NO_BROWSER === '1') return { n: 0, why: 'no browser (HK_NO_BROWSER=1)' };
+  if (!url) return { n: 0, why: "no URL: pass one (hk showcase http://localhost:3000) or fill in PLAN.md's Live URL" };
+  try { const r = await fetch(url, { signal: AbortSignal.timeout(3000) }); if (r.status >= 500) return { n: 0, why: `${url} answered ${r.status}` }; }
+  catch { return { n: 0, why: `nothing answers at ${url}: start the app (npm run dev) and run hk showcase again` }; }
+  let dv; try { dv = require(path.join(PLUGIN, 'bin', 'ext', 'demo-video')); } catch { return { n: 0, why: 'hk demo-video is missing (update the plugin)' }; }
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hk-show-')); let d = null; const made = [], bad = [];
+  try {
+    const b = await dv.openBrowser(ROOT, work, { video: false }); d = b.d;
+    if (!d || !d.shot) return { n: 0, why: `no headless browser${b.why ? ` (${b.why})` : ''}: npm i -D playwright && npx playwright install chromium` };
+    fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+    const list = (pages.length ? pages : ['/']).slice(0, 8), end = Date.now() + 40000;
+    for (let i = 0; i < list.length && Date.now() < end; i++) { const p = list[i], slug = (p.replace(/[?#].*$/, '').replace(/^\/|\/$/g, '').replace(/[^A-Za-z0-9]+/g, '-') || 'home').toLowerCase();
+      const base = path.join(dir, `${String(i + 1).padStart(2, '0')}-${slug}`);
+      try { await d.goto(url.replace(/\/$/, '') + (p === '/' ? '/' : p));
+        await d.eval("function () { var s = document.createElement('style'); s.textContent = 'nextjs-portal, [data-nextjs-toast], #__next-build-watcher { display: none !important }'; document.head.appendChild(s); }", null).catch(() => {}); // dev-mode badges
+        await d.shot(`${base}-1280.png`, 1280); await d.shot(`${base}-390.png`, 390); made.push(p); }
+      catch (e) { bad.push(`${p} (${String(e.message || e).split('\n')[0].slice(0, 60)})`); } }
+    return { n: made.length * 2, pages: made, bad, how: b.how };
+  } catch (e) { return { n: 0, why: String(e.message || e).split('\n')[0] }; }
+  finally { if (d) await d.close().catch(() => {}); fs.rmSync(work, { recursive: true, force: true }); }
+}
+
+// ---------- README + submission ----------
+function runLocally(app) {
+  const pkg = (() => { try { return JSON.parse(read(path.join(ROOT, 'package.json'))); } catch { return null; } })();
+  const envEx = fs.existsSync(path.join(ROOT, '.env.example')) ? 'cp .env.example .env.local   # then fill in the keys' : '';
+  if (pkg) { const pm = fs.existsSync(path.join(ROOT, 'pnpm-lock.yaml')) ? 'pnpm' : fs.existsSync(path.join(ROOT, 'yarn.lock')) ? 'yarn' : fs.existsSync(path.join(ROOT, 'bun.lockb')) || fs.existsSync(path.join(ROOT, 'bun.lock')) ? 'bun' : 'npm';
+    const s = pkg.scripts || {}, run = s.dev ? 'dev' : s.start ? 'start' : '';
+    return [`${pm} install`, envEx, run ? `${pm}${pm === 'npm' ? ' run' : ''} ${run}` : FILL('the start command')].filter(Boolean); }
+  if (/fastapi|flask|django/i.test(app.deps) || fs.existsSync(path.join(ROOT, 'requirements.txt'))) {
+    const mainPy = app.code.find((f) => /(^|\/)(main|app)\.py$/.test(f)) || 'main.py', mod = mainPy.replace(/\.py$/, '').replace(/\//g, '.');
+    const run = /fastapi/i.test(app.deps) ? `uvicorn ${mod}:app --reload` : /flask/i.test(app.deps) ? `flask --app ${mod} run` : `python ${mainPy}`;
+    return [fs.existsSync(path.join(ROOT, 'requirements.txt')) ? 'pip install -r requirements.txt' : 'pip install -e .', envEx.replace('.env.local', '.env'), run].filter(Boolean); }
+  return [FILL('install'), FILL('run')];
+}
+function fakes(fl, app) {
+  const out = [];
+  for (const f of app.code.concat(fl.filter((x) => /\.(json|ya?ml|sql|md)$/.test(x) && !/(^|\/)(README|CHANGELOG)/i.test(x)))) {
+    app.T(f).split('\n').forEach((l, i) => { const m = l.match(/FAKE:\s*(.*)$/); if (m && !/FAKE:\s*\)?$/.test(l)) out.push({ at: `${f}:${i + 1}`, what: clip(m[1].replace(/\*\/\s*$|-->\s*$/, ''), 90) }); }); }
+  return out.slice(0, 12);
+}
+function frameworks(app) { const d = app.deps; const fw = [];
+  for (const [n, re] of [['Next.js', /"next"\s*:/], ['React', /"react"\s*:/], ['Vite', /"vite"\s*:/], ['Vue', /"vue"\s*:/], ['Svelte', /"svelte"\s*:/], ['Tailwind CSS', /tailwindcss/], ['TypeScript', /"typescript"\s*:/],
+    ['FastAPI', /fastapi/i], ['Flask', /flask/i], ['Django', /django/i], ['Python', /\bpython\b|requirements|fastapi|flask/i], ['Node.js', /"(dependencies|scripts)"/]]) if (re.test(d)) fw.push(n);
+  return fw; }
+function videoLink(log) { // the last hk demo recorded / DEMO-VIDEO line on the board, else the file demo-video writes
+  const ls = log.split('\n'); let v = '';
+  for (const l of ls) { let m; if ((m = l.match(/DEMO RECORDED\s+(.+?)\s*$/))) v = m[1]; else if ((m = l.match(/DEMO-VIDEO\s+(\S+).*check=PASS/))) v = v || m[1]; }
+  if (!v && fs.existsSync(path.join(HKDIR, 'demo', 'demo.mp4'))) v = '.hackathon/demo/demo.mp4';
+  return v.replace(/^["']|["']$/g, ''); }
+function repoUrl() { const r = cp.spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: ROOT, encoding: 'utf8' }); let u = (r.stdout || '').trim();
+  if (!u) return ''; u = u.replace(/^git@([^:]+):/, 'https://$1/').replace(/^(https?:\/\/)[^@/]+@/, '$1').replace(/\.git$/, ''); return /^https:\/\//.test(u) ? u : ''; }
+
+function buildReadme(c) {
+  const L = [];
+  L.push(`# ${c.name}`, '', `> ${c.pitch || FILL("PLAN.md's one-line pitch")}`, '');
+  L.push(c.hero ? `![${c.name}](${c.hero})` : `<!-- no screenshot yet: run hk showcase with the app running -->`, '');
+  L.push('## The problem', c.problem.length ? c.problem.join('  \n') : FILL('who hurts, and why, in two lines (PLAN.md User and Pain)'), '');
+  L.push('## How it works', '![Architecture](.hackathon/showcase/architecture.svg)', '');
+  (c.steps.length ? c.steps.slice(0, 3) : [FILL('demo step 1'), FILL('step 2'), FILL('step 3')]).forEach((s, i) => L.push(`${i + 1}. ${clip(s, 160)}`)); L.push('');
+  L.push('## Sponsor tech, and where it is load-bearing');
+  if (!c.sp.some((x) => x.verdict !== 'MISSING')) L.push(FILL('the sponsor tech: list it in INTAKE.md or PLAN.md, then hk sponsor-check'));
+  for (const s of c.sp.filter((x) => x.verdict !== 'MISSING')) L.push(s.verdict === 'LOAD-BEARING' ? `- **${s.name}**: load-bearing, called at \`${s.at}\`${s.onPath ? ' on the demo path' : ''}.${s.kit ? ` ${s.kit}.` : ''}`
+    : s.verdict === 'DECORATIVE' ? `- **${s.name}**: used at \`${s.at}\`, not on the demo path.` : `- **${s.name}**: not called in the code yet.`);
+  L.push('', '## Demo', `- Video: ${c.video || FILL('the backup video link (hk demo recorded "<link>")')}`, `- Live: ${c.live || FILL("the live URL (PLAN.md's Live URL)")}`, '');
+  L.push('## Run it locally', '```bash', ...c.run, '```', '');
+  L.push("## What's real and what's mocked");
+  L.push(`- Real: ${c.real.length ? c.real.join('; ') : FILL('what runs for real')}`);
+  if (c.fakes.length || c.mockedPlan) { L.push('- Mocked (marked `FAKE:` in the code):'); c.fakes.forEach((f) => L.push(`  - ${f.what || 'mocked'} (\`${f.at}\`)`)); if (c.mockedPlan && !c.fakes.length) L.push(`  - ${clip(c.mockedPlan, 200)}`); }
+  else L.push('- Mocked: nothing marked `FAKE:` in the code.');
+  L.push('', "## What's next");
+  (c.next.length ? c.next.slice(0, 6) : [{ what: FILL("PITCH.md's Not built lines"), how: '' }]).forEach((n) => L.push(`- ${n.what}${n.how ? `: ${clip(n.how, 140)}` : ''}`));
+  L.push('', '## Team', c.team || FILL("PLAN.md's Team line"), '');
+  return L.slice(0, 119).join('\n') + '\n';
+}
+function buildSubmission(c) {
+  const sec = (h, body, max) => [`## ${h} (max ${max} characters)`, clip(body, max), ''];
+  const lb = c.sp.filter((s) => s.verdict === 'LOAD-BEARING');
+  return ['# Submission (Devpost-style form fields)', 'Paste each field. `<fill in: ...>` marks what the harness could not know.', '',
+    ...sec('Project name', c.name, 60), ...sec('Tagline', c.tagline, 200),
+    ...sec('Inspiration', c.opening || (c.problem.join(' ') || FILL('why this matters, in one human sentence')), 600),
+    ...sec('What it does', `${c.pitch || FILL('the one-line pitch')} ${c.steps.slice(0, 3).map((s, i) => `(${i + 1}) ${s}`).join(' ')}`, 800),
+    ...sec('How we built it', `${c.stack ? c.stack + '. ' : ''}${lb.length ? `${lb.map((s) => `${s.name} (called at ${s.at})`).join(', ')} on the live demo path. ` : ''}${c.apis} API routes, ${c.screens} screens.${c.kits.length ? ` Started from the team's sponsor kits for ${c.kits.join(', ')}.` : ''}`, 800),
+    ...sec('Challenges we ran into', c.challenges.length ? c.challenges.join(' ') : FILL('the hardest problem and how you solved it'), 600),
+    ...sec('Accomplishments that we are proud of', c.wins.length ? c.wins.join(' ') : FILL('what works end to end'), 600),
+    ...sec('What we learned', FILL('one or two honest lessons'), 600),
+    ...sec("What's next", c.next.length ? c.next.slice(0, 4).map((n) => n.what + (n.how ? ` (${n.how})` : '')).join('; ') : FILL("PITCH.md's Not built lines"), 600),
+    `## Built with (tags)`, c.tags.join(', ') || FILL('tags'), '',
+    '## Links', `- Live: ${c.live || FILL('live URL')}`, `- Repo: ${c.repo || FILL('public repo URL')}`, `- Video: ${c.video || FILL('demo video link')}`, ''].join('\n');
+}
+
+// ---------- --apply-readme ----------
+function applyReadme(dir) {
+  const gen = read(path.join(dir, 'README.project.md')); if (!gen) return say('hk showcase --apply-readme: no README.project.md yet: run hk showcase first');
+  const f = path.join(ROOT, 'README.md'), old = read(f);
+  const secs = (t) => t.split(/^(?=## )/m).filter((s) => s.startsWith('## ')).map((s) => ({ h: s.split('\n')[0].slice(3).trim(), body: s }));
+  const boiler = /^(getting started|learn more|deploy on vercel)$/i, nextBoiler = /bootstrapped with \[?`?create-next-app/i.test(old);
+  const have = new Set(secs(gen).map((s) => s.h.toLowerCase()));
+  const keep = secs(old).filter((s) => !have.has(s.h.toLowerCase()) && !(nextBoiler && boiler.test(s.h)));
+  if (old) fs.writeFileSync(path.join(dir, 'README.before.md'), old);
+  fs.writeFileSync(f, gen.trimEnd() + '\n' + (keep.length ? '\n' + keep.map((s) => s.body.trimEnd()).join('\n\n') + '\n' : ''));
+  say(`README.md ${old ? `merged: the generated sections first, then ${keep.length} kept from the old one${keep.length ? ` (${keep.map((s) => s.h).join(', ')})` : ''}; the old file is in ${path.relative(ROOT, path.join(dir, 'README.before.md'))}` : 'written'}. Not committed: review it, then commit.`);
+}
+
+// ---------- main ----------
+async function main(argv) {
+  if (process.env.HK_OFF_showcase === '1') return say('hk showcase: off (HK_OFF_showcase=1)');
+  if (process.env.HK_BIN) { const r = cp.spawnSync(process.env.HK_BIN, ['config', 'get', 'showcase'], { encoding: 'utf8', timeout: 10000 });
+    if ((r.stdout || '').trim().split('\n').pop() === 'off') return say('hk showcase: off for this project (setting showcase=off)'); }
+  const opt = { url: '', out: path.join(HKDIR, 'showcase'), apply: false, screens: true };
+  for (let i = 0; i < argv.length; i++) { const a = argv[i];
+    if (a === '--apply-readme') opt.apply = true; else if (a === '--out') opt.out = path.resolve(argv[++i] || '.'); else if (a === '--no-screens') opt.screens = false;
+    else if (a === '-h' || a === '--help') return say(read(__filename).split('\n').slice(1, 8).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+    else if (a.startsWith('-')) return say(`hk showcase: unknown option ${a} (usage: hk showcase [url] [--out <dir>] [--no-screens] | --apply-readme)`); else opt.url = a; }
+  if (opt.apply) return applyReadme(opt.out);
+  const t0 = Date.now(); fs.mkdirSync(opt.out, { recursive: true });
+  const plan = readPlan(), pitch = readPitch(), log = boardLog(), fl = files(), app = scanApp(fl), sc = sponsorCheck();
+  const pkgName = (() => { try { return JSON.parse(read(path.join(ROOT, 'package.json'))).name || ''; } catch { return ''; } })();
+  const fromPitch = (plan.pitch.match(/,\s*([A-Z][\w .'-]{1,40}?)\s+(?:lets|helps)\b/) || [])[1] || '';
+  const name = pitch.title || fromPitch || (pkgName && !/^(my-)?(app|nextapp|next-app|project|frontend)$/i.test(pkgName) ? pkgName : '') || path.basename(ROOT);
+  const T = theme(); if (T.from !== 'neutral') note(`theme: accent ${T.accent} from ${T.from}`);
+  const G = buildGraph(plan, sc, app);
+  fs.writeFileSync(path.join(opt.out, 'architecture.svg'), svg(G, `${name}: how it works`, T));
+  fs.writeFileSync(path.join(opt.out, 'architecture.mmd'), mermaid(G));
+  const url = (opt.url || plan.live || plan.local || '').replace(/\/+$/, '');
+  const shots = opt.screens ? await screenshots(url, plan.pages, path.join(opt.out, 'screens')) : { n: 0, why: '--no-screens' };
+  const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
+  const shotDir = path.join(opt.out, 'screens'), firstShot = shots.n ? fs.readdirSync(shotDir).filter((f) => /-1280\.png$/.test(f)).sort()[0] : '';
+  const gif = (() => { try { return fs.readdirSync(path.join(HKDIR, 'demo')).find((f) => /\.gif$/.test(f)); } catch { return ''; } })();
+  const sp = sc.map((s) => Object.assign({}, s, { kit: kitLine(s.name) }));
+  const lb = sp.filter((s) => s.verdict === 'LOAD-BEARING');
+  const kits = (() => { const r = cp.spawnSync('bash', [path.join(PLUGIN, 'bin', 'ext', 'kit'), '_added'], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { HK_ROOT: ROOT }) }); return (r.stdout || '').split('\n').filter((l) => /^[a-z0-9-]+$/.test(l)); })();
+  const logLines = log.split('\n');
+  const challenges = logLines.filter((l) => /\b(BLOCKED|DEMO RED)\b/.test(l)).slice(-3).map((l) => clip(l.replace(/^\d\d:\d\d\s+@\S+\s+/, ''), 180) + '.');
+  const green = logLines.find((l) => /DEMO GREEN/.test(l)), done = logLines.filter((l) => /\bDONE\b/.test(l)).length;
+  const c = { name, pitch: plan.pitch, tagline: pitch.tagline || clip(plan.action ? `${plan.action[0].toUpperCase()}${plan.action.slice(1)}${plan.user ? `, for ${plan.user}` : ''}` : plan.pitch, 120) || FILL('a 10-word tagline'),
+    hero: gif ? `.hackathon/demo/${gif}` : firstShot ? `${rel(shotDir)}/${firstShot}` : '', problem: [plan.user && `**Who:** ${plan.user}`, plan.pain && `**Pain:** ${plan.pain}`].filter(Boolean),
+    steps: plan.steps, sp, video: videoLink(log), live: plan.live, run: runLocally(app), fakes: fakes(fl, app), mockedPlan: /^none\b/i.test(plan.mocked) ? '' : plan.mocked,
+    real: lb.map((s) => `${s.name} calls (\`${s.at}\`)`).concat(app.apis.length ? [`${app.apis.length} API route${app.apis.length > 1 ? 's' : ''}`] : []),
+    next: pitch.notBuilt, team: plan.team, opening: pitch.opening, stack: plan.stack, apis: app.apis.length, screens: app.screens.length, kits,
+    challenges, wins: [green && `Full demo green (${clip(green.replace(/^.*DEMO GREEN:?\s*/, ''), 100)}).`, done && `${done} task${done > 1 ? 's' : ''} done on the team board.`, lb.length && `${lb.map((s) => s.name).join(', ')} load-bearing on the demo path.`].filter(Boolean),
+    tags: uniq(sp.filter((s) => s.verdict !== 'MISSING').map((s) => s.name).concat(frameworks(app), app.stores.map((s) => s.name), kits)), repo: repoUrl() };
+  const readme = buildReadme(c), sub = buildSubmission(c);
+  fs.writeFileSync(path.join(opt.out, 'README.project.md'), readme); fs.writeFileSync(path.join(opt.out, 'submission.md'), sub);
+  const fills = (readme + sub).split('<fill in:').length - 1, rl = readme.split('\n').length - 1;
+  notes.forEach((n) => say(`  note: ${n}`));
+  const O = (rel(opt.out).startsWith('..') ? opt.out : rel(opt.out)) + '/';
+  say(`SHOWCASE ${O} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  say(`  diagram    ${O}architecture.svg (+ .mmd): ${G.N.filter((n) => n.layer === 1).length} screens, ${G.N.filter((n) => n.layer === 2).length} API/server, ${sp.filter((s) => s.verdict !== 'MISSING').length} sponsors (${lb.length} load-bearing), ${G.N.filter((n) => n.store).length} data stores`);
+  say(`  screens    ${shots.n ? `${shots.n} PNGs in ${O}screens/ (${shots.pages.length} pages at 1280 and 390)${shots.bad.length ? `; failed: ${shots.bad.join(', ')}` : ''}` : `skipped: ${shots.why}`}`);
+  say(`  README     ${O}README.project.md (${rl} lines). Into README.md: hk showcase --apply-readme (keeps the sections it lacks)`);
+  say(`  submit     ${O}submission.md: every form field${fills ? `; ${fills} <fill in: ...> left` : ''}`);
+  say('  next       /hackathon:showcase: the agent checks the wording, honest about mocks. Nothing is committed.');
+  if (process.env.HK_BIN) cp.spawnSync(process.env.HK_BIN, ['log', `SHOWCASE ${shots.n} screens, diagram ${lb.length} sponsors load-bearing: ${O}`], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+}
+function kitLine(name) { // the matching sponsor kit's one-liner, if there is one
+  const n = name.toLowerCase().replace(/[^a-z0-9 .]/g, ' ');
+  try { for (const k of fs.readdirSync(path.join(PLUGIN, 'kits'))) { const c = read(path.join(PLUGIN, 'kits', k, 'kit.conf')); if (!c || /^kind=tool/m.test(c)) continue;
+    const al = ((c.match(/^aliases=(.*)$/m) || [])[1] || k).split(/\s+/).concat(k);
+    if (al.some((a) => a && new RegExp(`(^|\\s)${a.replace(/[.]/g, '\\.')}(\\s|$)`).test(n))) return (c.match(/^oneliner=(.*)$/m) || [])[1] || ''; } } catch {}
+  return ''; }
+
+if (require.main === module) {
+  const guard = setTimeout(() => { say('hk showcase: stopped after 2 minutes (a page hung?): hk showcase --no-screens still writes the rest'); process.exit(0); }, 120000); guard.unref();
+  main(process.argv.slice(2)).catch((e) => say(`hk showcase: ${String(e && e.stack || e).split('\n').slice(0, 2).join(' ')}`)).finally(() => process.exit(0));
+}
+module.exports = { svg, mermaid, buildGraph };

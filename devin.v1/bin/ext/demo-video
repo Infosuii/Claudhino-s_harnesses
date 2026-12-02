@@ -201,14 +201,15 @@ function findChrome() {
 }
 const CHROME_ARGS = ['--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--disable-extensions', `--window-size=${W},${H}`, '--force-device-scale-factor=1'];
 
-async function playwrightDriver(pw, work, chrome) {
+async function playwrightDriver(pw, work, chrome, video = true) {
   const chromium = pw.chromium; let browser = null, err = '';
   for (const o of [{}, { channel: 'chrome' }, chrome ? { executablePath: chrome } : null].filter(Boolean)) {
     try { browser = await chromium.launch({ headless: true, args: CHROME_ARGS, timeout: 30000, ...o }); break; } catch (e) { err = String(e.message || e).split('\n')[0]; }
   }
   if (!browser) throw new Error(`Playwright couldn't start a browser (${err}): npx playwright install chromium`);
   let ctx = null, page = null, t0 = 0;
-  try { ctx = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: work, size: { width: W, height: H } } }); t0 = now(); page = await ctx.newPage(); }
+  try { if (!video) throw new Error('no video wanted');
+    ctx = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: work, size: { width: W, height: H } } }); t0 = now(); page = await ctx.newPage(); }
   catch (e) { // Playwright's video needs its own ffmpeg build (npx playwright install ffmpeg): record frames over CDP instead
     if (ctx) await ctx.close().catch(() => {});
     ctx = await browser.newContext({ viewport: { width: W, height: H } }); page = await ctx.newPage();
@@ -223,6 +224,7 @@ async function playwrightDriver(pw, work, chrome) {
     click: async (x, y) => { await page.mouse.move(x, y, { steps: 8 }); await page.mouse.click(x, y); },
     type: (t) => page.keyboard.type(t, { delay: 45 }),
     press: (k) => page.keyboard.press(k === 'Space' ? ' ' : k),
+    shot: async (file, width) => { await page.setViewportSize({ width, height: 800 }); await sleep(400); await page.screenshot({ path: file, fullPage: true }); },
     close: async () => { const v = page.video(); await ctx.close(); const p = v ? await v.path() : ''; await browser.close(); return p; },
   };
 }
@@ -253,6 +255,12 @@ function cdpDriver(send, on, work, closeAll) { // Chrome DevTools Protocol: scre
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); },
     async type(t) { for (const ch of t) { await send('Input.insertText', { text: ch }); await sleep(45); } },
     async press(k) { await key('keyDown', k); await key('keyUp', k); },
+    async shot(file, width) { // a full-page PNG at this width (hk showcase)
+      await send('Page.stopScreencast').catch(() => {}); const mobile = width < 600;
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: mobile ? 2 : 1, mobile }); await sleep(400);
+      const m = await send('Page.getLayoutMetrics'); const c = m.cssContentSize || m.contentSize || { height: 800 };
+      const s = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.min(8000, Math.ceil(c.height)), scale: 1 } });
+      fs.writeFileSync(file, Buffer.from(s.data, 'base64')); },
     async close() { await send('Page.stopScreencast').catch(() => {}); await closeAll(); return ''; },
   };
 }
@@ -289,7 +297,7 @@ async function chromePipeDriver(exe, work) {
   await d.start(); return d;
 }
 
-async function openBrowser(root, work) {
+async function openBrowser(root, work, o = {}) { // o.video=false: screenshots only (hk showcase)
   const chrome = findChrome();
   const dirs = [path.join(root, '.design'), root];
   let hit = findModule(['playwright', 'playwright-core', '@playwright/test'], dirs);
@@ -297,7 +305,7 @@ async function openBrowser(root, work) {
   if (!hit) { g = npmGlobalRoot(); if (g) hit = findModule(['playwright', 'playwright-core'], [path.join(g, '..')].concat([g])); }
   const fails = [];
   if (hit) { const where = hit.from.endsWith('.design') ? '.design' : hit.from === root ? 'the project' : 'global npm';
-    try { const pw = hit.mod.chromium ? hit.mod : hit.mod.default || hit.mod; const d = await playwrightDriver(pw, work, chrome);
+    try { const pw = hit.mod.chromium ? hit.mod : hit.mod.default || hit.mod; const d = await playwrightDriver(pw, work, chrome, o.video !== false);
       return { d, how: `Playwright (${where}${d.note ? `; ${d.note}` : ''})` }; }
     catch (e) { fails.push(`Playwright: ${String(e.message || e).split('\n')[0]}`); } }
   let pp = findModule(['puppeteer', 'puppeteer-core'], dirs) || (g || (g = npmGlobalRoot()) ? findModule(['puppeteer', 'puppeteer-core'], [g]) : null);
@@ -487,4 +495,4 @@ if (require.main === module) {
   guard.unref();
   main(process.argv.slice(2)).catch((e) => say(`hk demo-video: ${String(e && e.message || e).split('\n')[0]} (nothing published; fix and run again)`)).finally(() => process.exit(0));
 }
-module.exports = { parseSteps, plan, toSrt, verdict, Schedule };
+module.exports = { parseSteps, plan, toSrt, verdict, Schedule, openBrowser, probe, hasCmd };
