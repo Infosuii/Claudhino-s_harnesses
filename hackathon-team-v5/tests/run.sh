@@ -2748,5 +2748,7 @@ b=$(git -C "$T/core8.git" show hackathon-state:BOARD.md)
 has "...routes, components" "$b" "| k1 | - | todo | - | files: app/page.tsx, src/components/Main.tsx, src/api/health.ts; done: 200 |"; has "...lib" "$b" "files: src/lib/parity.ts; done: test passes"
 has "...a path another card already has is left alone, so the cards stay apart" "$b" "| k3 | - | todo | - | files: src/App.tsx; done: it renders |"; has "...other paths are untouched" "$b" "files: legacy/run.sh"
 has "a second run changes nothing" "$(hk ja go align)" "every task card already fits"
+eq "usage_limit: empty by default" "$(hk ja config get usage_limit)" ""; has "hk config set usage_limit=5m" "$(hk ja config set usage_limit=5m)" "usage_limit=5m"; eq "...reads back" "$(hk ja config get usage_limit)" 5m
+has "...a bad value is refused" "$(hk ja config set usage_limit=lots)" "bad value for usage_limit"; hk ja config set usage_limit=- >/dev/null; eq "...and - clears it" "$(hk ja config get usage_limit)" ""
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
