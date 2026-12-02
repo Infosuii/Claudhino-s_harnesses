@@ -17,6 +17,7 @@ const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); retu
 const ROOT = path.resolve(opt('--root') || process.env.HK_ROOT || process.cwd());
 const HK = opt('--hk') || path.join(__dirname, 'hk');
 const H = path.join(ROOT, '.hackathon'), WT = path.join(H, 'state'), UIF = path.join(H, '.ui');
+const PITCH_FILE = path.join(H, 'PITCH.md'), PITCH_LIMIT = 256 * 1024;
 const GCONF = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'hackathon-harness');
 const TOKEN = crypto.randomBytes(18).toString('hex');
 const rd = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
@@ -87,10 +88,15 @@ function usage(me, people, costRows, log, cfg) {
 }
 
 let startMs = null;   // when the board began (first commit on the state branch): the left end of the time ribbon
+let findingStart = false;
 function boardStart() {
-  if (startMs !== null) return startMs;
-  try { const o = cp.execFileSync('git', ['-C', WT, 'log', '--reverse', '--format=%ct'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true });
-    const t = Number(o.split('\n')[0]); if (t > 0) startMs = t * 1000; } catch {}
+  if (startMs === null && !findingStart && fs.existsSync(path.join(WT, '.git'))) {
+    findingStart = true;
+    cp.execFile('git', ['-C', WT, 'log', '--reverse', '--format=%ct'], { timeout: 5000, windowsHide: true }, (err, out) => {
+      findingStart = false;
+      if (!err) startMs = Number(out.split('\n')[0]) * 1000 || null;
+    });
+  }
   return startMs;
 }
 // ---------- settings ----------
@@ -115,6 +121,61 @@ function settingsView(cfg) {
     return { key: d.key, def: d.def, env: d.env, value: envV || team || d.def, team, source: envV ? 'env' : team ? 'team' : 'default' };
   });
   return { profile: (cfg.profile && cfg.profile !== '-') ? cfg.profile : 'sprint', profiles, items };
+}
+
+function pitchRevision() {
+  try {
+    const st = fs.lstatSync(PITCH_FILE);
+    return [st.ino, st.size, st.mtimeMs, st.ctimeMs].join(':');
+  } catch { return ''; }
+}
+
+function cockpitView(log, plan, demos, tasks, clock) {
+  const scores = { judge: [], polish: [], originality: [] }, lastEvent = new Map(), blockReasons = new Map();
+  const go = {};
+  let recorded = false, videoCheckFailed = false, rehearsals = 0, demoGuard = null;
+  for (const l of log) {
+    lastEvent.set(l.who, { at: l.at, t: l.t, body: l.body.slice(0, 160) });
+    let m;
+    if (l.verb === 'JUDGE-ME' && (m = l.text.match(/^(\d+(?:\.\d+)?)\/5:\s*.+;\s*top gap:\s*(.+)$/)) && +m[1] <= 5)
+      scores.judge.push({ score: +m[1], gap: m[2] });
+    if (l.verb === 'POLISH' && (m = l.text.match(/^(\d+)\/100 to (\d+)\/100 in (\d+) rounds?:\s*(.+)$/)) && +m[1] <= 100 && +m[2] <= 100)
+      scores.polish.push({ before: +m[1], after: +m[2], rounds: +m[3], fix: m[4] });
+    if (l.verb === 'ORIGINALITY' && (m = l.text.match(/^(DISTINCT|OVERLAPS|CLONE) (.+?):\s*(.+)$/)))
+      scores.originality.push({ verdict: m[1], idea: m[2], overlap: m[3] });
+    if (l.verb === 'BLOCKED' && (m = l.text.match(/^([^\s:]+)[:\s]*(.*)$/)) && m[2])
+      blockReasons.set(m[1], m[2].slice(0, 200));
+    if (l.verb === 'DEMO' && /^RECORDED\s+\S/.test(l.text)) { recorded = true; videoCheckFailed = false; }
+    if (l.verb === 'DEMO-VIDEO' && (m = l.text.match(/^.+ \d+(?:\.\d+)?s voice=(?:yes|no) captions=(?:yes|no) check=(PASS|FAIL)$/))) {
+      videoCheckFailed = m[1] === 'FAIL';
+      if (!videoCheckFailed) recorded = true;
+    }
+    if (l.verb === 'DEMO' && /^REHEARSED(?:\s|$)/.test(l.text)) rehearsals++;
+    if (l.verb === 'DEMO-GUARD' && (m = l.text.match(/^(PASS|FAIL) (\S+):\s+(.+)$/)))
+      demoGuard = { verdict: m[1], check: m[3].slice(0, 240), at: l.at, t: l.t };
+    if (l.verb === 'GO' && (m = l.text.match(/^(intake|ideas|plan|design|scaffold|ready) done at \+(\d+)m:\s+(.+)$/)) && Number.isSafeInteger(+m[2]))
+      go[m[1]] = { minutes: +m[2], detail: m[3].slice(0, 160) };
+  }
+  const green = demos.find(d => /^GREEN\b/.test(d.text));
+  const pitch = (plan.match(/^- *One-line pitch[^:\r\n]*:\s*([^\r\n]+)/m) || [])[1]?.trim().slice(0, 200) || '';
+  const slot = (plan.match(/^-\s*Demo slot(?:\s*\([^\n]*?\))?\s*:\s*([^\r\n]*)/im) || [])[1];
+  const minutes = slot && slot.match(/\b\d+(?:\.\d+)?/);
+  const seconds = minutes ? Math.floor(+minutes[0] * 60) : 0;   // the first number is the spoken demo slot, as in hk pitch time
+  const blocked = tasks.filter(t => t.status === 'blocked' || (t.status !== 'done' && t.waiting.length)).map(t => ({
+    id: t.id, owner: t.owner, claim: t.status === 'blocked',
+    reason: t.status === 'blocked' ? blockReasons.get(t.id) || 'Needs a human' : 'Waits for ' + t.waiting.join(', '),
+  }));
+  return {
+    start: deadlineMs(first(path.join(H, 'start'))),
+    pitch,
+    polishAt: clock.polishAt, freezeAt: clock.freezeAt,
+    scores: Object.fromEntries(Object.entries(scores).map(([k, v]) => [k, v.slice(-2)])),
+    demoGuard, go, pitchRevision: pitchRevision(),
+    lastEvent: Object.fromEntries(lastEvent), blocked,
+    kit: kitExists(),
+    demo: { slotSeconds: seconds > 0 && seconds <= 3600 ? seconds : 180, firstGreen: green ? { at: green.at, t: green.t } : null,
+      recorded, videoCheckFailed, rehearsals },
+  };
 }
 
 function state() {
@@ -169,9 +230,10 @@ function state() {
   const guard = rd(path.join(H, '.hh', 'guard.log')).split('\n').filter(Boolean).slice(-8).map(l => { const p = l.split('\t'); return { at: Date.parse(p[0]) || null, decision: p[1] || '', ids: p[2] || '', what: (p[3] || '').slice(0, 160) }; });
   const offAt = num(first(path.join(H, '.offline')), 0);
   const plan = rd(path.join(H, 'PLAN.md'));
+  const clock = { deadline: dl, minsLeft: mins, phase, polishAt, freezeAt, start: boardStart() };
   return {
     project: path.basename(ROOT), root: ROOT, me, now: nowMs, setUp: !!me && fs.existsSync(path.join(WT, 'BOARD.md')),
-    clock: { deadline: dl, minsLeft: mins, phase, polishAt, freezeAt, start: boardStart() },
+    clock,
     modes: { auto, autoUntil: until * 1000, solo, night: cfg.night === 'on', demoFirst: (first(path.join(H, '.demofirst')) || c('demo_first', 'on')) !== 'off', fleet: num(c('fleet', 0), 0),
       profile: c('profile', 'sprint'), paused: fs.existsSync(path.join(H, '.paused')) || fs.existsSync(path.join(H, '.off')), guard: c('guard', 'off'), gate: c('handoff_gate', 'off') },
     pitch: ((plan.match(/^- *One-line pitch:(.*)$/m) || [])[1] || '').trim().slice(0, 200),
@@ -181,33 +243,131 @@ function state() {
     demos: demos.filter(d => d.at).map(d => ({ at: d.at, green: /^GREEN/.test(d.text) })).slice(-40),
     settings: settingsView(cfg),
     night, fleet, guard, offline: offAt > 0 && nowS - offAt < 120, fetchedAt: num(first(path.join(H, '.fetched')), 0) * 1000,   // when the board was last fetched from the remote
+    ...(cockpitEnabled() ? { cockpit: cockpitView(log, plan, demos, tasks, {
+      polishAt: num(process.env.HK_POLISH_AT, polishAt), freezeAt: num(process.env.HK_FREEZE_AT, freezeAt),
+    }) } : {}),
   };
 }
 
 // ---------- running hk ----------
 // what the page may run: the board commands, and the mode switches a human makes (the page is the human)
+const CHECKS = Object.freeze({ next: ['next'], pitch: ['pitch-check'], team: ['team-check'], sponsor: ['sponsor-check'], kit: ['kit', 'check'] });
 const ALLOW = { orch: ['take', 'give', 'release', 'show'], assign: 1, direct: 1, sync: 1, claim: 1, release: 1, done: 1, reopen: 1, add: 1, size: 1, budget: 1, log: 1, note: 1, decide: 1, remember: 1, forget: 1, demo: 1, next: 1, digest: 1,
   doctor: 1, status: 1, auto: 1, solo: 1, night: ['stop', 'status', 'report', 'start'], fleet: ['on', 'off', 'status', 'sweep'], config: ['show', 'get', 'set', 'profile'], 'demo-first': 1, pause: 1, resume: 1, repair: ['--check'] };
+const COCKPIT_READS = [CHECKS.pitch, CHECKS.team, CHECKS.sponsor, CHECKS.kit, ['clock'], ['clock', '--minutes']];
+const readAllowed = args => COCKPIT_READS.some(a => a.length === args.length && a.every((v, i) => v === args[i]));
+function kitExists() {
+  const f = path.resolve(path.dirname(HK), 'ext', 'kit');   // $HK_PLUGIN/bin/ext/kit for the hk this server runs
+  try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; }
+}
 function humanToken() {   // hk accepts HK_HUMAN_TOKEN for its humans-only switches: made once per machine, readable by you only
   const f = path.join(GCONF, 'human-token'); let t = first(f);
   if (!t) { t = crypto.randomBytes(18).toString('hex'); try { fs.mkdirSync(GCONF, { recursive: true, mode: 0o700 }); fs.writeFileSync(f, t + '\n', { mode: 0o600 }); } catch { return ''; } }
   return t;
 }
-function runHk(args, cb) {
-  const env = Object.assign({}, process.env, { HK_ROOT: ROOT, HK_HUMAN_TOKEN: humanToken() });
+function runHk(args, cb, readOnly = false) {
+  const env = Object.assign({}, process.env, { HK_ROOT: ROOT });
+  delete env.HK_HUMAN_TOKEN;
+  if (!readOnly) {
+    env.HK_HUMAN_TOKEN = humanToken();
+    if (args[0] === 'demo' && /^rehearsed$/i.test(args[1]) && !env.HK_HUMAN_TOKEN)
+      return cb({ code: 1, out: 'Could not verify the human token. Run hk demo rehearsed from your terminal.' });
+  }
   delete env.CLAUDECODE; delete env.CLAUDE_PROJECT_DIR;
-  let out = '', done = false; const fin = (code) => { if (done) return; done = true; cb({ code, out: out.slice(0, 20000) }); };
-  let p; try { p = cp.spawn('bash', [HK, ...args], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { return cb({ code: 1, out: String(e.message) }); }
-  const t = setTimeout(() => { try { p.kill(); } catch {} out += '\n(hk took over 90 seconds and was stopped)'; fin(1); }, 90000);
-  p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
-  p.on('error', e => { clearTimeout(t); out += String(e.message); fin(1); });
+  let out = '', done = false;
+  const add = data => { if (out.length < 20000) out = (out + data).slice(0, 20000); };
+  const fin = (code) => { if (done) return; done = true; cb({ code, out }); };
+  const ownGroup = readOnly && process.platform !== 'win32';
+  let p; try { p = cp.spawn('bash', [HK, ...args], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: ownGroup }); } catch (e) { return cb({ code: 1, out: String(e.message) }); }
+  const t = setTimeout(() => {
+    try { if (ownGroup) process.kill(-p.pid, 'SIGKILL'); else p.kill(); } catch {}
+    if (readOnly) out = 'Unavailable. Retry with hk ' + args.join(' ') + '.';
+    else add('\n(hk took over 90 seconds and was stopped)');
+    fin(1);
+  }, readOnly ? 8000 : 90000);
+  p.stdout.on('data', add); p.stderr.on('data', add);
+  p.on('error', e => { clearTimeout(t); add(String(e.message)); fin(1); });
   p.on('close', code => { clearTimeout(t); fin(code === null ? 1 : code); });
 }
 function allowed(args) {
   if (!Array.isArray(args) || !args.length || args.length > 14) return false;
   if (args.some(a => typeof a !== 'string' || a.length > 4000 || a.includes('\u0000'))) return false;
-  const rule = ALLOW[args[0]]; if (!rule) return false;
+  if (readAllowed(args)) return cockpitEnabled() && (args[0] !== 'kit' || kitExists());
+  if (!Object.prototype.hasOwnProperty.call(ALLOW, args[0])) return false;
+  const rule = ALLOW[args[0]];
   return rule === 1 || rule.includes(args[1] || '');
+}
+
+const configFile = path.join(WT, 'MODE.md');
+let cockpitSwitch = {};
+function updateCockpitSwitch() {
+  if (process.env.HK_OFF_cockpit === '1') return Promise.resolve();
+  const stamp = mtime(configFile);
+  if (stamp === cockpitSwitch.stamp) return cockpitSwitch.pending;
+  const entry = { stamp, enabled: !/^\|\s*cockpit\s*\|\s*off\s*\|/m.test(rd(configFile)) };
+  cockpitSwitch = entry;
+  entry.pending = new Promise(resolve => runHk(['config', 'get', 'cockpit'], r => {
+    if (r.code === 0) entry.enabled = r.out.trim() !== 'off';
+    resolve();
+  }, true));
+  return entry.pending;
+}
+const cockpitEnabled = () => process.env.HK_OFF_cockpit !== '1' && cockpitSwitch.enabled !== false;
+function healthRows(key, out) {
+  const rows = [];
+  const command = /(?:^|:\s+)((?:hk \S+|brew install|gh (?:repo|auth)|claude plugin|npm (?:i\b|--prefix)|xcode-select|vercel (?:login|link)|bash ).*)$/;
+  for (const line of out.split(/\r?\n/).map(l => l.trim()).filter(Boolean)) {
+    const check = /^(OK|FIX)\s+([^:]+):\s*(.+)$/.exec(line);
+    const sponsor = key === 'sponsor' && /^(LOAD-BEARING|DECORATIVE|MISSING)\s+([^:]+):\s*(.+)$/.exec(line);
+    if (check) {
+      const [, status, label, detail] = check;
+      const match = command.exec(detail);
+      const repair = match && match[1]
+        .replace(/ \((?:then a new session|run it alone; it may need longer)\)$/, '')
+        .replace(/, then .*$/, '');
+      const retry = /^(model|deploy)$/.test(label) ? 'hk preflight ' + label :
+        key === 'kit' && /^[a-z0-9-]+$/.test(label) ? 'hk kit check ' + label : 'hk ' + CHECKS[key].join(' ');
+      rows.push({ status, label, detail, ...(status === 'FIX' ? { fix: repair || retry, retry: !repair } : {}) });
+    } else if (sponsor) {
+      const [, verdict, label, detail] = sponsor;
+      rows.push({ status: verdict === 'LOAD-BEARING' ? 'OK' : 'FIX', label, detail: verdict + ' · ' + detail,
+        ...(verdict === 'LOAD-BEARING' ? {} : { fix: 'hk sponsor-check', retry: true }) });
+    } else if (/^SPONSOR CHECK: no sponsor tech listed\b/.test(line)) {
+      rows.push({ status: 'OK', label: 'Sponsor tech', detail: 'No sponsors listed in INTAKE.md or PLAN.md.' });
+    } else if (key === 'kit' && /^--\s+/.test(line)) {
+      rows.push({ status: 'FIX', label: 'Sponsor kit', detail: line.replace(/^--\s+/, ''), fix: 'hk kit list' });
+    } else if (key === 'kit' && /^no sponsors under\b/.test(line)) {
+      continue;   // the rest of the output gives the result for each kit
+    } else if (key === 'kit' && /\boff\b/.test(line)) {
+      rows.push({ status: 'OK', label: 'Sponsor kits', detail: line });
+    }
+  }
+  return rows;
+}
+const checkCache = new Map();
+function cockpitCheck(key) {
+  const args = CHECKS[key], cached = checkCache.get(key), ttl = key === 'next' || key === 'pitch' ? 5000 : 60000;
+  if (cached && (!cached.at || Date.now() - cached.at < ttl)) return cached.pending;
+  const entry = { at: 0 };
+  entry.pending = new Promise(resolve => {
+    const finish = r => {
+      entry.at = Date.now();
+      const out = r.out.trim();
+      if (key === 'pitch' && r.code === 1 && /^PITCH GATE:/.test(out)) return resolve({ status: 'fix', out });
+      if (r.code !== 0) return resolve({ status: 'unavailable' });
+      if (key === 'next' || key === 'pitch') {
+        const ok = key === 'pitch' ? /^PITCH OK:/.test(out) : !!out;
+        return resolve(ok ? { status: 'ok', out } : { status: 'unavailable' });
+      }
+      const rows = healthRows(key, out);
+      resolve(rows.length ? { status: 'ok', rows } : { status: 'unavailable' });
+    };
+    // hk next migrates legacy boards without TASKMETA.md. A passive check must never trigger that write.
+    if (key === 'next' && !fs.existsSync(path.join(WT, 'TASKMETA.md'))) return finish({ code: 1, out: '' });
+    runHk(args, finish, true);
+  });
+  checkCache.set(key, entry);
+  return entry.pending;
 }
 
 // ---------- your agent: prompts from this page, and what the session said ----------
@@ -276,6 +436,8 @@ function agentView() {
 // ---------- live updates ----------
 const clients = new Set(); let lastSent = '', timer = null;
 function push(force) {
+  if (!clients.size) return;
+  updateCockpitSwitch();
   let s; try { s = JSON.stringify(state()); } catch { return; }
   const sig = s.replace(/"now":\d+/, '');
   if (!force && sig === lastSent) return; lastSent = sig;
@@ -284,7 +446,7 @@ function push(force) {
 const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; push(false); }, 150); };
 function watchAll() { for (const d of [H, WT, path.join(H, '.hh')]) { try { fs.watch(d, { persistent: false }, soon).on('error', () => {}); } catch {} } }
 let lastFetch = 0;
-function tick() {   // every 3 s: catch changes a file watcher missed; keep the board fresh while someone is looking
+function tick() {   // catch changes a file watcher missed and keep the board fresh while someone is looking
   if (!rd(UIF).includes('"pid":' + process.pid + ',')) process.exit(0);   // its file is gone (hk ui stop) or names another dashboard
   if (!fs.existsSync(H)) process.exit(0);
   if (!clients.size) { if (Date.now() - idleSince > 12 * 3600e3) process.exit(0); return; }
@@ -301,8 +463,42 @@ let idleSince = Date.now();
 // ---------- http ----------
 const PAGE = path.join(__dirname, 'ui.html');
 const send = (res, code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(body); };
+const sendData = (res, code, value) => send(res, code, 'application/json',
+  JSON.stringify(value).replace(/[<>&]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
 const eq = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-const server = http.createServer((req, res) => {
+async function readPitchFile(res) {
+  let file;
+  try {
+    const root = await fs.promises.realpath(ROOT);
+    const dir = path.join(root, '.hackathon');
+    if (await fs.promises.realpath(H) !== dir) return sendData(res, 403, { status: 'unavailable' });
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+    file = await fs.promises.open(path.join(dir, 'PITCH.md'), flags);
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > PITCH_LIMIT) return sendData(res, 422, { status: 'unavailable' });
+    const bytes = Buffer.alloc(stat.size + 1);
+    let used = 0;
+    while (used < bytes.length) {
+      const { bytesRead } = await file.read(bytes, used, bytes.length - used, used);
+      if (!bytesRead) break;
+      used += bytesRead;
+    }
+    if (used !== stat.size) return sendData(res, 503, { status: 'unavailable' });
+    return sendData(res, 200, { text: bytes.toString('utf8', 0, used) });
+  } catch (err) {
+    if (err.code === 'ENOENT') return sendData(res, 404, { status: 'missing' });
+    return sendData(res, err.code === 'ELOOP' ? 403 : 503, { status: 'unavailable' });
+  } finally {
+    if (file) await file.close().catch(() => {});
+  }
+}
+function readySwitch() {
+  const pending = updateCockpitSwitch();
+  // A broken config command must not hold up the page. MODE.md is already available while hk starts.
+  let timer;
+  return Promise.race([pending, new Promise(resolve => { timer = setTimeout(resolve, 200); })]).finally(() => clearTimeout(timer));
+}
+const server = http.createServer(async (req, res) => {
   const host = String(req.headers.host || '').replace(/:\d+$/, '');
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) return send(res, 403, 'text/plain', 'local only');
   const u = new URL(req.url, 'http://127.0.0.1');
@@ -310,12 +506,35 @@ const server = http.createServer((req, res) => {
   const tok = req.headers['x-hk-token'] || u.searchParams.get('t');
   if (!eq(tok, TOKEN)) return send(res, 401, 'text/plain', 'This page needs the link that `hk ui` opens (it carries a token). Run `hk ui` in your terminal.');
   if (req.method === 'GET' && u.pathname === '/api/ping') return send(res, 200, 'text/plain', 'ok');   // hk ui asks: are you there?
-  if (req.method === 'GET' && u.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', rd(PAGE));
-  if (req.method === 'GET' && u.pathname === '/api/state') return send(res, 200, 'application/json', JSON.stringify(state()));
+  if (req.method === 'GET' && u.pathname === '/') {
+    await readySwitch();
+    const page = rd(PAGE);
+    return send(res, 200, 'text/html; charset=utf-8', cockpitEnabled() ? page : page.replace(/<!-- cockpit -->[\s\S]*?<!-- \/cockpit -->\n?/g, ''));
+  }
+  if (req.method === 'GET' && u.pathname === '/api/state') {
+    await readySwitch();
+    return send(res, 200, 'application/json', JSON.stringify(state()));
+  }
+  if (req.method === 'GET' && u.pathname === '/api/cockpit/pitch-file') {
+    await readySwitch();
+    if (!cockpitEnabled() || [...u.searchParams.keys()].some(key => key !== 't'))
+      return sendData(res, 404, { status: 'unavailable' });
+    await readPitchFile(res);
+    return;
+  }
+  if (req.method === 'GET' && u.pathname.startsWith('/api/cockpit/')) {
+    await readySwitch();
+    const key = u.pathname.slice('/api/cockpit/'.length);
+    if (!cockpitEnabled() || !Object.prototype.hasOwnProperty.call(CHECKS, key) || (key === 'kit' && !kitExists()))
+      return send(res, 404, 'text/plain', 'not found');
+    return sendData(res, 200, await cockpitCheck(key));
+  }
   if (req.method === 'GET' && u.pathname === '/api/events') {
+    await readySwitch();
+    if (req.destroyed) return;
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write('retry: 2000\n\ndata: ' + JSON.stringify(state()) + '\n\n'); clients.add(res); idleSince = Date.now();
-    req.on('close', () => clients.delete(res)); return;
+    res.on('close', () => clients.delete(res)); return;
   }
   if (req.method === 'POST' && u.pathname === '/api/prompt') {   // a prompt for this machine's agent
     if (!/^application\/json/.test(String(req.headers['content-type'] || '')) || !req.headers['x-hk-token']) return send(res, 400, 'text/plain', 'bad request');
@@ -334,7 +553,8 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       let a; try { a = JSON.parse(body).args; } catch { return send(res, 400, 'text/plain', 'bad json'); }
       if (!allowed(a)) return send(res, 400, 'application/json', JSON.stringify({ code: 1, out: 'The dashboard does not run that command.' }));
-      runHk(a, r => { send(res, 200, 'application/json', JSON.stringify(r)); push(true); });
+      const read = readAllowed(a);
+      runHk(a, r => { send(res, 200, 'application/json', JSON.stringify(r)); if (!read) push(true); }, read);
     });
     return;
   }
@@ -356,7 +576,9 @@ function openPage(u) {   // started from a session (hk ui --auto): open the page
 server.on('listening', () => {
   const port = server.address().port;
   try { fs.writeFileSync(UIF, JSON.stringify({ pid: process.pid, port, token: TOKEN, started: Math.floor(Date.now() / 1000) }) + '\n', { mode: 0o600 }); } catch (e) { process.stderr.write('hk ui: ' + e.message + '\n'); process.exit(1); }
-  watchAll(); setInterval(tick, 3000);
+  watchAll(); updateCockpitSwitch();
+  const scheduleTick = () => setTimeout(() => { tick(); scheduleTick(); }, cockpitEnabled() ? 5000 : 3000);
+  scheduleTick();
   if (argv.includes('--open') && !process.env.HK_NO_OPEN) openPage(`http://127.0.0.1:${port}/?t=${TOKEN}`);
 });
 if (require.main === module) {

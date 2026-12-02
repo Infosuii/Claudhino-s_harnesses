@@ -274,6 +274,7 @@ For teams on plans where usage isn't the limit, most of the harness's savings co
   - **Showcase** (Naman): `/hackathon:showcase` and `hk showcase`; `/hackathon:ship` runs it. Off: `hk config set showcase=off`.
   - Also: `hk cmd <name>` prints a command's steps from this plugin version; `hk team-check` flags an older `hk` on PATH.
 
+- **New in 5.13.2**: Bhavin's event-day cockpit in the dashboard (`hk ui`): next action, the time ribbon, team and sponsor health with the exact fixes, JUDGE-ME, POLISH and ORIGINALITY scores, demo health from DEMO-GUARD, the fast-lane strip from GO lines, a projector view, and the Pitch studio (a timed teleprompter from PITCH.md, a Q&A flashcard drill, rehearsal logging). Off switch: `cockpit`.
 - Adapted from [ECC](https://github.com/affaan-m/ECC) (MIT): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **Releasing a change**: bump `version` in `.claude-plugin/plugin.json` whenever anything under `hackathon-team-v5/` changes (CI fails a pull request that doesn't). Installs are cached per version, so without a bump `/plugin marketplace update claudhino` then `/plugin update hackathon@claudhino` won't pick the change up.
