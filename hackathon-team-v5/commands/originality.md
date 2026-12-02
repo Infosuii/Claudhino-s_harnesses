@@ -1,10 +1,11 @@
 ---
 description: Check an idea is original before you commit to it - closest past winners and bank ideas, 3 web searches, a proceed / twist / drop call (read-only, about 3 minutes)
-argument-hint: [the idea in 1-3 sentences; default: PLAN.md's One-line pitch]
+argument-hint: [the idea in 1-3 sentences, or several ideas one per line; default: PLAN.md's One-line pitch]
 ---
 Idea: $ARGUMENTS
 Report only: nothing here edits files. Aim for under 3 minutes.
 1. The idea is the argument above. If it is empty, use the "One-line pitch" in `.hackathon/PLAN.md`; if that is empty too, say "give me the idea in 1-3 sentences" and stop.
+1b. SEVERAL ideas (one per line, or a kickoff shortlist): write them to a temp file as `name | idea`, run `hk originality --batch <file>` once (under 3 seconds), show its one-line verdicts as a table, then do steps 3-4 only for the one or two the human is leaning to (or the best DISTINCT one). For a single idea go on to step 2.
 2. Run `hk originality "<the idea>"` (if `hk` is not on the path, use the plugin's `bin/hk`). If it prints that it is off or the bank is missing, say so in one line and carry on with step 3 alone. It is a keyword heuristic over about 1,200 sourced past winners and our 200 bank ideas, so treat the percentages as a prompt for judgement, not a verdict.
 3. Run 3 web searches to check the idea does not already exist outside our list: (a) the product's mechanism + "app"; (b) the same + "hackathon winner"; (c) the user + the problem + "startup". Note only results that do roughly the same thing for the same person.
 4. Report in at most 15 lines:
