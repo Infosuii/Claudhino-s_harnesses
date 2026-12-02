@@ -2846,4 +2846,47 @@ kill $SMPID 2>/dev/null
 has "/hackathon:demo-check tries hk smoke first" "$(cat "$HARN/commands/demo-check.md")" "Fast path first"; has "/hackathon:go's ready phase writes the steps file" "$(cat "$HARN/commands/go.md")" "hk smoke init"
 has "the pre-push hook starts the background run" "$(cat "$HARN/templates/githooks/pre-push")" '_smoke "$@"'
 
+echo "# the orchestrator loop: hk orch tick, the review packet, merge, pause"
+git init -q --bare "$T/core12.git"; git -C "$T/seed" push -q "$T/core12.git" main
+for p in o1 w1 w2 w3; do git clone -q "$T/core12.git" "$T/$p"; done; hk o1 init ora >/dev/null; hk w1 init wes >/dev/null; hk w2 init wyn >/dev/null; hk w3 init wim >/dev/null
+has "only the orchestrator's agent ticks" "$(hk w1 orch tick)" "nobody orchestrates"
+(cd "$T/o1" && HK_HUMAN=1 bash .hackathon/bin/hk orch take >/dev/null 2>&1); eq "ora orchestrates" "$(hk o1 orch show)" "@ora orchestrates (you)"
+hk o1 add q-api "files: api/; done: route answers" --size m >/dev/null; hk o1 add q-web "files: web/; done: page renders" --size m >/dev/null; hk o1 add q-api2 "files: api/pay.ts; done: pay works" --size s >/dev/null; hk o1 add q-doc "files: README.md; done: written" --size s >/dev/null
+for p in w1 w2 w3; do hk $p sync >/dev/null; done; hk w1 claim q-api >/dev/null; hk o1 sync >/dev/null
+tick(){ (cd "$T/o1" && HK_ORCH_IDLE_MIN=0 "$@" bash .hackathon/bin/hk orch tick 2>&1); }
+o=$(tick env); b=$(git -C "$T/core12.git" show hackathon-state:BOARD.md)
+has "idle teammates each get a task" "$o" "ASSIGNED q-web to @"; has "...and it says how to undo it" "$o" "undo: hk release"
+hasnt "a task whose files overlap one in progress is never assigned" "$b" "| q-api2 | @w"; has "...it stays free" "$b" "| q-api2 | - | todo"
+eq "two idle teammates, two different tasks" "$(printf '%s\n' "$b" | grep -cE '\| q-(web|doc) \| @(wyn|wim) \| doing')" 2
+hasnt "a teammate with a task in progress is left alone" "$o" "@wes"
+has "the assignments are on the log" "$(git -C "$T/core12.git" show hackathon-state:LOG.md)" "ASSIGNED q-"
+n=$(git -C "$T/core12.git" rev-parse hackathon-state); o=$(tick env); has "nothing changed: the tick is silent" "$o" "ORCH TICK: nothing to do"; eq "...and logs nothing" "$(git -C "$T/core12.git" rev-parse hackathon-state)" "$n"
+[ "$(tick env | wc -l | tr -d ' ')" -le 12 ] && ok "at most 12 lines" || no "at most 12 lines"
+# a claim in the last 5 minutes is not idle
+for p in w2 w3; do hk $p sync >/dev/null; done; hk w2 done "$(printf '%s\n' "$b" | awk -F'|' '$3 ~ /@wyn/ { gsub(/ /, "", $2); print $2 }')" x:1 --no-gate >/dev/null; hk o1 sync >/dev/null
+hk o1 add q-new "files: lib/n.ts; done: n" >/dev/null
+has "a handoff a moment ago is not idle yet (5 minutes)" "$(cd "$T/o1" && bash .hackathon/bin/hk orch tick)" "nothing to do"
+# pause and resume
+has "hk orch pause stops the auto-assign" "$(hk o1 orch pause)" "paused"; o=$(tick env); has "...the tick says so and assigns nobody" "$o" "AUTO-ASSIGN: paused"; hasnt "..." "$o" "ASSIGNED"
+has "hk orch resume" "$(hk o1 orch resume)" "auto-assign on"; has "...then wyn gets the new task" "$(tick env)" "ASSIGNED q-new to @wyn"
+has "a teammate undoes an assignment with hk release" "$(hk w2 sync >/dev/null; hk w2 release q-new)" "RELEASED q-new"
+# the feature stop: only fixes for a RED demo
+hk o1 sync >/dev/null; fmt $(( $(date +%s) + 30*60 + 59 )) > "$T/o1/.hackathon/deadline"; o=$(tick env)
+has "past the feature stop nothing but a fix is assigned" "$o" "IDLE @wyn: nothing to assign (past the feature stop"; hasnt "..." "$(git -C "$T/core12.git" show hackathon-state:BOARD.md)" "| q-new | @wyn | doing"
+hk o1 add fix-nav "files: nav/; do: fix step 1" >/dev/null; hk o1 demo red "step 1 nav" >/dev/null; has "...a fix for a RED demo is" "$(tick env)" "ASSIGNED fix-nav to @wyn"
+echo "YYYY-MM-DDTHH:MM" > "$T/o1/.hackathon/deadline"
+# an unanswered question, and a review with its packet
+hk w3 sync >/dev/null; hk w3 log "ASK @ora: which currency do we show?" >/dev/null; hk o1 sync >/dev/null
+has "a question older than 10 minutes is surfaced" "$(tick env HK_ORCH_ASK_MIN=0)" "UNANSWERED 0m: @wim ASK @ora: which currency"; hasnt "...a fresh one is not, yet" "$(tick env)" "UNANSWERED"
+hk o1 log "ANSWER @wim: euros" >/dev/null; hasnt "...and an answered one is gone" "$(tick env HK_ORCH_ASK_MIN=0)" "UNANSWERED"
+(cd "$T/w1" && git switch -q -c task/q-api && mkdir -p api && echo "export const r = 1" > api/route.ts && echo x > other.txt && git add -A && git commit -qm "q-api" && git push -q -u origin task/q-api 2>/dev/null)
+hk w1 submit q-api task/q-api --note "route answers 200" >/dev/null; hk o1 sync >/dev/null; (cd "$T/o1" && git fetch -q origin)
+o=$(tick env); has "a review waiting is listed with its risk" "$o" "REVIEW waiting 0m: q-api from @wes (2 file(s)"; has "...and the packet command" "$o" "hk orch review q-api"
+o=$(hk o1 orch review q-api); has "the review packet: the card" "$o" "card: files: api/; done: route answers"; has "...the diff stat" "$o" "2 files changed"; has "...files outside the card" "$o" "outside the card's files: other.txt"
+has "...the done check and the builder's note" "$o" "done check: route answers (the builder's note: route answers 200)"; has "...and what to run next" "$o" "hk orch merge q-api --approve"
+has "merge needs the verdict (or --approve)" "$(hk o1 orch merge q-api)" "waiting for your verdict"; has "only the orchestrator merges" "$(hk w2 orch merge q-api --approve)" "only the orchestrator"
+o=$(cd "$T/o1" && HK_SMOKE_DEPLOY_WAIT=0 bash .hackathon/bin/hk orch merge q-api --approve 2>&1); has "approve merges and pushes" "$o" "MERGED task/q-api into main and pushed"
+has "...main has the work" "$(git -C "$T/core12.git" show main:api/route.ts)" "export const r"; has "...and the task is done" "$(git -C "$T/core12.git" show hackathon-state:BOARD.md)" "| done | - | api/route.ts |"
+has "the orchestrator's rules name the tick, in one line" "$(cat "$HARN/rules/orchestrator.md")" "Every 10 minutes run \`hk orch tick\`"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

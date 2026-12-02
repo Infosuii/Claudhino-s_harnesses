@@ -417,7 +417,7 @@ fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUAR
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
 usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO
-polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on: pulse:on: showcase:on: usage_limit::HK_PULSE_LIMIT advisor:off: smoke:on:"
+polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on: pulse:on: showcase:on: usage_limit::HK_PULSE_LIMIT advisor:off: smoke:on: orch_auto:on:"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -432,7 +432,7 @@ cfg_ok(){ # key value -> valid?
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
     collision) case $2 in refuse|warn|off) return 0;; esac;;
     budget_action) case $2 in off|warn|release) return 0;; esac;;
-    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard|pulse|showcase|advisor|smoke) case $2 in on|off) return 0;; esac;;
+    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard|pulse|showcase|advisor|smoke|orch_auto) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     usage_limit) [ "$2" = - ] && return 0; [ -n "$(tok "$2")" ] && return 0;;   # the team's output-token cap for hk pulse (5m, 800k, 5000000); - clears it
     context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
@@ -3154,7 +3154,89 @@ orch) # the team's orchestrator: coordinates and never builds. A human takes the
     release) [ -n "$o" ] || { echo "nobody orchestrates"; exit 0; }
       [ "$o" = "@$ME" ] || human_only "orch release"
       mode_publish "orch=-" "ORCH OFF ($o stepped down): everyone claims, builds and merges their own work again" ;;
-    *) die "usage: hk orch [show|take [--take]|give @name|release]" ;;
+    pause|resume) [ "$o" = "@$ME" ] || die "only the orchestrator ($([ -n "$o" ] && echo "$o" || echo nobody)) pauses or resumes the auto-assign"
+      v=off; [ "$sub" = resume ] && v=on; bash "$SELF" config set orch_auto=$v >/dev/null && echo "ORCH auto-assign $([ $v = on ] && echo "on: hk orch tick assigns idle teammates their next task" || echo "paused: hk orch tick still lists reviews and questions, and assigns nobody (hk orch resume)")"; exit 0;;
+    tick) # every 10 minutes, the orchestrator's agent: assign idle teammates, list reviews and unanswered questions, pulse, the advisor. At most 12 lines.
+      need; [ "$o" = "@$ME" ] || { echo "ORCH TICK: only the orchestrator's agent runs it ($([ -n "$o" ] && echo "$o orchestrates" || echo "nobody orchestrates: hk orch take"))."; exit 0; }
+      { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }; out=; nl=0; TAB=$(printf '\t')
+      put(){ [ "$nl" -lt 11 ] || return 0; nl=$((nl + 1)); out="$out$1
+"; }
+      # 1. idle teammates: active on the board, nothing in progress, and no claim, assignment or handoff of theirs in the last 5 minutes
+      if [ "$(cfg orch_auto)" = off ]; then put "AUTO-ASSIGN: paused (hk orch resume)"
+      else stp=$(stop_why zz-feature); ages=$(log_ages "$WT/LOG.md")
+        for mate in $(active_peers); do
+          awk -F'|' -v m="$mate" "$AWKLIB"' hdr() { next } isrow() && trim($(C["owner"])) == m && trim($(C["status"])) != "done" { f = 1 } END { exit !f }' "$WT/BOARD.md" && continue
+          printf '%s\n' "$ages" | awk -F'\t' -v m="$mate" -v w="${HK_ORCH_IDLE_MIN:-5}" '{ n = split($2, a, " "); if ($1 < w && ((a[2] == m && (a[3] == "CLAIMED" || a[3] == "DONE" || a[3] == "RELEASED" || a[3] == "REVIEW")) || (a[3] == "ASSIGNED" && a[5] == m))) f = 1 } END { exit !f }' && continue
+          # what they have been doing (the kinds of their done tasks): the same kind first, then the smallest
+          mk=$(awk -F'|' -v m="$mate" "$AWKLIB"' hdr() { next } isrow() && trim($(C["owner"])) == m { print trim($2) "\t" trim($(C["ref"])) }' "$WT/BOARD.md" | while IFS="$TAB" read -r i r; do route_kind "$i" "$r"; done | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')
+          best=; bs=99
+          while IFS="$TAB" read -r id rf; do [ -n "$id" ] || continue
+            [ -n "$stp" ] && [ -n "$(stop_why "$id")" ] && continue   # past the feature stop: only fixes for a RED demo
+            [ -z "$(collide_scan "$id" "$rf" all)" ] || continue        # its files overlap a task someone is on
+            sc=5; [ -n "$mk" ] && [ "$(route_kind "$id" "$rf")" = "$mk" ] && sc=0; case $(meta_get "$id" size) in s) : ;; h) sc=$((sc + 2));; *) sc=$((sc + 1));; esac
+            [ "$sc" -lt "$bs" ] && { bs=$sc; best=$id; }
+          done <<TICK_END
+$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { id = trim($2); st[id] = trim($(C["status"])); ow[id] = trim($(C["owner"])); dp[id] = trim($(C["deps"])); rf[id] = trim($(C["ref"])); ord[++n] = id }
+            END { for (i = 1; i <= n; i++) { id = ord[i]; if (st[id] != "todo" || ow[id] != "-") continue; ok = 1; k = split(dp[id], d, ","); for (j = 1; j <= k; j++) if (d[j] != "-" && d[j] != "" && st[d[j]] != "done") ok = 0; if (ok) print id "\t" rf[id] } }' "$WT/BOARD.md")
+TICK_END
+          if [ -n "$best" ]; then a=$(bash "$SELF" assign "$best" "$mate" 2>&1 | tail -n1); case $a in ASSIGNED*) put "$a (idle; undo: hk release $best)"; { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; };; *) put "IDLE $mate: couldn't assign $best: $(printf '%s' "$a" | cut -c1-120)";; esac
+          else put "IDLE $mate: nothing to assign$([ -n "$stp" ] && echo " (past the feature stop: only fix-* tasks while the demo is RED)" || echo " (no free task whose files are clear: hk add one, or split a big one)")"; fi
+        done; fi
+      # 2. reviews waiting for me, oldest first, with a one-line risk
+      dpf=$(route_demo_words | tr 'A-Z' 'a-z')
+      rvs=$(awk -F'|' -v me="@$ME" 'function t(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x } NR > 2 && t($4) == me && t($6) == "pending" { print t($2) "\t" t($3) "\t" t($7) }' "$WT/REVIEWS.md" 2>/dev/null)
+      [ -n "$rvs" ] && while IFS="$TAB" read -r id b br; do [ -n "$id" ] || continue
+          age=$(printf '%s\n' "$ages$(log_ages "$WT/LOG.md" | head -n 0)" | awk -F'\t' -v id="$id" '$2 ~ (" REVIEW @[^ ]+( \\(self, fresh critic\\))?: " id " r") { a = $1 } END { print a + 0 }')
+          fs=$(gm diff --name-only "${R:-origin}/$(mainbr)...${R:-origin}/$br" 2>/dev/null); n=$(printf '%s\n' "$fs" | grep -c .); on=0
+          for f in $fs; do case $dpf in *"$(printf '%s' "$f" | tr 'A-Z' 'a-z')"*) on=$((on + 1));; esac; done
+          risk="$n file(s)"; [ "$n" = 0 ] && risk="branch not fetched yet"; [ "$on" -gt 0 ] && risk="$risk, $on on the demo path: check the demo after merging"; [ "$n" -gt 12 ] && risk="$risk, large: skim the stat first"
+          printf '%s\t%s\n' "$age" "REVIEW waiting ${age}m: $id from $b ($risk): hk orch review $id"; done <<RV_END | sort -t"$TAB" -k1,1rn | cut -f2 > "$H/.hh/tick.rv"
+$rvs
+RV_END
+      [ -s "$H/.hh/tick.rv" ] && while IFS= read -r l; do put "$l"; done < "$H/.hh/tick.rv"; rm -f "$H/.hh/tick.rv"
+      # 3. questions nobody answered in 10 minutes
+      qs=$(log_ages "$WT/LOG.md" | awk -F'\t' -v w="${HK_ORCH_ASK_MIN:-10}" '{ n = split($2, a, " "); who = a[2]; v = a[3]
+          if (v == "ASK" || v == "BLOCKED" || v == "STUCK") { q[who] = $1 "\t" who " " substr($2, index($2, v)) } else if (v == "ANSWER" || v == "DECISION") { t = a[4]; sub(/:$/, "", t); if (t in q) delete q[t]; if (v == "DECISION") for (k in q) delete q[k] } else if (v == "DONE" || v == "CLAIMED") delete q[who] }
+          END { for (k in q) { split(q[k], p, "\t"); if (p[1] >= w) print p[1] "\t" p[2] } }' | sort -t"$TAB" -k1,1rn | head -n 3)
+      [ -n "$qs" ] && while IFS="$TAB" read -r age l; do put "UNANSWERED ${age}m: $(printf '%s' "$l" | cut -c1-150) -> hk log \"ANSWER ${l%% *}: ...\""; done <<Q_END
+$qs
+Q_END
+      # 4. the pulse (every 30 minutes, when installed) and the advisor's checkpoint
+      if [ -f "$PLUGIN/bin/ext/pulse" ] && [ -x "$PLUGIN/bin/ext/pulse" ] && [ "$(cfg pulse)" != off ]; then t=$(rf "$H/.hh/tick-pulse" 0); case $t in ''|*[!0-9]*) t=0;; esac
+        if [ $(( $(now) - t )) -ge 1800 ]; then now > "$H/.hh/tick-pulse"; p=$(tmo 8 bash "$SELF" pulse --quiet 2>/dev/null | head -n 2); [ -n "$p" ] && while IFS= read -r l; do put "$(printf '%s' "$l" | cut -c1-200)"; done <<P_END
+$p
+P_END
+        fi; fi
+      cp=$(advise_due); [ -n "$cp" ] && put "ADVISOR: checkpoint due ($cp): run /hackathon:advise once"
+      [ -n "$out" ] && printf '%s' "$out" || echo "ORCH TICK: nothing to do (everyone has a task, no review or question is waiting)."
+      exit 0 ;;
+    review) id=${1:-}; valid_id "$id"; need; { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }   # the packet for a two-minute review
+      [ -n "$(get "$id" id)" ] || die "no task '$id'"; br=$(rv_get "$id" ref); [ -n "$br" ] || die "no review requested for $id (the builder runs hk submit $id task/$id)"
+      [ -n "$R" ] && tmo 8 git -C "$ROOT" fetch -q "$R" "$br" 2>/dev/null; base="${R:-origin}/$(mainbr)"; tip="${R:-origin}/$br"
+      card=$(get "$id" ref); echo "REVIEW PACKET $id (round $(rv_get "$id" round), by $(rv_get "$id" builder), branch $br, state $(rv_get "$id" state))"
+      echo "card: $(printf '%s' "$card" | cut -c1-220)"
+      gm rev-parse -q --verify "$tip" >/dev/null 2>&1 || { echo "branch: $tip isn't here (git fetch ${R:-origin} $br); nothing to show yet."; exit 0; }
+      fs=$(gm diff --name-only "$base...$tip" 2>/dev/null); echo "diff: $(gm diff --shortstat "$base...$tip" 2>/dev/null | sed 's/^ *//')"; gm diff --stat "$base...$tip" 2>/dev/null | sed '$d' | head -n 8 | cut -c1-120
+      dpf=$(route_demo_words | tr 'A-Z' 'a-z'); on=; for f in $fs; do case $dpf in *"$(printf '%s' "$f" | tr 'A-Z' 'a-z')"*) on="$on $f";; esac; done
+      echo "demo path:${on:- none of the changed files is named on it}"
+      cf=$(printf '%s' "$card" | sed -n 's/.*[Ff]iles: *\([^;]*\).*/\1/p' | tr ',' ' '); outside=; for f in $fs; do in=; for c in $cf; do c=${c%/}; case $f in "$c"|"$c"/*) in=1;; esac; done; [ -n "$in" ] || outside="$outside $f"; done
+      echo "scope: $([ -z "$outside" ] && echo "every changed file is in the card's files" || echo "outside the card's files:$(printf '%s' "$outside" | cut -c1-200)")"
+      echo "done check: $(printf '%s' "$card" | sed -n 's/.*[Dd]one: *\([^;]*\).*/\1/p' | cut -c1-160) (the builder's note: $(grep -E " REVIEW @[a-z0-9_-]+( \(self, fresh critic\))?: $id r" "$WT/LOG.md" | tail -n1 | sed -n 's/.* - //p' | cut -c1-120))"
+      d=$(demo_last); echo "demo now: ${d:-not checked yet} (after the merge, the push runs hk smoke in the background and reports only a RED)"
+      echo "NEXT: approve and merge: hk orch merge $id --approve   |   changes: hk verdict $id changes <findings-file>"; exit 0 ;;
+    merge) id=${1:-}; valid_id "$id"; appr=; [ "${2:-}" = --approve ] && appr=1; need; [ "$o" = "@$ME" ] || die "only the orchestrator ($([ -n "$o" ] && echo "$o" || echo nobody)) merges reviewed work"
+      { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }; br=$(rv_get "$id" ref); st=$(rv_get "$id" state); [ -n "$br" ] || die "no review requested for $id"
+      if [ "$st" = pending ]; then [ -n "$appr" ] || die "$id is waiting for your verdict: hk orch review $id, then hk orch merge $id --approve (or hk verdict $id changes <file>)"
+        mkdir -p "$H/notes"; echo "Approved from the review packet (hk orch review $id): no MUST findings." > "$H/notes/review-$id.md"; bash "$SELF" verdict "$id" approve "$H/notes/review-$id.md" | tail -n1; st=approved; fi
+      case $st in approved|accepted) ;; *) die "$id isn't approved (state: ${st:-none})";; esac
+      [ -z "$(gm status --porcelain --untracked-files=no 2>/dev/null)" ] || die "MERGE: your working tree has uncommitted changes; commit or stash them, then run this again"
+      mb=$(mainbr); tmo 20 git -C "$ROOT" fetch -q "$R" "$mb" "$br" 2>/dev/null || die "MERGE: couldn't fetch $R (offline?); nothing changed"
+      gm switch -q "$mb" 2>/dev/null && gm merge -q --ff-only "$R/$mb" 2>/dev/null || die "MERGE: couldn't bring $mb up to date; nothing merged"
+      if ! gm merge -q --no-ff --no-edit "$R/$br" >/dev/null 2>&1; then gm merge --abort 2>/dev/null; die "MERGE CONFLICT: $br doesn't merge cleanly into $mb; nothing changed. Resolve it by hand (git merge --no-ff $R/$br), or send it back: hk verdict $id changes <file>"; fi
+      if ! po=$(tmo 180 git -C "$ROOT" push -q "$R" "$mb" 2>&1); then gm reset -q --hard "$R/$mb" 2>/dev/null; die "MERGE: the push to $mb was refused (the pre-push checks?): $(printf '%s' "$po" | tail -n 2 | tr '\n' ' ' | cut -c1-200). The merge was undone; nothing changed."; fi
+      f=$(gm diff --name-only HEAD~1 HEAD 2>/dev/null | head -n1); bash "$SELF" done "$id" "${f:-$br}" --no-gate | tail -n1
+      echo "MERGED $br into $mb and pushed. hk smoke runs in the background when the push touched the demo path; only a RED comes back."; exit 0 ;;
+    *) die "usage: hk orch [show|take [--take]|give @name|release|tick|pause|resume|review <id>|merge <id> [--approve]]" ;;
   esac ;;
 
 assign) # the orchestrator puts a task on a teammate (it is theirs as if they had claimed it; the line wakes their agent)
