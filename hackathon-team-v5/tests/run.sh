@@ -2889,4 +2889,23 @@ o=$(cd "$T/o1" && HK_SMOKE_DEPLOY_WAIT=0 bash .hackathon/bin/hk orch merge q-api
 has "...main has the work" "$(git -C "$T/core12.git" show main:api/route.ts)" "export const r"; has "...and the task is done" "$(git -C "$T/core12.git" show hackathon-state:BOARD.md)" "| done | - | api/route.ts |"
 has "the orchestrator's rules name the tick, in one line" "$(cat "$HARN/rules/orchestrator.md")" "Every 10 minutes run \`hk orch tick\`"
 
+echo "# from the Claude Code dry run: a stale hk on PATH, scaffold plan before Hack Design is cloned, smoke init's steps"
+git clone -q "$T/core11.git" "$T/pa2"; hk pa2 init pat >/dev/null
+mkdir -p "$T/oldhk/plug/bin" "$T/oldhk/bin"; sed 's/^ENGINE=[0-9.]*/ENGINE=5.9.1/' "$HARN/bin/hk" > "$T/oldhk/plug/bin/hk"; printf '#!/bin/sh\nexec bash "%s" "$@"\n' "$T/oldhk/plug/bin/hk" > "$T/oldhk/bin/hk"; chmod +x "$T/oldhk/bin/hk"
+o=$(cd "$T/pa2" && PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk team-check 2>&1); has "team-check: an hk on PATH from another install at another version is a FIX" "$o" "FIX  hk on PATH: $T/oldhk/bin/hk runs engine 5.9.1"; has "...with the command" "$o" "rm $T/oldhk/bin/hk"
+o=$(cd "$T/pa2" && printf '{"source":"startup"}' | PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk session-start --no-rules 2>&1); has "...and the session says so once, at its start" "$o" "HK ON PATH: $T/oldhk/bin/hk runs engine 5.9.1"
+sed "s/^ENGINE=5.9.1/ENGINE=$(sed -n 's/^ENGINE=\([0-9.]*\).*/\1/p' "$HARN/bin/hk")/" "$T/oldhk/plug/bin/hk" > "$T/oldhk/plug/bin/hk.n" && mv "$T/oldhk/plug/bin/hk.n" "$T/oldhk/plug/bin/hk"
+o=$(cd "$T/pa2" && printf '{"source":"startup"}' | PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk session-start --no-rules 2>&1); hasnt "no stale hk: nothing is added to the session start" "$o" "HK ON PATH"
+has "the same version from another install is fine" "$(cd "$T/pa2" && PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk team-check 2>&1)" "OK   hk on PATH"
+printf '## Plan\n- One-line pitch: x\n- Demo path: 1. Two VMs side by side 2. Press Replay 3. A judge presses Stop 4. The judge types an odd input\n- shell: ops-dashboard\n' > "$T/pa2/.hackathon/PLAN.md"
+o=$(cd "$T/pa2" && HK_NPM=/nonexistent bash .hackathon/bin/hk scaffold plan 2>&1); has "scaffold plan before Hack Design is cloned doesn't claim there are no shells" "$o" "Hack Design isn't cloned here yet"; hasnt "..." "$o" "has no shells"
+has "...and keeps the shell the plan names" "$o" "SCAFFOLD shell: ops-dashboard"
+rm -f "$T/pa2/.hackathon/demo-steps.md"; hk pa2 smoke init >/dev/null; s=$(cat "$T/pa2/.hackathon/demo-steps.md"); has "smoke init: a step's number is not left in its caption" "$s" 'say "The judge types an odd input"'; eq "...one say line per step" "$(printf '%s\n' "$s" | grep -c '^say')" 4
+has "hk cmd prints a command's steps from this plugin version" "$(hk pa2 cmd kickoff | head -n 3)" "description:"; has "...an unknown one lists what there is" "$(hk pa2 cmd nope)" "no command 'nope'"
+has "/hackathon:go points at hk cmd, and skips the wait when the pick is given" "$(cat "$HARN/commands/go.md")" "hk cmd <name>"
+node "$T/smoke-srv.js" > "$T/smoke2.port" 2>/dev/null & SM2=$!; i=0; while [ ! -s "$T/smoke2.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+printf 'goto http://127.0.0.1:%s/\nsay "the home page"\n' "$(cat "$T/smoke2.port")" > "$T/pa2/.hackathon/demo-steps.md"; n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO GREEN')
+o=$(cd "$T/pa2" && bash .hackathon/bin/hk smoke --no-browser 2>&1); has "pages that load, and nothing else checked: green, but not a DEMO GREEN" "$o" "[pages only: not logged as DEMO GREEN"
+eq "...so the first-green milestone isn't set off by a skeleton" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO GREEN')" "$n"; kill $SM2 2>/dev/null
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

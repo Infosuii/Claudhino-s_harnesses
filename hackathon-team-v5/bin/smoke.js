@@ -64,12 +64,18 @@ function findPw() {
     const r = await hit('GET', s.url); if (r.ok) say(`PASS  step ${s.n} goto ${s.url} (${r.why}, ${r.ms} ms)`); else fail(`step ${s.n} goto ${s.url}`, r.why); }
   for (const a of apis) { const u = /^https?:/.test(a.url) ? a.url : origin + (a.url.startsWith('/') ? '' : '/') + a.url;
     const r = await hit(a.method, u, a.body); if (r.ok) say(`PASS  api ${a.method} ${a.url} (${r.why}, ${r.ms} ms)`); else fail(`api ${a.method} ${a.url}`, r.why); }
-  let mode = 'no browser';
+  let mode = 'no browser', acted = 0;
   const pw = !fails && steps.some(s => s.verb !== 'goto' && s.verb !== 'wait') ? findPw() : null;
   if (pw) { let browser;
-    try { browser = await pw.chromium.launch({ headless: true, timeout: 10000 }); } catch (e) { say('SKIP  browser steps: ' + String(e.message).split('\n')[0].slice(0, 120)); }
+    let why = '';   // Playwright's own browser, else the Chrome on this machine
+    for (const o of [{}, { channel: 'chrome' }, { executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' }, { executablePath: '/Applications/Chromium.app/Contents/MacOS/Chromium' }]) {
+      if (o.executablePath && !fs.existsSync(o.executablePath)) continue;
+      try { browser = await pw.chromium.launch({ headless: true, timeout: 10000, ...o }); break; } catch (e) { why = why || String(e.message).split('\n')[0].slice(0, 100); } }
+    if (!browser) say('SKIP  browser steps: no browser to start (' + why + '): npx playwright install chromium');
     if (browser) { mode = 'browser'; const page = await browser.newPage(), errs = [];
-      page.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 140)); }); page.on('pageerror', e => errs.push(String(e.message).slice(0, 140)));
+      // a failed request is reported with its URL (a missing favicon is not a broken demo); other console errors as they are
+      page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text().slice(0, 140)); }); page.on('pageerror', e => errs.push(String(e.message).slice(0, 140)));
+      page.on('response', r => { if (r.status() >= 400 && !/\/favicon\.|apple-touch-icon/.test(r.url())) errs.push(`HTTP ${r.status()} ${r.url().slice(0, 110)}`); });
       for (const s of steps) { if (Date.now() - T0 > BUDGET) { say(`SKIP  step ${s.n} and later: out of time (${BUDGET / 1000} s)`); break; }
         try {
           if (s.verb === 'goto') await page.goto(s.url, { waitUntil: 'load', timeout: TMO * 2 });
@@ -77,7 +83,7 @@ function findPw() {
           else if (s.verb === 'type') await page.locator(s.target).first().fill(s.text, { timeout: TMO });
           else if (s.verb === 'press') await page.keyboard.press(s.key);
           else if (s.verb === 'wait') await page.waitForTimeout(s.seconds * 1000);
-          if (s.verb !== 'goto' && s.verb !== 'wait') say(`PASS  step ${s.n} ${s.verb} ${s.target || s.key}`);
+          if (s.verb !== 'goto' && s.verb !== 'wait') { acted++; say(`PASS  step ${s.n} ${s.verb} ${s.target || s.key}`); }
         } catch (e) { fail(`step ${s.n} ${s.verb} ${s.target || s.url || s.key || ''}`.trim(), String(e.message).split('\n')[0].slice(0, 140)); break; }
       }
       if (!fails && errs.length) fail('console', `${errs.length} error(s) in the browser console: ${errs[0]}`);
@@ -86,5 +92,6 @@ function findPw() {
     } }
   const secs = ((Date.now() - T0) / 1000).toFixed(1);
   if (fails) end(1, `SMOKE RED: ${first} (${fails} failed, ${secs} s, ${mode})`);
-  end(0, `SMOKE GREEN ${origin} (${seen.size} page(s), ${apis.length} API call(s), ${mode}, ${secs} s)`);
+  // pages that load are not yet a demo that works: DEMO GREEN is only logged once an API or a click, type or press was checked too
+  end(0, `SMOKE GREEN ${origin} (${seen.size} page(s), ${apis.length} API call(s), ${mode}, ${secs} s)` + (apis.length + acted ? '' : ' [pages only: not logged as DEMO GREEN; add click or type steps, or "> api GET /api/..." lines]'));
 })().catch(e => end(1, 'SMOKE RED: the smoke run itself failed: ' + String(e.message).split('\n')[0]));

@@ -593,6 +593,13 @@ advise_line(){ # one line when a checkpoint is due, for the orchestrator's sessi
   if [ -n "${1:-}" ]; then t=$(rf "$H/.hh/advise-warn" 0); case $t in ''|*[!0-9]*) t=0;; esac; [ $(( $(now) - t )) -lt 900 ] && return 0; mkdir -p "$H/.hh" && now > "$H/.hh/advise-warn"; fi
   case $cp in scaffold) t="the skeleton has shipped";; slice) t="the vertical slice is green";; *) t="30 minutes to the feature stop";; esac
   echo "ADVISOR: checkpoint due ($t): run /hackathon:advise once (Opus, about 20 lines: the 3 highest-leverage moves for the next hour). hk config set advisor=off silences this."; }
+path_hk_skew(){ # an hk on PATH that is another install of the engine at another version (a shim another host left behind): what it is, or nothing
+  local x t v; x=$(command -v hk 2>/dev/null) || return 0; case $x in /*) ;; *) return 0;; esac
+  [ "$x" -ef "$SELF" ] && return 0; [ "$x" -ef "$LAUNCHER" ] && return 0
+  t=$x; if [ "$(wc -c < "$x" 2>/dev/null | tr -d ' ')" -lt 2000 ]; then t=$(sed -n 's/.*"\(\/[^"]*\/bin\/hk\)".*/\1/p' "$x" 2>/dev/null | head -n1); fi   # a small shim that execs the real one
+  [ -n "$t" ] && [ -f "$t" ] || return 0; [ "$t" -ef "$SELF" ] && return 0
+  v=$(sed -n 's/^ENGINE=\([0-9][0-9.]*\).*/\1/p' "$t" 2>/dev/null | head -n1); [ -n "$v" ] && [ "$v" != "$ENGINE" ] || return 0
+  echo "$x runs engine $v, not this plugin's $ENGINE, so a plain hk in a shell is the old one (commands missing or different). Remove it: rm $x (or update the install it belongs to)"; }
 late(){ local m; m=$(mins_left); [ -n "$m" ] && [ "$m" -le "$(cfg polish_at)" ]; }
 
 # ---- quality gates: verify stamp, demo regression, design drift ----
@@ -1854,6 +1861,7 @@ team-check) # is this machine ready for the event? One line per check, OK or FIX
   mv=$(cat "$tc/main" 2>/dev/null); upd="claude plugin marketplace update claudhino && claude plugin update hackathon@claudhino (then a new session)"
   [ -f "$PLUGIN/.devin-plugin/plugin.json" ] && upd="update the hackathon plugin in Devin (it installs from CriticalRegion/Claudhino-s_harnesses main), then a new session"
   [ -f "$PLUGIN/.codex-plugin/plugin.json" ] && upd="update the hackathon plugin in Codex (it installs from CriticalRegion/Claudhino-s_harnesses main), then a new session"
+  sk=$(path_hk_skew); if [ -n "$sk" ]; then tk FIX "hk on PATH" "$sk"; else tk OK "hk on PATH" "this plugin's engine ($ENGINE), or none"; fi
   if [ -z "$mv" ]; then tk FIX plugin "$ENGINE installed; couldn't read main's version (gh missing, logged out or offline). Check by hand: $upd"
   elif vge "$ENGINE" "$mv"; then tk OK plugin "$ENGINE (main is $mv)"
   else tk FIX plugin "$ENGINE installed, main is $mv: $upd"; fi
@@ -1971,7 +1979,7 @@ smoke|_smoke) # the demo's fast check from .hackathon/demo-steps.md (bin/smoke.j
       echo "# Written from PLAN.md's demo path: add the click and type steps as the screens appear. A quoted line \"> api GET /api/x\" is an API the smoke test calls."
       echo "goto $url"
       printf '%s\n' "$dp" | tr '\n' ' ' | sed -E 's/(^|[[:space:]])([0-9]+)[.)][[:space:]]+/\
-/g' | sed 's/`//g; s/"//g; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | head -n 6 | while IFS= read -r s; do echo "say \"$(printf '%s' "$s" | cut -c1-160)\""; echo "wait 1"; done
+/g' | sed -E 's/`//g; s/"//g; s/^[[:space:]]*//; s/^[0-9]+[.)][[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | head -n 6 | while IFS= read -r s; do [ ${#s} -gt 140 ] && s=$(printf '%s' "$s" | cut -c1-140 | sed -E 's/[[:space:]]+[^[:space:]]*$//'); echo "say \"$s\""; echo "wait 1"; done
       printf '%s\n' "$dp" | grep -oE '/api/[A-Za-z0-9_/.-]+' | sed 's/[.,;:]*$//' | sort -u | while IFS= read -r a; do echo "> api GET $a"; done
     } > "$sf"
     echo "SMOKE: wrote .hackathon/demo-steps.md ($(grep -c '^say' "$sf") steps from PLAN.md's demo path, starting at $url). Add click and type lines as the screens appear; hk smoke plays it."; exit 0
@@ -1979,9 +1987,14 @@ smoke|_smoke) # the demo's fast check from .hackathon/demo-steps.md (bin/smoke.j
   nolog=; for a in "$@"; do [ "$a" = --no-log ] && nolog=1; done
   o=$(HK_ROOT=$ROOT tmo 40 node "$sj" "$@" 2>&1); rc=$?; printf '%s\n' "$o"; last=$(printf '%s\n' "$o" | tail -n1)
   if [ -z "$nolog" ] && inited; then case $rc in
-      0) bash "$SELF" demo green "$(printf '%s' "$last" | sed 's/^SMOKE GREEN //' | cut -c1-160) [hk smoke]" | tail -n1;;
+      0) case $last in *"[pages only"*) ;; *) bash "$SELF" demo green "$(printf '%s' "$last" | sed 's/^SMOKE GREEN //' | cut -c1-160) [hk smoke]" | tail -n1;; esac;;
       1) bash "$SELF" demo red "$(printf '%s' "$last" | sed 's/^SMOKE RED: //' | cut -c1-200) [hk smoke]" | tail -n1;; esac; fi
   [ $rc = 1 ] && exit 1; exit 0 ;;
+
+cmd) # cmd <name>: print one of this plugin's command files (the steps of /hackathon:<name>), from this version of the plugin
+  n=${1:-}; case $n in ''|*[!a-z0-9-]*) die "usage: hk cmd <command name>   (e.g. hk cmd kickoff: the steps of /hackathon:kickoff)";; esac
+  [ -f "$PLUGIN/commands/$n.md" ] || die "hk cmd: no command '$n' in this plugin ($(ls "$PLUGIN/commands" 2>/dev/null | sed 's/\.md$//' | tr '\n' ' ' | cut -c1-300))"
+  cat "$PLUGIN/commands/$n.md"; exit 0 ;;
 
 scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking skeleton on its own branch, deployed when this machine can.
   # plan (what it would do) | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]. Each step fails safe: one line and on.
@@ -2019,13 +2032,14 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
       if [ "$sub" = init ] && [ ! -d "$DS" ]; then   # set Hack Design up as the builder does; private or offline: say so and stop here, nothing is half-made
         ghc=${HK_GH:-gh}; command -v "$ghc" >/dev/null 2>&1 && tmo 60 "$ghc" repo clone CriticalRegion/Hack-Design "$DS" -- --depth 1 -q >/dev/null 2>&1 && tmo 240 "$NPM" --prefix "$DS" ci >/dev/null 2>&1 \
           || { rm -rf "$DS.tmp"; echo "SCAFFOLD: Hack Design isn't here and couldn't be set up (gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci). Nothing was scaffolded: build from DESIGN.md's tokens with the stack's own starter (PLAN.md's scaffold command)."; exit 0; }; fi
-      list=$(sc_shells); why=
+      list=$(sc_shells); why=; nod=; [ -d "$DS" ] || nod=1
       if [ -n "$shell" ]; then why="given"; elif s=$(sc_named shell) && [ -n "$s" ]; then shell=$s; why="named in DESIGN.md or PLAN.md"; fi
-      if [ -z "$list" ]; then [ -n "$shell" ] && echo "SCAFFOLD: this Hack Design has no shells (npm --prefix .design run shells prints none), so '$shell' can't be used: the starter instead."; shell=; why="no shells in this Hack Design: its starter (use --init)"
+      if [ -z "$list" ] && [ -n "$nod" ]; then why="${why:-none named}; Hack Design isn't cloned here yet, so its shells can't be listed: hk scaffold init clones it and picks then"
+      elif [ -z "$list" ]; then [ -n "$shell" ] && echo "SCAFFOLD: this Hack Design has no shells (npm --prefix .design run shells prints none), so '$shell' can't be used: the starter instead."; shell=; why="no shells in this Hack Design: its starter (use --init)"
       elif [ -n "$shell" ] && ! printf '%s\n' "$list" | grep -q "^$shell "; then echo "SCAFFOLD: no shell '$shell' (there are: $(printf '%s\n' "$list" | awk '{ print $1 }' | tr '\n' ' ' | sed 's/ $//')). Picking one from the idea."; shell=; fi
       if [ -n "$list" ] && [ -z "$shell" ]; then TAB=$(printf '\t'); p=$(sc_pick "$list"); shell=${p%%"$TAB"*}; why="picked: ${p#*"$TAB"}"; fi
       [ -n "$theme" ] || theme=$(sc_named theme); kits=$(sc_kits | tr '\n' ' '); ne=$(sc_notempty)
-      echo "SCAFFOLD shell: ${shell:-the starter} ($why)"; echo "SCAFFOLD theme: ${theme:-none named (the default of the shell; the tokens come from DESIGN.md)}"
+      echo "SCAFFOLD shell: ${shell:-$([ -n "$nod" ] && echo "not chosen yet" || echo "the starter")} ($why)"; echo "SCAFFOLD theme: ${theme:-none named (the default of the shell; the tokens come from DESIGN.md)}"
       echo "SCAFFOLD kits: ${kits:-none (no kit matches the load-bearing sponsors, or hk kit is not installed)}"
       if [ -n "$ne" ]; then echo "SCAFFOLD project: NOT EMPTY ($(printf '%s' "$ne" | tr '\n' ' ' | sed 's/ $//')$([ "$(printf '%s\n' "$ne" | wc -l | tr -d ' ')" -ge 5 ] && echo ' ...')). It won't be overwritten: hk scaffold init --force only if the human says so."
       else echo "SCAFFOLD project: empty (safe to scaffold)"; fi
@@ -2799,6 +2813,7 @@ session-start) # SessionStart hook: where the plugin lives, rules, clock, team n
   { [ $norules = 1 ] || bash "$SELF" rules
     [ "$CODEX" = 1 ] && echo "CODEX: the harness's commands are this plugin's skills (/hackathon:claim is the skill claim). hk is bash .hackathon/bin/hk when it isn't on your PATH. A helper agent the rules name (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout) is a subagent you start with the output of hk role <name> as its instructions; if you can't start one, do that work yourself, following that brief. Claude model names stand for yours: Opus your strongest, Sonnet your default, Haiku your fastest. Nothing wakes an idle Codex session: team events reach you with your next prompt or tool call."
     clock_line
+    [ "$src" = compact ] || { sk=$(path_hk_skew); [ -n "$sk" ] && echo "HK ON PATH: $sk."; }   # only when it is wrong: nothing otherwise
     # a prompt sent while no session ran: in Claude Code the session's watcher hands it over within a second, as a wake (a turn of
     # its own; session-start context starts no turn, checked live). Where nothing can wake the agent, it comes with the context.
     [ "$src" = compact ] || ! inited || direct_in
