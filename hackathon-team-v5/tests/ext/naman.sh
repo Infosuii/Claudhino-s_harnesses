@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for hk kit (sponsor kits, replay, health), hk env, hk demo-guard and hk demo-video. No network, browser or API keys; under 60 s.
+# Tests for hk kit (sponsor kits, replay, health), hk env, hk demo-guard, hk demo-video and hk showcase. No network, browser or API keys; under 60 s.
 set -u
 HARN=$(cd "$(dirname "$0")/../.." && pwd -P)
 HK=$HARN/bin/hk; KITS=$HARN/kits; DV=$HARN/bin/ext/demo-video
@@ -245,5 +245,113 @@ o=$(guard http://127.0.0.1:9); has "nothing answers: FAIL 1, and health is skipp
 o=$(guard "http://127.0.0.1:$PORT/nope"); has "the URL argument wins over PLAN.md" "$o" "hk demo-guard http://127.0.0.1:$PORT/nope"
 o=$(cd "$G" && HK_OFF_demo_guard=1 node "$HARN/bin/ext/demo-guard" 2>&1); has "HK_OFF_demo_guard=1 turns it off" "$o" "hk demo-guard: off"
 o=$(cd "$G" && HK_ROOT=$G HK_BIN=$T/fakehk node "$HARN/bin/ext/demo-guard" 2>&1); has "the setting demo_guard=off turns it off" "$o" "off for this project"
+
+echo "# hk showcase (a fixture Next.js-style project; no network, no browser)"
+F=$T/show
+( set -e
+mkdir -p "$F" && cd "$F" && git init -q
+mkdir -p app/plan app/about app/api/plan app/api/checkout lib .hackathon/state
+echo '{"name":"shelterly","scripts":{"dev":"next dev"},"dependencies":{"next":"16.0.0","react":"19.0.0","@supabase/supabase-js":"2.0.0"}}' > package.json
+echo 'ANTHROPIC_API_KEY=' > .env.example
+printf 'export default function Home() { return <a href="/plan">Find a bed</a>; }\n' > app/page.tsx
+printf '"use client";\nexport default function Plan() { const go = () => fetch("/api/plan", { method: "POST" }); return <button onClick={go}>Plan</button>; }\n' > app/plan/page.tsx
+printf 'export default function About() { return <p>About</p>; }\n' > app/about/page.tsx
+printf 'import { askClaude } from "../../../lib/claude";\nimport { saveRow } from "../../../lib/db";\nexport async function POST(req: Request) { const t = await askClaude("x"); await saveRow(t); return Response.json({ t }); }\n' > app/api/plan/route.ts
+printf 'import { charge } from "../../../lib/pay";\n// FAKE: payouts to shelters are simulated, no money moves\nexport async function POST() { return Response.json(await charge()); }\n' > app/api/checkout/route.ts
+printf 'export async function askClaude(p: string) {\n  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", body: p });\n  return r.text();\n}\n' > lib/claude.ts
+printf 'export async function charge() {\n  return fetch("https://api.stripe.com/v1/checkout/sessions", { method: "POST" });\n}\n' > lib/pay.ts
+printf 'import { createClient } from "@supabase/supabase-js";\nexport async function saveRow(t: string) { return createClient("u", "k").from("plans").insert({ t }); }\n' > lib/db.ts
+printf '# Old title\nSome intro.\n\n## License\nMIT, see LICENSE.\n\n## Getting Started\nkept too\n' > README.md
+cat > .hackathon/INTAKE.md <<'EOF'
+# Intake
+## Load-bearing sponsor tech
+- Anthropic: plans the night
+- Stripe: pays the shelter
+- Keenable: finds open shelters
+EOF
+cat > .hackathon/PLAN.md <<'EOF'
+# Plan
+## Plan
+- One-line pitch: For people sleeping rough tonight who can't get through to a shelter, Shelterly lets them book a bed in one tap.
+- User: a person sleeping rough tonight
+- Pain: every shelter phone line is busy after 9pm
+- Action: book a bed in one tap
+- Demo path (3-5 steps a judge will see):
+  1. open `/` and tap Find a bed
+  2. on `/plan`, Claude picks the nearest open bed (files: lib/claude.ts, app/api/plan/route.ts)
+  3. confirm, and the shelter is paid
+- Stack: Next.js 16, Supabase
+- Mocked, not integrated (FAKE:): shelter payouts
+- Team (handle: skills, usage-window start): @naman (kits, video), @abhi (core), @om (design)
+- Live URL: http://127.0.0.1:9
+EOF
+cat > .hackathon/PITCH.md <<'EOF'
+# Pitch: Shelterly (3 min demo + 1 min Q&A)
+
+## Script
+- 0:00-0:20 Opening: Maya has called six shelters tonight and every line is busy.
+- 0:20-2:10 Live demo: tap, Claude finds the bed, confirm.
+- 2:10-2:35 Why now: models can read messy shelter lists in seconds.
+- 2:35-3:00 The ask: pilot with two councils.
+
+## Q&A
+1. Q: Is the booking real? A: The bed hold is real; payouts are simulated.
+Not built (room to grow is judged):
+- SMS booking for people without data: how we'd add it: Twilio inbound SMS to the same /api/plan route
+- Council dashboard: how we'd add it: a read-only view on the Supabase table
+
+## Commercial line
+Councils pay per placement because it saves outreach hours (estimate).
+
+## Backup video shots
+1. Home page.
+EOF
+printf '09:10 @naman DONE scaffold\n12:58 @om DEMO RED: plan route timed out\n13:20 @naman BLOCKED: supabase key missing\n14:07 @abhi DEMO GREEN: full path on localhost\n15:30 @naman DEMO RECORDED https://youtu.be/abc123\n' > .hackathon/state/LOG.md
+git remote add origin https://user:secrettoken@github.com/acme/shelterly.git
+git add -A >/dev/null 2>&1 && git -c user.email=t@t -c user.name=t commit -q -m init
+ ) >/dev/null 2>&1 || no "the showcase fixture builds"
+readme0=$(cksum < "$F/README.md")
+show(){ (cd "$F" && HK_ROOT=$F HK_DIR=$F/.hackathon HK_PLUGIN=$HARN HK_BIN=$T/loghk node "$HARN/bin/ext/showcase" "$@" 2>&1); }
+s0=$(date +%s); o=$(HK_NO_BROWSER=1 show); rc=$?; s1=$(date +%s)
+SD=$F/.hackathon/showcase
+has "hk showcase prints its summary" "$o" "SHOWCASE .hackathon/showcase/"; [ $rc = 0 ] && ok "...exit 0" || no "...exit 0" "rc=$rc"
+[ $((s1 - s0)) -le 30 ] && ok "...in under 30 s here" || no "...fast" "$((s1 - s0)) s"
+for f in architecture.svg architecture.mmd README.project.md submission.md; do [ -s "$SD/$f" ] || no "writes $f"; done; ok "writes architecture.svg, .mmd, README.project.md and submission.md"
+python3 -c "import sys, xml.etree.ElementTree as E; E.parse(sys.argv[1])" "$SD/architecture.svg" 2>/dev/null && ok "the SVG is valid XML" || no "the SVG is valid XML"
+svgt=$(cat "$SD/architecture.svg"); mmd=$(cat "$SD/architecture.mmd")
+for w in Anthropic Stripe '>/<' '>/plan<' '/api/plan' Supabase LOAD-BEARING 'lib/claude.ts:2'; do case $svgt in *"$w"*) ;; *) no "the SVG has $w";; esac; done
+ok "the SVG has every sponsor, each demo-path screen, the API route, the data store, the call site, LOAD-BEARING"
+hasnt "...a MISSING sponsor is not drawn" "$svgt" "Keenable"
+n1=$(grep -c '<g><rect' "$SD/architecture.svg"); n2=$(grep -cE '^ +[a-z][a-z0-9]*[[(]' "$SD/architecture.mmd")
+[ "$n1" = "$n2" ] && ok "the Mermaid has the same $n1 nodes" || no "the Mermaid has the same nodes" "svg $n1, mmd $n2"
+for w in Anthropic Stripe '"/plan"' Supabase 'class p0 lb'; do case $mmd in *"$w"*) ;; *) no "the Mermaid has $w";; esac; done; ok "...with the sponsors, the screens and LOAD-BEARING styled"
+r=$(cat "$SD/README.project.md")
+miss=; for h in "## The problem" "## How it works" "## Sponsor tech" "## Demo" "## Run it locally" "## What's real and what's mocked" "## What's next" "## Team"; do case $r in *"$h"*) ;; *) miss="$miss | $h";; esac; done
+[ -z "$miss" ] && ok "the README has every section" || no "the README has every section" "missing$miss"
+has "...opens with the one-line pitch" "$(sed -n 3p "$SD/README.project.md")" "> For people sleeping rough"
+[ "$(wc -l < "$SD/README.project.md")" -lt 120 ] && ok "...under 120 lines" || no "...under 120 lines"
+has "...the FAKE: item is listed as mocked" "$(sed -n '/^## What.s real/,/^## /p' "$SD/README.project.md")" "payouts to shelters are simulated"
+has "...the load-bearing call and where" "$r" '**Anthropic**: load-bearing, called at `lib/claude.ts:2`'
+has "...the demo video from the board" "$r" "https://youtu.be/abc123"; has "...run it in 3 commands" "$r" "npm run dev"
+has "...what's next from PITCH.md's Not built" "$r" "SMS booking for people without data"; has "...the team from PLAN.md" "$r" "@naman (kits, video)"
+sub=$(cat "$SD/submission.md")
+miss=; for h in "Project name" "Tagline" "Inspiration" "What it does" "How we built it" "Challenges we ran into" "Accomplishments" "What we learned" "What's next" "Built with" "Links"; do case $sub in *"## $h"*) ;; *) miss="$miss | $h";; esac; done
+[ -z "$miss" ] && ok "submission.md has every form field" || no "submission.md has every form field" "missing$miss"
+has "...built-with tags from the sponsors and frameworks" "$sub" "Anthropic, Stripe, Next.js"; has "...the repo link" "$sub" "https://github.com/acme/shelterly"
+hasnt "...with the credentials stripped from the remote URL" "$sub$r" "secrettoken"
+has "screenshots: skipped cleanly with no browser" "$o" "screens    skipped: no browser"
+o=$(show --no-screens); has "...or with --no-screens" "$o" "skipped: --no-screens"
+o=$(show); has "...and when nothing answers at the URL" "$o" "nothing answers at http://127.0.0.1:9"
+grep -q "SHOWCASE 0 screens, diagram 1 sponsors load-bearing" "$T/board.log" 2>/dev/null && ok "logs SHOWCASE for the team (FYI)" || no "logs SHOWCASE" "$(tail -n 2 "$T/board.log" 2>/dev/null)"
+[ "$(cksum < "$F/README.md")" = "$readme0" ] && ok "the real README.md is untouched without --apply-readme" || no "README.md untouched"
+o=$(show --apply-readme); has "--apply-readme merges it" "$o" "README.md merged"
+[ "$(sed -n 1p "$F/README.md")" = "# Shelterly" ] && ok "...the generated README comes first" || no "...the generated README comes first" "$(sed -n 1p "$F/README.md")"
+grep -q '^## License' "$F/README.md" && grep -q 'MIT, see LICENSE' "$F/README.md" && ok "...an old section it lacks is kept" || no "...an old section it lacks is kept"
+[ "$(grep -c '^## Demo$' "$F/README.md")" = 1 ] && ok "...no section twice" || no "...no section twice"
+[ "$(cksum < "$SD/README.before.md")" = "$readme0" ] && ok "...the old README is saved first" || no "...the old README is saved first"
+o=$(cd "$F" && HK_OFF_showcase=1 node "$HARN/bin/ext/showcase" 2>&1); has "HK_OFF_showcase=1 turns it off" "$o" "hk showcase: off"
+o=$(cd "$F" && HK_ROOT=$F HK_BIN=$T/fakehk node "$HARN/bin/ext/showcase" 2>&1); has "the setting showcase=off turns it off" "$o" "off for this project"
+E2=$T/showempty; newrepo "$E2"; o=$(cd "$E2" && HK_ROOT=$E2 HK_PLUGIN=$HARN HK_NO_BROWSER=1 node "$HARN/bin/ext/showcase" 2>&1); rc=$?
+has "no PLAN.md: one line, and the rest is still written" "$o" "note: PLAN.md: none"; [ -s "$E2/.hackathon/showcase/README.project.md" ] && [ $rc = 0 ] && ok "...exit 0 with a README to fill in" || no "...exit 0 with a README"
 
 echo; echo "naman.sh: passed $pass, failed $fail"; [ $fail = 0 ]
