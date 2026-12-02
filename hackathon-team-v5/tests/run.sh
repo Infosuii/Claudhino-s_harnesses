@@ -2175,7 +2175,7 @@ tcheck(){ (cd "$T/qf" && env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENER
 o=$(tcheck GHREPOS="Hack-Design Hack-Ideas" GHMAIN=1.0.0)
 has "everything there: plugin OK (main older)" "$o" "OK   plugin:"; has "...gh logged in" "$o" "OK   gh: logged in"
 has "...Hack-Design readable" "$o" "OK   Hack-Design: CriticalRegion/Hack-Design readable"; has "...Hack-Ideas readable" "$o" "OK   Hack-Ideas: CriticalRegion/Hack-Ideas readable"
-has "...node and git" "$o" "OK   git:"; has "...a model line" "$o" "model: MODEL SKIP"; has "...a deploy line" "$o" "deploy: "
+has "...node and git" "$o" "OK   git:"; has "...a model line" "$o" "WARN model: no model or sponsor key"; has "...a deploy line" "$o" "deploy: "
 has "no .design/: the exact clone command" "$o" "FIX  design: .design/ isn't cloned here: gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci"
 mkdir -p "$T/qf/.design"; has ".design/ without npm install: the install command" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "FIX  design: .design/ is cloned but not installed: npm --prefix .design ci"
 mkdir -p "$T/qf/.design/node_modules"; has ".design/ installed: OK" "$(tcheck GHREPOS="Hack-Design Hack-Ideas")" "OK   design: .design/ cloned and installed"
@@ -2767,14 +2767,15 @@ b=$(hk va1 brief --advisor); n=$(printf '%s' "$b" | wc -c | tr -d ' ')
 [ "$n" -le 48000 ] && ok "the brief stays under the 12k-token cap on a board of 150 tasks and a 400-line map ($n chars, ~$((n / 4)) tokens)" || no "the brief stays under the cap" "$n chars"
 has "...with the idea" "$b" "Railmate books the trip"; has "...the criteria and weights" "$b" "Impact: 60% (given)"; has "...the board, cut with a count" "$b" "open tasks not shown"; has "...the last signals" "$b" "JUDGE-ME 3/5"; has "...and the code map" "$b" "src/file1.ts"
 hasnt "no checkpoint is due at the start" "$(hk va1 advise due)" "ADVISE DUE"
-fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; has "30 minutes before the feature stop: the prestop checkpoint" "$(hk va1 advise due)" "ADVISE DUE: prestop"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "30 minutes before the feature stop, but no skeleton yet: no checkpoint (nothing to steer)" "$(hk va1 advise due)" "ADVISE DUE"
 fmt $(( $(date +%s) + 9*3600 )) > "$VA/deadline"
 (cd "$T/va1" && printf '{"name":"x"}\n' > package.json); hk va1 go done scaffold "starter, local only" >/dev/null
 has "after the skeleton ships: the scaffold checkpoint" "$(hk va1 advise due)" "ADVISE DUE: scaffold"; has "...raised on the clock line" "$(hk va1 clock)" "ADVISOR: checkpoint due (the skeleton has shipped)"
 has "hk advise log writes the ADVISE line" "$(hk va1 advise log "finish the booking route before the map")" "ADVISE +"; has "...on the board" "$(git -C "$T/core9.git" show hackathon-state:LOG.md)" "ADVISE +"
 hasnt "...and the checkpoint doesn't fire twice" "$(hk va1 advise due; hk va1 clock)" "checkpoint due"
-hk va1 demo green http://x >/dev/null; has "the first DEMO GREEN: the slice checkpoint" "$(hk va1 advise due)" "ADVISE DUE: slice"; hk va1 advise log "polish the first screen" >/dev/null; hasnt "...once" "$(hk va1 advise due)" "ADVISE DUE"
-fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "an advise in the last 45 minutes covers the pre-stop checkpoint" "$(hk va1 advise due)" "ADVISE DUE"
+hk va1 demo green http://x >/dev/null; hasnt "a checkpoint within 30 minutes of the last advice waits" "$(hk va1 advise due)" "ADVISE DUE"
+has "the first DEMO GREEN: the slice checkpoint" "$(cd "$T/va1" && HK_ADVISE_GAP_MIN=0 bash .hackathon/bin/hk advise due)" "ADVISE DUE: slice"; hk va1 advise log "polish the first screen" >/dev/null; hasnt "...once" "$(cd "$T/va1" && HK_ADVISE_GAP_MIN=0 bash .hackathon/bin/hk advise due)" "ADVISE DUE"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "an advise in the last 45 minutes covers the pre-stop checkpoint" "$(cd "$T/va1" && HK_ADVISE_GAP_MIN=0 bash .hackathon/bin/hk advise due)" "ADVISE DUE"
 hk va1 config set advisor=off >/dev/null; hasnt "advisor=off: no checkpoint is raised" "$(hk va1 clock)" "ADVISOR"; has "...and hk advise due says so" "$(hk va1 advise due)" "advisor=off"
 echo "YYYY-MM-DDTHH:MM" > "$VA/deadline"
 
@@ -2820,7 +2821,7 @@ sm(){ (cd "$T/ma" && HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk smoke "$@" 2
 has "no steps file: one line, exit 0" "$(sm)" "SMOKE: no steps file"; hasnt "...and nothing is logged" "$(git -C "$T/core11.git" show hackathon-state:LOG.md)" "DEMO"
 printf '## Plan\n- One-line pitch: x\n- Demo path (3-5 steps a judge will see): 1. open the chat 2. type one message, the plan comes from /api/health 3. the ticket appears\n- Live URL: %s\n' "$SMU" > "$MA/PLAN.md"
 o=$(hk ma smoke init); has "hk smoke init writes the steps file from the demo path" "$o" "wrote .hackathon/demo-steps.md (3 steps"
-s=$(cat "$MA/demo-steps.md"); has "...it starts at the Live URL" "$s" "goto $SMU"; has "...one say line per step" "$s" 'say "type one message, the plan comes from /api/health"'; has "...and the demo's API" "$s" "> api GET /api/health"
+s=$(cat "$MA/demo-steps.md"); has "...it starts at the Live URL" "$s" "goto $SMU"; has "...one say line per step" "$s" 'say "type one message, the plan comes from /api/health."'; has "...and the demo's API" "$s" "> api GET /api/health"
 has "...a second init leaves it alone" "$(hk ma smoke init)" "already there"
 o=$(sm --no-browser); has "green: every goto answers" "$o" "PASS  step 4 goto $SMU"; has "...and the API" "$o" "PASS  api GET /api/health (HTTP 200"; has "...one verdict line" "$o" "SMOKE GREEN $SMU (1 page(s), 1 API call(s)"; has "...exit 0" "$o" "rc=0"
 has "...DEMO GREEN is logged by itself" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 2)" "DEMO GREEN $SMU"
@@ -2900,7 +2901,7 @@ has "the same version from another install is fine" "$(cd "$T/pa2" && PATH="$T/o
 printf '## Plan\n- One-line pitch: x\n- Demo path: 1. Two VMs side by side 2. Press Replay 3. A judge presses Stop 4. The judge types an odd input\n- shell: ops-dashboard\n' > "$T/pa2/.hackathon/PLAN.md"
 o=$(cd "$T/pa2" && HK_NPM=/nonexistent bash .hackathon/bin/hk scaffold plan 2>&1); has "scaffold plan before Hack Design is cloned doesn't claim there are no shells" "$o" "Hack Design isn't cloned here yet"; hasnt "..." "$o" "has no shells"
 has "...and keeps the shell the plan names" "$o" "SCAFFOLD shell: ops-dashboard"
-rm -f "$T/pa2/.hackathon/demo-steps.md"; hk pa2 smoke init >/dev/null; s=$(cat "$T/pa2/.hackathon/demo-steps.md"); has "smoke init: a step's number is not left in its caption" "$s" 'say "The judge types an odd input"'; eq "...one say line per step" "$(printf '%s\n' "$s" | grep -c '^say')" 4
+rm -f "$T/pa2/.hackathon/demo-steps.md"; hk pa2 smoke init >/dev/null; s=$(cat "$T/pa2/.hackathon/demo-steps.md"); has "smoke init: a step's number is not left in its caption" "$s" 'say "The judge types an odd input."'; eq "...one say line per step" "$(printf '%s\n' "$s" | grep -c '^say')" 4
 has "hk cmd prints a command's steps from this plugin version" "$(hk pa2 cmd kickoff | head -n 3)" "description:"; has "...an unknown one lists what there is" "$(hk pa2 cmd nope)" "no command 'nope'"
 has "/hackathon:go points at hk cmd, and skips the wait when the pick is given" "$(cat "$HARN/commands/go.md")" "hk cmd <name>"
 node "$T/smoke-srv.js" > "$T/smoke2.port" 2>/dev/null & SM2=$!; i=0; while [ ! -s "$T/smoke2.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done

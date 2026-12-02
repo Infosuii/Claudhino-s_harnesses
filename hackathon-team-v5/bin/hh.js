@@ -563,6 +563,7 @@ function guardDecision(input) {
   const unattended = autoOn() || ['bypassPermissions', 'dontAsk', 'auto'].includes(input.permission_mode);
   const decision = F.some(f => f[1] === 'deny') || unattended ? 'deny' : 'ask';
   let reason = F.map(f => f[2]).join(' ');
+  if (input.tool_name === 'Bash' && /&&|;|\|\||\n/.test(String((input.tool_input || {}).command || ''))) reason += ' The whole call was rejected, so none of its other commands ran: run the other commands separately.';
   if (decision === 'deny' && unattended && F.some(f => f[1] === 'gate')) reason += ' Nobody is here to approve this, so it is refused: take a safer route, or log "BLOCKED needs a human: <what>" with hk and move on. Never work around the guard.';
   else if (decision === 'ask') reason += ' (hackathon guard: needs your human\'s OK)';
   return { decision, reason, ids: [...new Set(F.map(f => f[0]))] };
