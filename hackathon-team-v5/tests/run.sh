@@ -2802,4 +2802,46 @@ has "profile max: every demo-path task on Opus, sized or not" "$(cd "$T/ra" && H
 hk ra config set route=off >/dev/null; hasnt "route=off: nothing at claim" "$(hk ra claim r-int)" "ROUTE"; has "...explain still answers" "$(rx r-int)" "route=off"
 has "usage" "$(hk ra route)" "usage: hk route explain"
 
+echo "# hk smoke: one steps file for the demo check, the video and the rehearsal"
+git init -q --bare "$T/core11.git"; git -C "$T/seed" push -q "$T/core11.git" main; git clone -q "$T/core11.git" "$T/ma"; hk ma init mia >/dev/null; MA=$T/ma/.hackathon
+cat > "$T/smoke-srv.js" <<'SRV'
+const http = require('http');
+const s = http.createServer((q, r) => { const u = q.url.split('?')[0];
+  if (u === '/' || u === '/book') { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<h1>Railmate</h1>'); }
+  else if (u === '/api/health') { r.writeHead(200, { 'content-type': 'application/json' }); r.end('{"ok":true}'); }
+  else if (u === '/slow') setTimeout(() => { r.writeHead(200); r.end('late'); }, 4000);
+  else { r.writeHead(404); r.end('no'); } });
+s.listen(0, '127.0.0.1', () => console.log(s.address().port));
+SRV
+node "$T/smoke-srv.js" > "$T/smoke.port" 2>/dev/null & SMPID=$!; i=0; while [ ! -s "$T/smoke.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; SMU=http://127.0.0.1:$(cat "$T/smoke.port")
+sm(){ (cd "$T/ma" && HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk smoke "$@" 2>&1); echo "rc=$?"; }
+has "no steps file: one line, exit 0" "$(sm)" "SMOKE: no steps file"; hasnt "...and nothing is logged" "$(git -C "$T/core11.git" show hackathon-state:LOG.md)" "DEMO"
+printf '## Plan\n- One-line pitch: x\n- Demo path (3-5 steps a judge will see): 1. open the chat 2. type one message, the plan comes from /api/health 3. the ticket appears\n- Live URL: %s\n' "$SMU" > "$MA/PLAN.md"
+o=$(hk ma smoke init); has "hk smoke init writes the steps file from the demo path" "$o" "wrote .hackathon/demo-steps.md (3 steps"
+s=$(cat "$MA/demo-steps.md"); has "...it starts at the Live URL" "$s" "goto $SMU"; has "...one say line per step" "$s" 'say "type one message, the plan comes from /api/health"'; has "...and the demo's API" "$s" "> api GET /api/health"
+has "...a second init leaves it alone" "$(hk ma smoke init)" "already there"
+o=$(sm --no-browser); has "green: every goto answers" "$o" "PASS  step 4 goto $SMU"; has "...and the API" "$o" "PASS  api GET /api/health (HTTP 200"; has "...one verdict line" "$o" "SMOKE GREEN $SMU (1 page(s), 1 API call(s)"; has "...exit 0" "$o" "rc=0"
+has "...DEMO GREEN is logged by itself" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 2)" "DEMO GREEN $SMU"
+echo "goto /missing" >> "$MA/demo-steps.md"; o=$(sm --no-browser); has "red on a 404" "$o" "FAIL  step 12 goto $SMU/missing: HTTP 404"; has "...the verdict names the first failure" "$o" "SMOKE RED: step 12 goto"; has "...exit 1" "$o" "rc=1"
+has "...DEMO RED is logged with the failing step" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 2)" "DEMO RED step 12 goto $SMU/missing: HTTP 404"
+sed -i.bak 's#^goto /missing#goto /slow#' "$MA/demo-steps.md"; rm -f "$MA/demo-steps.md.bak"; o=$(sm --no-browser --no-log); has "red on a slow route" "$o" "goto $SMU/slow: no answer within 0.7 s"
+n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO '); sm --no-browser --no-log >/dev/null; eq "--no-log logs nothing" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO ')" "$n"
+sed -i.bak '/^goto \/slow/d' "$MA/demo-steps.md"; rm -f "$MA/demo-steps.md.bak"; echo "> api GET /api/nope" >> "$MA/demo-steps.md"; has "red on a failing API" "$(sm --no-browser --no-log)" "FAIL  api GET /api/nope: HTTP 404"
+sed -i.bak '/api\/nope/d' "$MA/demo-steps.md"; rm -f "$MA/demo-steps.md.bak"
+has "a URL argument replaces the steps' host" "$(sm http://127.0.0.1:9 --no-browser --no-log)" "goto http://127.0.0.1:9/: no connection"
+# the background run after a push to main: never blocks, reports only a RED
+(cd "$T/ma" && mkdir -p src && echo "export const a = 1" > src/a.ts && git add -A && git commit -qm app && git push -q origin main 2>/dev/null)
+old=$(git -C "$T/ma" rev-parse HEAD); (cd "$T/ma" && echo "export const a = 2" > src/a.ts && git commit -qam change); new=$(git -C "$T/ma" rev-parse HEAD)
+t0=$(date +%s); (cd "$T/ma" && git push -q origin main 2>&1); eq "the push is not held up by the smoke run" "$([ $(( $(date +%s) - t0 )) -lt 8 ] && echo fast)" fast
+n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED'); (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$old")
+eq "a green background run reports nothing" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED')" "$n"
+echo "goto /missing" >> "$MA/demo-steps.md"; (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$old")
+has "a red one logs DEMO RED for the team, naming who pushed" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 1)" "DEMO RED smoke after @mia's push to main"
+has "...and is urgent for the one who pushed, at their next prompt" "$(hk ma clock)" "URGENT: SMOKE RED after your push to main"; hasnt "...once" "$(hk ma clock)" "SMOKE RED"
+n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED'); (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$new"); eq "a push that changes no code: no run" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED')" "$n"
+hk ma config set smoke=off >/dev/null; (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$old"); eq "smoke=off: no background run" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED')" "$n"
+kill $SMPID 2>/dev/null
+has "/hackathon:demo-check tries hk smoke first" "$(cat "$HARN/commands/demo-check.md")" "Fast path first"; has "/hackathon:go's ready phase writes the steps file" "$(cat "$HARN/commands/go.md")" "hk smoke init"
+has "the pre-push hook starts the background run" "$(cat "$HARN/templates/githooks/pre-push")" '_smoke "$@"'
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

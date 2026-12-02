@@ -38,6 +38,9 @@
 #              route explain <id>   (the model for a task by impact: demo-path ui/logic/integration of size h -> the builder on Opus with a quality bar;
 #                small copy/infra/fix -> Sonnet, lean; profile max: every demo-path task on Opus; PULSE CRITICAL or a nearly spent budget_usd:
 #                off-demo-path tasks drop one tier. A card may say kind: ui|logic|integration|copy|fix|infra; else it is inferred. route=off hides it)
+#              smoke [url] [--no-browser] [--no-log] | smoke init   (.hackathon/demo-steps.md played as a check: every goto and every demo API
+#                answers 2xx within 3 s; with playwright-core from .design/ the clicks and types run and a console error fails; then hk demo
+#                green|red. After a push to main that touches the demo path it runs in the background and reports only a RED; smoke=off stops that)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -146,7 +149,7 @@ if [ "$CMD" = posttool ] && [ -z "${HK_NO_FAST:-}" ]; then
     exit 0
   done
 fi
-HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map "
+HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map _smoke "
 quiet_cmd(){ case "$HOOKCMDS" in *" $CMD "*) return 0;; esac
   { [ "$CMD" = sync ] && [ "${1:-}" = --hook ]; } || { [ "$CMD" = clock ] && [ -n "${1:-}" ]; }; }
 die(){ echo "$*"; exit 1; }
@@ -414,7 +417,7 @@ fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUAR
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
 usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO
-polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on: pulse:on: showcase:on: advisor:off:"
+polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on: pulse:on: showcase:on: advisor:off: smoke:on:"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -429,7 +432,7 @@ cfg_ok(){ # key value -> valid?
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
     collision) case $2 in refuse|warn|off) return 0;; esac;;
     budget_action) case $2 in off|warn|release) return 0;; esac;;
-    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard|pulse|showcase|advisor) case $2 in on|off) return 0;; esac;;
+    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard|pulse|showcase|advisor|smoke) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
     auto_budget) dur "$2" >/dev/null && return 0;;
@@ -562,6 +565,7 @@ qualifier_line(){ # profile qualifier: the one-day timeline from .hackathon/star
   if [ -n "${1:-}" ]; then t=$(rf "$H/.hh/qualwarn"); [ "${t%% *}" = "$key" ] && [ $(( $(now) - ${t#* } )) -lt 900 ] && return 0; mkdir -p "$H/.hh" && echo "$key $(now)" > "$H/.hh/qualwarn" 2>/dev/null; fi
   echo "$line"; }
 clock_line(){ # $1: "" (session start), --quiet-unless-late (every prompt)
+  if [ -s "$H/.hh/smoke-red" ]; then echo "URGENT: SMOKE RED after your push to main: $(head -n1 "$H/.hh/smoke-red"). Fix it or revert now (hk smoke re-checks)."; rm -f "$H/.hh/smoke-red"; fi
   local m p f; m=$(clock_min); [ -n "$m" ] || return 0
   if [ "$m" = bad ]; then [ -n "${1:-}" ] || echo "HACKATHON: can't read .hackathon/deadline. Use local time like 2026-11-23T14:00."; return 0; fi
   p=$(cfg polish_at); f=$(cfg freeze_at)
@@ -1941,6 +1945,42 @@ route) # route explain <id>: the model for a task, by impact (kind, on the demo 
   [ -n "$(get "$id" id)" ] || die "no task '$id'"; r=$(route_why "$id")
   [ -n "$r" ] || { echo "ROUTE $id: no size set, so no route (hk size $id s|m|h); kind $(route_kind "$id" "$(get "$id" ref)"), $(route_on_demo "$(get "$id" ref)" && echo "on" || echo "off") the demo path."; exit 0; }
   echo "ROUTE $id -> $(printf '%s' "$r" | cut -d'|' -f1) (kind $(printf '%s' "$r" | cut -d'|' -f2), $([ "$(printf '%s' "$r" | cut -d'|' -f3)" = yes ] && echo on || echo off) the demo path, size $(meta_get "$id" size)$([ "$(cfg route)" = on ] || echo '; route=off: not shown at claim')): $(printf '%s' "$r" | cut -d'|' -f4)."; exit 0 ;;
+
+smoke|_smoke) # the demo's fast check from .hackathon/demo-steps.md (bin/smoke.js): smoke [url] [--no-browser] [--quiet] [--no-log] | smoke init
+  command -v node >/dev/null 2>&1 || { [ "$CMD" = _smoke ] && exit 0; echo "hk smoke needs Node.js"; exit 0; }
+  sj=$PLUGIN/bin/smoke.js; command -v cygpath >/dev/null 2>&1 && sj=$(cygpath -m "$sj"); sf=$H/demo-steps.md
+  if [ "$CMD" = _smoke ]; then   # from pre-push, in the background: after a push to main that touches the demo path, check the demo; only a RED is reported
+    inited && [ -n "$R" ] && [ "$(cfg smoke)" != off ] && [ -s "$sf" ] || exit 0
+    ref=${1:-}; sha=${2:-}; old=${3:-}; [ -n "$sha" ] || exit 0
+    ch=$(gm diff --name-only "$old" "$sha" 2>/dev/null | grep -vE '^\.hackathon/|\.md$'); [ -n "$ch" ] || exit 0
+    dpf=$(route_demo_words | grep -oE '[A-Za-z0-9_.@-]*/[A-Za-z0-9_./@-]*|[A-Za-z0-9_-]+\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|vue|svelte)' | grep -v '^/api/' | sed 's#^\./##; s#/$##' | sort -u)
+    if [ -n "$dpf" ]; then hitp=; for f in $dpf; do printf '%s\n' "$ch" | grep -qE "^$(printf '%s' "$f" | sed 's/[.[\*^$]/\\&/g')(/|$)" && hitp=1; done; [ -n "$hitp" ] || exit 0; fi   # the demo path names files: only they count
+    i=0; while [ $i -lt 30 ]; do [ "$(tmo 10 git -C "$ROOT" ls-remote "$R" "$ref" 2>/dev/null | cut -f1)" = "$sha" ] && break; i=$((i+1)); sleep 2; done; [ $i -lt 30 ] || exit 0
+    sleep "${HK_SMOKE_DEPLOY_WAIT:-45}"   # a hosted deploy takes a moment to pick the push up
+    o=$(HK_ROOT=$ROOT tmo 40 node "$sj" --quiet 2>&1); rc=$?; [ $rc = 1 ] || exit 0
+    why=$(printf '%s\n' "$o" | tail -n1 | sed 's/^SMOKE RED: //' | cut -c1-200); mkdir -p "$H/.hh"; printf '%s\n' "$why" > "$H/.hh/smoke-red"
+    exec bash "$SELF" log "DEMO RED smoke after @$ME's push to ${ref#refs/heads/} ($(printf '%.7s' "$sha")): $why" >/dev/null 2>&1
+  fi
+  if [ "${1:-}" = init ]; then   # write the steps file from PLAN.md's demo path, when there is none: the video, the rehearsal and the smoke test start from it
+    [ -s "$sf" ] && { echo "SMOKE: .hackathon/demo-steps.md is already there ($(grep -cE '^(goto|click|type|press|wait|say)' "$sf") steps); nothing written."; exit 0; }
+    dp=$(route_demo_words); [ -n "$dp" ] || { echo "SMOKE: PLAN.md has no demo path yet, so no steps file was written (/hackathon:kickoff writes it)."; exit 0; }
+    url=$(grep -m1 -E '^- *Live URL[^:]*: *https?://' "$H/PLAN.md" 2>/dev/null | grep -oE 'https?://[^ ]+' | head -n1); url=${url:-http://localhost:3000}
+    { echo "# Demo steps: one file for the smoke test (hk smoke), the backup video (hk demo-video) and the rehearsal."
+      echo "# One step per line: goto <url> | click <visible text or css> | type <selector> | <text> | press <key> | wait <seconds> | say \"<caption>\""
+      echo "# Written from PLAN.md's demo path: add the click and type steps as the screens appear. A quoted line \"> api GET /api/x\" is an API the smoke test calls."
+      echo "goto $url"
+      printf '%s\n' "$dp" | tr '\n' ' ' | sed -E 's/(^|[[:space:]])([0-9]+)[.)][[:space:]]+/\
+/g' | sed 's/`//g; s/"//g; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | head -n 6 | while IFS= read -r s; do echo "say \"$(printf '%s' "$s" | cut -c1-160)\""; echo "wait 1"; done
+      printf '%s\n' "$dp" | grep -oE '/api/[A-Za-z0-9_/.-]+' | sed 's/[.,;:]*$//' | sort -u | while IFS= read -r a; do echo "> api GET $a"; done
+    } > "$sf"
+    echo "SMOKE: wrote .hackathon/demo-steps.md ($(grep -c '^say' "$sf") steps from PLAN.md's demo path, starting at $url). Add click and type lines as the screens appear; hk smoke plays it."; exit 0
+  fi
+  nolog=; for a in "$@"; do [ "$a" = --no-log ] && nolog=1; done
+  o=$(HK_ROOT=$ROOT tmo 40 node "$sj" "$@" 2>&1); rc=$?; printf '%s\n' "$o"; last=$(printf '%s\n' "$o" | tail -n1)
+  if [ -z "$nolog" ] && inited; then case $rc in
+      0) bash "$SELF" demo green "$(printf '%s' "$last" | sed 's/^SMOKE GREEN //' | cut -c1-160) [hk smoke]" | tail -n1;;
+      1) bash "$SELF" demo red "$(printf '%s' "$last" | sed 's/^SMOKE RED: //' | cut -c1-200) [hk smoke]" | tail -n1;; esac; fi
+  [ $rc = 1 ] && exit 1; exit 0 ;;
 
 scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking skeleton on its own branch, deployed when this machine can.
   # plan (what it would do) | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]. Each step fails safe: one line and on.
