@@ -1,5 +1,6 @@
 // Stripe: create a hosted Checkout Session with an inline price; returns its URL. Uses fetch (Node 18+): nothing to install.
 // Webhooks and more: the official SDK, npm i stripe
+import { demoFetch } from "./replay"; // DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
 export async function createCheckout(opts: {
   name: string; amount: number; currency?: string; successUrl: string; cancelUrl?: string; email?: string;
 }): Promise<{ id: string; url: string }> {
@@ -15,7 +16,7 @@ export async function createCheckout(opts: {
     "line_items[0][price_data][product_data][name]": opts.name,
   });
   if (opts.email) form.set("customer_email", opts.email);
-  const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+  const res = await demoFetch("stripe", "https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/x-www-form-urlencoded" },
     body: form,

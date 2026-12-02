@@ -6,6 +6,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+try:  # DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+    from .replay import demo_urlopen
+except ImportError:
+    from replay import demo_urlopen
+
 
 def create_checkout(name: str, amount: int, success_url: str, currency: str = "gbp", cancel_url: str = "") -> dict:
     key = os.environ.get("STRIPE_SECRET_KEY")
@@ -21,7 +26,7 @@ def create_checkout(name: str, amount: int, success_url: str, currency: str = "g
     req = urllib.request.Request("https://api.stripe.com/v1/checkout/sessions", data=form, method="POST",
                                  headers={"authorization": f"Bearer {key}", "content-type": "application/x-www-form-urlencoded"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with demo_urlopen("stripe", req, 15) as r:
             data = json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Stripe {e.code}: {e.read().decode(errors='replace')[:300]}") from None

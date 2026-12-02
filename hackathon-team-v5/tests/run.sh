@@ -2696,4 +2696,57 @@ eq "an imported shell is written inside the plan, before the Cut list" "$(awk '/
 has "...where hk scaffold finds it" "$(cd "$T/ec" && HK_NPM=/nonexistent bash .hackathon/bin/hk scaffold plan 2>&1)" "ledger"
 rm -rf "$EC/ref/Hack-Ideas"
 
+echo "# 5.13.0 integration: pulse and showcase switches, FYI lines, shells as JSON, sponsor-check and kits, the pitch pack"
+git init -q --bare "$T/core8.git"; git -C "$T/seed" push -q "$T/core8.git" main; git clone -q "$T/core8.git" "$T/ja"; git clone -q "$T/core8.git" "$T/jb"; hk ja init jan >/dev/null; hk jb init jo >/dev/null; JA=$T/ja/.hackathon
+for k in pulse showcase; do eq "$k: an on|off setting, on by default" "$(hk ja config get $k)" on; done
+fetchnow jb; hk jb peek >/dev/null; pt jb >/dev/null
+hk ja log "PULSE CRITICAL: @jo is at 92% of the plan" >/dev/null; hk ja log "SHOWCASE ready: out/showcase.html for @jo" >/dev/null; hk ja log "ADVISE +120m: @jo cuts the settings page" >/dev/null; fetchnow jb
+eq "PULSE, SHOWCASE and ADVISE lines are FYI, even when they name you" "$(pt jb)" ""; has "...and arrive at the next prompt" "$(hk jb peek)" "ADVISE +120m"
+# scaffold reads the shells as JSON, and records the baseline for polish
+mkdir -p "$T/jnpm"; cat > "$T/jnpm/npm" <<'NPM'
+#!/usr/bin/env bash
+[ "$1" = --prefix ] || exit 9; shift 2; [ "$1" = run ] || exit 0; shift; [ "$1" = -s ] && shift; s=$1; shift; [ "${1:-}" = -- ] && shift
+case $s in
+  shells) if [ "${1:-}" = --json ]; then [ -n "${NPM_NO_JSON:-}" ] && { echo "unknown option --json" >&2; exit 1; }
+      echo '[{"name":"ops-dashboard","useWhen":"operators watch a live system: meters, runs, parity","screens":["overview","run"],"theme":"ledger","baseline":{"score":81}},{"name":"story-landing","useWhen":"a landing page that tells a story","screens":["home"],"baseline":{"score":77}}]'
+    else echo "fintech-flow | payments and ledgers | ledger"; fi;;
+  use) root=$1; mkdir -p "$root/src"; printf '{"name":"shell","scripts":{"dev":"vite"}}\n' > "$root/package.json";; *) exit 3;; esac
+NPM
+chmod +x "$T/jnpm/npm"; mkdir -p "$T/ja/.design"
+printf '## Plan\n- One-line pitch: For operators who watch a live system, Parity lets them see the parity meter move.\n- User: operators\n- Pain: x\n- Action: y\n- Demo path: 1. open the run\n- shell: ops-dashboard\n' > "$JA/PLAN.md"
+jsc(){ (cd "$T/ja" && HK_NPM="$T/jnpm/npm" "$@" bash .hackathon/bin/hk scaffold "${JARGS[@]}" 2>&1); }
+JARGS=(plan); has "the shells come from Hack Design's JSON" "$(jsc env)" "SCAFFOLD shell: ops-dashboard (named in DESIGN.md or PLAN.md)"
+has "no --json in an older Hack Design: the plain lines" "$(jsc env NPM_NO_JSON=1)" "no shell 'ops-dashboard' (there are: fintech-flow)"
+JARGS=(init); o=$(jsc env); has "init records the shell's baseline for polish" "$o" "BASELINE: ops-dashboard scores 81/100"; eq "...in the project" "$(cat "$JA/polish-baseline")" "ops-dashboard 81"
+# sponsor-check: a kit file alone is not a call; a route or screen that imports it is
+SK=$T/spk; git init -q "$SK"; mkdir -p "$SK/.hackathon" "$SK/src/sponsors/anthropic" "$SK/src/sponsors/boat" "$SK/app/api/plan" "$SK/lib"
+printf '## Event\n- Sponsor or required tech: Anthropic, Boat\n## Plan\n- Demo path: 1. the plan from `app/api/plan/route.ts`\n' > "$SK/.hackathon/PLAN.md"
+printf 'export async function ask(q) { return fetch("https://api.anthropic.com/v1/messages") }\n' > "$SK/src/sponsors/anthropic/client.ts"; printf 'export const vm = () => fetch("https://api.boat.dev/v1/vms")\n' > "$SK/src/sponsors/boat/client.ts"
+skc(){ (cd "$SK" && bash "$HARN/bin/hk" sponsor-check 2>&1); }
+o=$(skc); has "a kit sitting in the project is not load-bearing by itself" "$o" "MISSING       Anthropic: no call in the code (its kit is in src/sponsors/anthropic/client.ts, but nothing imports it yet"; has "...for every kit" "$o" "MISSING       Boat"
+printf 'import { ask } from "@/src/sponsors/anthropic/client";\nexport const POST = () => ask("plan")\n' > "$SK/app/api/plan/route.ts"
+o=$(skc); has "a demo-path route that imports the kit: LOAD-BEARING (the false 'missing' is gone)" "$o" "LOAD-BEARING  Anthropic: called at app/api/plan/route.ts:1, on the demo path"
+printf 'import { vm } from "../src/sponsors/boat/client";\nexport const spare = vm\n' > "$SK/lib/spare.ts"; has "a kit imported off the demo path: DECORATIVE" "$(skc)" "DECORATIVE    Boat: called at lib/spare.ts:1"
+rm -f "$SK/lib/spare.ts"; has "...and without the import it is missing again" "$(skc)" "MISSING       Boat"
+# the ready plan's pitch pack
+EB8=$T/evbank8; mkdir -p "$EB8/Events/fair-2026/plans" "$EB8/Events/fair-2026/pitches" "$JA/ref"; printf '# P\n\n## One-line pitch\nFor operators who x, P lets them y.\n\n## Q&A\n1. Q: a? A: b.\n' > "$EB8/Events/fair-2026/plans/G1-02.md"
+printf '# Pitch\n\n## Script\n- 0:00-0:20 Opening: pack\n\n## Q&A\n1. Q: pack? A: yes.\n\n## Commercial line\nx\n\n## Backup video shots\n1. a\n' > "$EB8/Events/fair-2026/pitches/G1-02.md"; cp -R "$EB8" "$JA/ref/Hack-Ideas"
+git clone -q "$T/core8.git" "$T/jc"; hk jc init jem >/dev/null; mkdir -p "$T/jc/.hackathon/ref"; cp -R "$EB8" "$T/jc/.hackathon/ref/Hack-Ideas"
+o=$(hk jc go import G1-02); has "import copies the plan's pitch pack into PITCH.md" "$o" "the pitch pack into PITCH.md"; has "...whole" "$(cat "$T/jc/.hackathon/PITCH.md")" "Opening: pack"
+echo "edited by the team" >> "$T/jc/.hackathon/PITCH.md"; hk jc go import G1-02 >/dev/null; has "a PITCH.md the team edited is never overwritten" "$(cat "$T/jc/.hackathon/PITCH.md")" "edited by the team"
+# pulse at the end of a phase, only when installed and on
+mkdir -p "$T/jplug/bin/ext"; cp "$HARN/bin/hk" "$T/jplug/bin/hk"; printf '#!/bin/sh\necho "PULSE OK ($*)"\n' > "$T/jplug/bin/ext/pulse"; chmod +x "$T/jplug/bin/ext/pulse"
+jg(){ (cd "$T/jc" && HK_PLUGIN_ROOT= bash "$T/jplug/bin/hk" "$@" 2>&1); }
+has "hk go done runs hk pulse --quiet when it is installed" "$(jg go done intake "no partner challenge: x")" "PULSE OK (--quiet)"
+hk jc config set pulse=off >/dev/null; hasnt "...and not when it is switched off" "$(jg go done ready "all OK")" "PULSE OK"
+has "/hackathon:ship runs the showcase when installed" "$(cat "$HARN/commands/ship.md")" "/hackathon:showcase"; has "the orchestrator runs the pulse every 30 minutes" "$(cat "$HARN/rules/orchestrator.md")" "hk pulse --quiet"
+# path alignment: a ready plan's Next.js paths become the scaffolded Vite app's
+hk ja add k1 "files: app/page.tsx, components/Main.tsx, app/api/health/route.ts; done: 200" >/dev/null; hk ja add k2 "files: lib/parity.ts; done: test passes" >/dev/null; hk ja add k3 "files: src/App.tsx; done: it renders" >/dev/null; hk ja add k4 "files: legacy/run.sh; done: runs" >/dev/null
+has "before the scaffold nothing is rewritten" "$(cd "$T/jb" && bash .hackathon/bin/hk go align)" "not scaffolded yet"
+o=$(hk ja go align); has "after a Vite scaffold the cards get the app's real paths" "$o" "ALIGNED 2 task card(s)"
+b=$(git -C "$T/core8.git" show hackathon-state:BOARD.md)
+has "...routes, components" "$b" "| k1 | - | todo | - | files: app/page.tsx, src/components/Main.tsx, src/api/health.ts; done: 200 |"; has "...lib" "$b" "files: src/lib/parity.ts; done: test passes"
+has "...a path another card already has is left alone, so the cards stay apart" "$b" "| k3 | - | todo | - | files: src/App.tsx; done: it renders |"; has "...other paths are untouched" "$b" "files: legacy/run.sh"
+has "a second run changes nothing" "$(hk ja go align)" "every task card already fits"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

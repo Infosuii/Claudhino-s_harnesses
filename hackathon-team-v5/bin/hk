@@ -77,7 +77,7 @@
 # Hooks        session-start, rules, peek, prompt, posttool, pretool, watch (exit 2 = wake), permit,
 #              autostop, contract, _cost, _beat, _bgfetch, _post, _mergeboard
 #
-#              extension features have on|off settings (default on): polish, originality, kits, demo_video, cockpit, env, demo_guard (hk config set polish=off)
+#              extension features have on|off settings (default on): polish, originality, kits, demo_video, cockpit, env, demo_guard, pulse, showcase (hk config set polish=off)
 # Extensions  any executable bin/ext/<name> runs as `hk <name>` with HK_BIN, HK_PLUGIN, HK_ROOT, HK_DIR set (built-ins win)
 #
 # Exit codes: 0 ok, 1 refused/failed (nothing changed remotely), 2 saved locally but NOT pushed.
@@ -85,7 +85,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.12.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.13.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -409,7 +409,7 @@ fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUAR
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
 usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO
-polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on:"
+polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on: pulse:on: showcase:on:"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -424,7 +424,7 @@ cfg_ok(){ # key value -> valid?
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
     collision) case $2 in refuse|warn|off) return 0;; esac;;
     budget_action) case $2 in off|warn|release) return 0;; esac;;
-    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard) case $2 in on|off) return 0;; esac;;
+    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard|pulse|showcase) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
     auto_budget) dur "$2" >/dev/null && return 0;;
@@ -828,7 +828,7 @@ digest(){ # [--since HH:MM|Nm|Nh]: what changed on the board (LOG + DECISIONS) i
       if (k == "D") { nd++; out[++n] = "decision " $0; next }
       if (v == "DONE") nx++; else if (v == "CLAIMED" || v == "TOOK-OVER") nc++; else if (v == "RELEASED") nr++
       else if (v == "BLOCKED" || v == "STUCK") nb++
-      else if (v == "GO" || v == "POLISH" || v == "ORIGINALITY" || v == "DEMO-VIDEO" || v == "DEMO-GUARD" || v == "JUDGE-ME" || v == "KIT") np++; else next
+      else if (v == "GO" || v == "POLISH" || v == "ORIGINALITY" || v == "DEMO-VIDEO" || v == "DEMO-GUARD" || v == "PULSE" || v == "SHOWCASE" || v == "ADVISE" || v == "JUDGE-ME" || v == "KIT") np++; else next
       out[++n] = $0 }
     END { printf "DIGEST since %s: done %d, claimed %d, released %d, blocked %d, decisions %d%s\n", lab, nx, nc, nr, nb, nd, (np ? ", progress " np : "")
       if (n > 14) printf "(+%d earlier: cat .hackathon/state/LOG.md)\n", n - 14
@@ -1026,7 +1026,7 @@ route(){ # tag each new line: "U " urgent for me, "E " escalate (2nd round trip)
       if (solo != "-" && solo != me) { print "M " line; next }                              # muted: someone else is solo
       if (line ~ /^\|/) { print "F " line; next }
       if (solo == me) { print ((verb == "NOTE" && a2 == me) ? "U " : "F ") line; next }     # solo: only human notes are urgent
-      if (verb == "GO" || verb == "POLISH" || verb == "ORIGINALITY" || verb == "DEMO-VIDEO" || verb == "DEMO-GUARD" || verb == "JUDGE-ME" || verb == "KIT") c = "F"   # progress reports: FYI, whoever they name
+      if (verb == "GO" || verb == "POLISH" || verb == "ORIGINALITY" || verb == "DEMO-VIDEO" || verb == "DEMO-GUARD" || verb == "PULSE" || verb == "SHOWCASE" || verb == "ADVISE" || verb == "JUDGE-ME" || verb == "KIT") c = "F"   # progress reports: FYI, whoever they name
       else if (verb == "ESCALATE") c = (am == "on" && arg == me) ? "U" : "F"               # autonomous asker decides itself
       else if (verb == "ASK" && a2 == me) c = (lg != "off" && index(answered, " " actor " ")) ? "E" : "U"
       else if (verb == "DONE" && index(deps, " " arg " ")) c = "U"
@@ -1740,6 +1740,8 @@ sponsor-check) # a heuristic: is each sponsor's tech (INTAKE.md, else PLAN.md) r
   # the demo path's files: paths named on PLAN.md's Demo path line and the indented or numbered lines under it
   dp=$( [ -f "$pl" ] && tr -d '\r' < "$pl" | awk '/^- *Demo path/ { on = 1; print; next } on && /^- / { on = 0 } on && /^([ \t]+|[0-9]+\.)/ { print }' | grep -oE '[A-Za-z0-9_.@-]*/[A-Za-z0-9_./@-]*|[A-Za-z0-9_-]+\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|vue|svelte|swift|kt)' | sed 's#^\./##; s#/$##' | sort -u)
   code=$(gm ls-files -co --exclude-standard 2>/dev/null | grep -vE '^(\.hackathon|\.design|\.audit|node_modules|\.git)/|/node_modules/' | grep -E '\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|java|kt|swift|rs|php|vue|svelte)$')
+  kitf=$(printf '%s\n' "$code" | grep -E '(^|/)sponsors/[^/]+/')   # hk kit add puts each sponsor's client here: having it is not using it
+  code=$(printf '%s\n' "$code" | grep -vE '(^|/)sponsors/[^/]+/')   # what counts is a route or screen that imports it (the import names the sponsor's folder)
   echo "SPONSOR CHECK (a heuristic: the sponsor's name or SDK in real code lines, not proof the demo needs it):"
   printf '%s\n' "$sp" | while IFS= read -r s; do
     pats=$(printf '%s' "$s" | grep -oE '`[^`]+`' | tr -d '`')
@@ -1756,7 +1758,8 @@ sponsor-check) # a heuristic: is each sponsor's tech (INTAKE.md, else PLAN.md) r
     hits=$( [ -n "$code" ] && cd "$ROOT" && printf '%s\n' "$code" | while IFS= read -r f; do [ -f "$f" ] && awk -v f="$f" -v re="$re" 'tolower($0) ~ re { t = $0; sub(/^[ \t]+/, "", t); if (t ~ /^(\/\/|#|\*|\/\*)/) next; print f ":" FNR; exit }' "$f"; done )
     if [ -z "$hits" ]; then
       dec=$(cd "$ROOT" && gm ls-files -co --exclude-standard 2>/dev/null | grep -vE '^(\.design|\.hackathon|node_modules)/' | grep -E '(^|/)(package\.json|requirements\.txt|pyproject\.toml)$' | while IFS= read -r f; do grep -qiE "$re" "$f" 2>/dev/null && echo "$f"; done | head -n1)
-      echo "MISSING       $name: no call in the code${dec:+ (only declared in $dec)}"; continue; fi
+      kf=$(cd "$ROOT" && printf '%s\n' "$kitf" | while IFS= read -r f; do [ -f "$f" ] && grep -qiE "$re" "$f" 2>/dev/null && { echo "$f"; break; }; done)
+      echo "MISSING       $name: no call in the code${kf:+ (its kit is in $kf, but nothing imports it yet: call it from a demo-path route or screen)}${dec:+ (only declared in $dec)}"; continue; fi
     on=; if [ -n "$dp" ]; then on=$(printf '%s\n' "$hits" | while IFS= read -r h; do f=${h%%:*}
         printf '%s\n' "$dp" | while IFS= read -r p; do case "$f" in ("$p"|"$p"/*|*/"$p") echo "$h"; break;; esac; done; done | head -n1); fi   # (pattern): bash 3.2 misreads a bare ) inside $( )
     if [ -z "$dp" ]; then echo "LOAD-BEARING  $name: called at $(printf '%s' "$hits" | head -n1) (PLAN.md's demo path names no files, so this only shows it is called)"
@@ -1867,7 +1870,12 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
   # plan (what it would do) | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]. Each step fails safe: one line and on.
   NPM=${HK_NPM:-npm}; DS=$ROOT/.design; GD=$H/.hh/go
   sc_named(){ cat "$H/DESIGN.md" "$H/PLAN.md" 2>/dev/null | tr -d '\r`*' | grep -m1 -iE "^[-[:space:]]*$1[[:space:]]*:[[:space:]]*[A-Za-z0-9]" | sed -E "s/^[^:]*:[[:space:]]*//" | awk '{ print tolower($1) }' | tr -cd 'a-z0-9-'; }
-  sc_shells(){ [ -d "$DS" ] || return 0; tmo 30 "$NPM" --prefix "$DS" run -s shells 2>/dev/null | tr -d '\r' | grep -E '^[a-z0-9][a-z0-9-]* +\| '; }
+  sc_shells(){ [ -d "$DS" ] || return 0; local j   # Hack Design's shells: its JSON first (name, use when, screens; theme and baseline kept in .hh/shells.json), else the plain lines
+    j=$(tmo 30 "$NPM" --prefix "$DS" run -s shells -- --json 2>/dev/null | tr -d '\r')
+    case $j in '['*|'{'*) mkdir -p "$H/.hh" 2>/dev/null; printf '%s\n' "$j" > "$H/.hh/shells.json" 2>/dev/null
+      j=$(printf '%s' "$j" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{let a=JSON.parse(s);a=Array.isArray(a)?a:(a.shells||[]);for(const x of a){const n=x.name||x.id;if(!n)continue;const u=x.useWhen||x.use_when||x["use when"]||x.use||"";const sc=Array.isArray(x.screens)?x.screens.join(", "):(x.screens||"");console.log(n+" | "+String(u).replace(/[|\n]/g," ")+" | "+String(sc).replace(/[|\n]/g," "))}}catch(e){}})' 2>/dev/null)
+      [ -n "$j" ] && { printf '%s\n' "$j" | grep -E '^[a-z0-9][a-z0-9-]* +\| '; return 0; };; esac
+    tmo 30 "$NPM" --prefix "$DS" run -s shells 2>/dev/null | tr -d '\r' | grep -E '^[a-z0-9][a-z0-9-]* +\| '; }
   sc_words(){ { grep -m1 -E '^- *One-line pitch' "$H/PLAN.md"; grep -m1 -iE '^- *Demo path' "$H/PLAN.md"; awk '/^## / { t = (tolower($0) ~ /^## *theme/); next } t' "$H/INTAKE.md"; } 2>/dev/null \
       | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4' | grep -vxE 'pitch|line|sentence|most|words|user|pain|product|lets|them|action|demo|path|steps|judge|will|with|that|this|from|their|they|open|into|what' | sort -u; }
   sc_pick(){ # "<shell><TAB><why>": the shell whose name and "use when" share the most words with the idea (the first listed on a tie)
@@ -1912,7 +1920,11 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
       o=$(tmo 300 "$NPM" --prefix "$DS" "$@" 2>&1); rc=$?
       [ $rc = 0 ] || { echo "SCAFFOLD: Hack Design's use --init failed (exit $rc): $(printf '%s' "$o" | tail -n 2 | tr '\n' ' ' | cut -c1-300). Nothing else was done: fix it, or use the stack's own starter (PLAN.md's scaffold command)."; exit 0; }
       mkdir -p "$GD"; echo "${shell:-starter} ${theme:-default}" > "$GD/scaffold-shell"
+      if [ -n "$shell" ] && [ -s "$H/.hh/shells.json" ]; then   # the shell's baseline score, for /hackathon:polish to beat
+        bl=$(node -e 'try{let a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));a=Array.isArray(a)?a:(a.shells||[]);const x=a.find(x=>(x.name||x.id)===process.argv[2]);const b=x&&(typeof x.baseline==="object"?x.baseline.score:x.baseline);if(b!=null)console.log(b)}catch(e){}' "$H/.hh/shells.json" "$shell" 2>/dev/null)
+        [ -n "$bl" ] && { echo "$shell $bl" > "$H/polish-baseline"; echo "BASELINE: $shell scores $bl/100 as shipped (.hackathon/polish-baseline): /hackathon:polish starts from there."; }; fi
       for k in $kits; do l=$(bash "$SELF" kit add "$k" 2>&1 | head -n 3 | tr '\n' ' ' | cut -c1-240); echo "KIT $k: ${l:-added}"; done
+      inited && bash "$SELF" go align 2>/dev/null | head -n 2   # task cards written for another layout get this app's real paths
       echo "SCAFFOLDED: ${shell:-the starter}${theme:+, theme $theme}, on branch $(gm symbolic-ref -q --short HEAD 2>/dev/null || echo '(no git branch)')."
       sm=$DS/shells/$shell/SHELL.md; if [ -n "$shell" ] && [ -f "$sm" ]; then echo "From $shell's SHELL.md, what to replace with this idea's own words and data:"
         tr -d '\r' < "$sm" | awk '/^## / { p = (tolower($0) ~ /data to replace|demo moment|screens/) } p' | head -n 40 | sed 's/^/  /'; fi
@@ -1997,6 +2009,7 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
       esac
       m=$(go_min); mkdir -p "$GD"; echo "$(now) +${m}m: $line" > "$GD/$p"; msg="GO $p done at +${m}m: $line"; echo "$msg"
       if inited; then o=$(bash "$SELF" log "$msg" 2>&1) || echo "$o"; fi   # offline or busy: the board says so itself; the phase is still done here
+      if [ -f "$PLUGIN/bin/ext/pulse" ] && [ -x "$PLUGIN/bin/ext/pulse" ] && [ "$(cfg pulse)" != off ]; then tmo 8 bash "$SELF" pulse --quiet 2>/dev/null | head -n 3; fi   # the team's pulse, when installed
       if [ "$p" = plan ] && inited; then set -- $(go_tasks)
         [ "$2" -gt 0 ] && [ "$1" -lt "$2" ] && echo "WARN: $1 task(s) can start now for $2 teammates: split one (hk add <id> \"files: ...; done: ...\") until everyone has a first task with its own files."; fi
       exit 0 ;;
@@ -2054,6 +2067,8 @@ $tl
 IMPORT_TASKS
         did="$did $nt task(s) on the board,"
       elif [ -n "$tl" ]; then echo "  (no team board in this clone: the plan's tasks are in $e/plans/$id.md; add them with hk add after hk init)"; fi
+      pp=$H/ref/Hack-Ideas/$e/pitches/$id.md   # the plan's pitch pack (the four PITCH.md headings): only when the team has no PITCH.md of its own yet
+      if [ -s "$pp" ] && { [ ! -f "$H/PITCH.md" ] || [ "$(rf "$GD/pitch-from")" = "$id:$(cksum < "$H/PITCH.md" | cut -d' ' -f1)" ]; }; then tr -d '\r' < "$pp" > "$H/PITCH.md"; mkdir -p "$GD"; echo "$id:$(cksum < "$H/PITCH.md" | cut -d' ' -f1)" > "$GD/pitch-from"; did="$did the pitch pack into PITCH.md (adapt it: hk pitch check),"; fi
       qa=$(sec 'q&a'); if [ -n "$qa" ]; then pf=$H/PITCH.md
         if [ ! -f "$pf" ]; then { echo "# Pitch"; echo; echo "## Script"; echo; echo "## Q&A"; printf '%s\n' "$qa"; echo; echo "## Commercial line"; echo; echo "## Backup video shots"; } > "$pf"; did="$did the Q&A into PITCH.md,"
         elif [ -z "$(tr -d '\r' < "$pf" | awk '/^## / { on = ($0 == "## Q&A"); next } on' | sed '/^[[:space:]]*$/d')" ] && grep -q '^## Q&A' "$pf"; then
@@ -2065,6 +2080,31 @@ IMPORT_TASKS
         [ "$2" -gt 0 ] && [ "$1" -gt $(( $2 * 3 )) ] && echo "RE-SIZE: $1 tasks can start now for $2 teammate(s): fine for a bigger team; for this one, cut or merge the ones off the demo path."; fi
       echo "ADAPT IT: the plan was written before the challenge was known. Compare it with .hackathon/INTAKE.md (criteria, load-bearing sponsor tech) and change what differs; never ship it unchanged when the challenge differs. Then hk pitch-check (it must say PITCH OK; fill User, Pain and Action), and say what you changed in 3 lines."
       exit 0 ;;
+    align) # after the scaffold: task cards written for another layout (a ready plan's Next.js app/ paths) get the scaffolded app's real paths
+      inited || { echo "ALIGN: no team board in this clone."; exit 0; }
+      lay=; if [ -d "$ROOT/app" ]; then lay="Next.js (app/)"; elif [ -d "$ROOT/pages" ]; then lay="Next.js (pages/)"; elif [ -d "$ROOT/src" ]; then lay=vite; fi
+      [ "$lay" = vite ] || { echo "ALIGN: the app is ${lay:-not scaffolded yet}: the task cards keep their paths."; exit 0; }
+      prep
+      out=$(awk -F'|' "$AWKLIB"'
+        function mp(p,   q) { q = p
+          if (p ~ /^app\/api\/.*\/route\.[jt]sx?$/) { sub(/^app\/api\//, "src/api/", q); sub(/\/route\./, ".", q) }
+          else if (p ~ /^app\/page\.[jt]sx?$/) q = "src/App.tsx"; else if (p ~ /^app\/layout\.[jt]sx?$/) q = "src/main.tsx"; else if (p == "app/globals.css") q = "src/index.css"
+          else if (p ~ /^app\/.*\/page\.[jt]sx?$/) { sub(/^app\//, "src/pages/", q); sub(/\/page\./, ".", q) }
+          else if (p ~ /^(components|lib|hooks|styles)\//) q = "src/" p
+          return q }
+        hdr() { next }
+        isrow() { id = trim($2); ref = trim($(C["ref"])); st = trim($(C["status"])); ow = trim($(C["owner"])); ids[++n] = id; R[id] = ref; ok[id] = (st == "todo" && (ow == "-" || ow == ""))
+          if (match(ref, /[Ff]iles: *[^;]*/)) { fl = substr(ref, RSTART, RLENGTH); sub(/^[Ff]iles: */, "", fl); k = split(fl, a, / *, */); for (i = 1; i <= k; i++) if (a[i] != "") used[a[i]] = id } }
+        END { for (x = 1; x <= n; x++) { id = ids[x]; ref = R[id]; if (!ok[id] || !match(ref, /[Ff]iles: *[^;]*/)) continue
+            pre = substr(ref, 1, RSTART - 1); fl = substr(ref, RSTART, RLENGTH); post = substr(ref, RSTART + RLENGTH); sub(/^[Ff]iles: */, "", fl); k = split(fl, a, / *, */); nf = ""; ch = 0
+            for (i = 1; i <= k; i++) { if (a[i] == "") continue; q = mp(a[i]); if (q != a[i] && (q in used) && used[q] != id) q = a[i]   # another card already has that path: keep this one as it was
+              if (q != a[i]) { ch = 1; delete used[a[i]]; used[q] = id } nf = nf (nf == "" ? "" : ", ") q }
+            if (ch) print id "\t" pre "files: " nf post } }' "$WT/BOARD.md")
+      [ -n "$out" ] || { unlock "$LOCK"; echo "ALIGN: every task card already fits the scaffolded app (Vite, src/)."; exit 0; }
+      n=0; TAB=$(printf '\t'); while IFS="$TAB" read -r id ref; do [ -n "$id" ] || continue; setcol "$id" ref "$(cell "$ref")"; n=$((n + 1)); done <<ALIGN_END
+$out
+ALIGN_END
+      save "align $n" "ALIGNED $n task card(s) to the scaffolded app (Vite: app/api/x/route.ts -> src/api/x.ts, app/page.tsx -> src/App.tsx, components/ and lib/ under src/); the cards' files stay apart" ;;
     summary) idea=$(cat "$GD/pick" 2>/dev/null); [ -n "$idea" ] || idea=$(go_logged ideas | sed 's/^+[0-9]*m: //; s/^picked //')
       echo "Idea: ${idea:-not picked yet}"; p=$(go_pitch); echo "Pitch: ${p:-not written yet (the One-line pitch in PLAN.md)}"
       who=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" { o = trim($(C["owner"])); if (o == "-" || o == "") o = "unclaimed"; t[o] = t[o] (t[o] == "" ? "" : ",") trim($2); if (!(o in s)) { s[o] = 1; ord[++n] = o } }
@@ -2077,7 +2117,7 @@ IMPORT_TASKS
       r=$(go_why ready); r=${r#+*m: }; case $r in 0\ to\ fix*|"all OK"*) ;; *[1-9]*\ to\ fix*|*FIX*|*RED*|*BILLING*|*RATE\ LIMIT*|*LOGIN*) red="$red; ready: $r";; esac
       a=$(go_ask); [ -n "$a" ] && red="$red; the idea question is still open"
       if [ -n "$red" ]; then echo "RED: ${red#; }"; else echo "RED: nothing"; fi ;;
-    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | event | import <idea id> | summary' ;;
+    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | event | import <idea id> | align | summary' ;;
   esac ;;
 
 ideas) # the team's idea bank (a private repo, via gh) as seed candidates for kickoff's planner; never fails: unreachable = one line.

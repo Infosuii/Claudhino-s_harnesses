@@ -5,6 +5,11 @@ import os
 import urllib.error
 import urllib.request
 
+try:  # DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+    from .replay import demo_urlopen
+except ImportError:
+    from replay import demo_urlopen
+
 
 def create_checkout(success_url: str, email: str = "", product_id: str = "") -> dict:
     key = os.environ.get("CREEM_API_KEY")
@@ -20,7 +25,7 @@ def create_checkout(success_url: str, email: str = "", product_id: str = "") -> 
     req = urllib.request.Request(f"{base}/v1/checkouts", method="POST", data=json.dumps(body).encode(),
                                  headers={"x-api-key": key, "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with demo_urlopen("creem", req, 15) as r:
             data = json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Creem {e.code}: {e.read().decode(errors='replace')[:300]}") from None

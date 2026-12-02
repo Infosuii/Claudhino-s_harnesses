@@ -6,6 +6,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+try:  # DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+    from .replay import demo_urlopen
+except ImportError:
+    from replay import demo_urlopen
+
 
 def speak(text: str, voice_id: str = "") -> bytes:
     key = os.environ.get("ELEVENLABS_API_KEY")
@@ -17,7 +22,7 @@ def speak(text: str, voice_id: str = "") -> bytes:
     req = urllib.request.Request(url, method="POST", data=json.dumps(body).encode(),
                                  headers={"xi-api-key": key, "content-type": "application/json", "accept": "audio/mpeg"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with demo_urlopen("elevenlabs", req, 30) as r:
             return r.read()
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"ElevenLabs {e.code}: {e.read().decode(errors='replace')[:300]}") from None

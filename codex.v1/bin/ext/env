@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# hk env: the project's keys, for the whole team, in one screen. Never prints, logs or sends a value.
+#   hk env           one line per variable the project's sponsors need: SET (where), MISSING (where to get it), ON HOST (Vercel)
+#   hk env example   write or update .env.example (names only) and git-ignore .env* except .env.example
+#   hk env push      print the `vercel env add` commands for what the host lacks (you run them; it asks for each value)
+#   hk env check     run each needed kit's check: "keys: N OK, M FIX"
+# Sponsors come from INTAKE.md's "## Load-bearing sponsor tech", else PLAN.md, else the kits already added (hk kit add).
+# Off switch: hk config set env=off, or HK_OFF_env=1. Always exits 0.
+set -u
+PLUGIN=${HK_PLUGIN:-$(cd "$(dirname "$0")/../.." && pwd -P)}
+KITS=$PLUGIN/kits
+ROOT=${HK_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
+DIR=${HK_DIR:-$ROOT/.hackathon}
+export HK_ROOT=$ROOT HK_DIR=$DIR
+
+if [ "${HK_OFF_env:-}" = 1 ]; then echo "hk env: off (HK_OFF_env=1)"; exit 0; fi
+if [ -n "${HK_BIN:-}" ] && [ "$("$HK_BIN" config get env 2>/dev/null | tail -n 1)" = off ]; then
+  echo "hk env: off for this project (setting env=off)"; exit 0; fi
+[ -x "$PLUGIN/bin/ext/kit" ] || [ -f "$PLUGIN/bin/ext/kit" ] || { echo "hk env: the kits aren't installed (update the plugin: claude plugin update hackathon@claudhino)"; exit 0; }
+
+conf(){ sed -n "s/^$2=//p" "$KITS/$1/kit.conf" 2>/dev/null | head -n 1 | tr -d '\r'; }
+ND=$(HK_OFF_kits= bash "$PLUGIN/bin/ext/kit" _needed 2>/dev/null)
+SRC=$(printf '%s\n' "$ND" | sed -n 's/^SRC //p')
+LIST=$(printf '%s\n' "$ND" | grep -v -e '^SRC ' -e '^-- ' -e '^$')
+NOKIT=$(printf '%s\n' "$ND" | sed -n 's/^-- //p')
+VARS=; for k in $LIST; do for v in $(conf "$k" env); do case " $VARS " in *" $v "*) ;; *) VARS="$VARS $v";; esac; done; done
+OPT=; for k in $LIST; do for v in $(conf "$k" optional); do case " $VARS $OPT " in *" $v "*) ;; *) OPT="$OPT $v";; esac; done; done
+kit_of(){ for k in $LIST; do case " $(conf "$k" env) $(conf "$k" optional) " in *" $1 "*) echo "$k"; return;; esac; done; }
+where(){ # where to get a variable: the link its kit's check uses, else the kit README's Key line
+  k=$(kit_of "$1"); w=$(sed -n "s/^need $1 //p" "$KITS/$k/check.sh" 2>/dev/null | tr -d '"' | head -n 1)
+  printf '%s' "$w" | grep -qE '[a-z0-9-]+\.[a-z]{2,}' || w=
+  [ -n "$w" ] || w=$(tr -d '\r' < "$KITS/$k/README.md" 2>/dev/null | grep -m1 "\`$1\`" | sed -e 's/^[^:]*): *//' -e 's/\. .*//' -e 's/\.$//')
+  printf '%s' "${w:-hk kit show $k}"; }
+has(){ # has NAME -> prints where it is set (never the value), or nothing
+  case $1 in ''|*[!A-Za-z0-9_]*) return 0;; esac
+  [ -n "$(printenv "$1" 2>/dev/null)" ] && { echo "shell"; return 0; }
+  for f in .env.local .env; do [ -f "$ROOT/$f" ] || continue
+    tr -d '\r' < "$ROOT/$f" | grep -E "^(export +)?$1=" | tail -n 1 | grep -qvE "^(export +)?$1=[\"']?[\"']?[[:space:]]*$" && { echo "$f"; return 0; }; done; return 0; }
+HOST=; HOSTNOTE=
+host_vars(){ # the variable names Vercel has for this project (vercel env ls, 8 s); HOSTNOTE says why not
+  if [ ! -f "$ROOT/.vercel/project.json" ]; then HOSTNOTE="not linked to Vercel here (vercel link)"; return 0; fi
+  command -v vercel >/dev/null 2>&1 || { HOSTNOTE="the Vercel CLI isn't installed (npm i -g vercel)"; return 0; }
+  t=$(mktemp 2>/dev/null) || return 0
+  ( cd "$ROOT" && vercel env ls < /dev/null > "$t" 2>&1 ) & p=$!
+  ( sleep 8; kill "$p" 2>/dev/null ) >/dev/null 2>&1 & w=$!
+  wait "$p" 2>/dev/null; st=$?; kill "$w" 2>/dev/null
+  if [ "$st" -ne 0 ]; then HOSTNOTE="vercel env ls didn't answer (8 s, or not logged in: vercel login)"
+  else HOST=" $(grep -oE '^ *[A-Z][A-Z0-9_]+ ' "$t" | tr -d ' ' | paste -sd' ' -) "; fi
+  rm -f "$t"; return 0; }
+on_host(){ case "$HOST" in *" $1 "*) return 0;; esac; return 1; }
+head_line(){
+  if [ -z "$LIST" ] && [ -z "$NOKIT" ]; then echo "hk env: no sponsors yet (INTAKE.md's ## Load-bearing sponsor tech, PLAN.md's Sponsor line, or hk kit add <sponsor>): nothing to check"; exit 0; fi
+  echo "Keys for $(printf '%s' "$LIST" | paste -sd' ' - | sed 's/ /, /g') (from $SRC):"
+  [ -n "$NOKIT" ] && printf '%s\n' "$NOKIT" | sed 's/^/  --       /; s/$/: no kit, so no known variables (hk kit list)/'
+  [ -n "$(printf '%s' "$VARS" | tr -d ' ')" ] || { echo "  (no keys needed)"; exit 0; }; }
+
+cmd=${1:-status}; [ $# -gt 0 ] && shift
+case $cmd in
+status|ls)
+  head_line; host_vars; miss=0
+  for v in $VARS; do s=$(has "$v")
+    if [ -n "$s" ]; then printf '  SET      %-30s %s%s\n' "$v" "($s)" "$(on_host "$v" && echo ', also on Vercel')"
+    elif on_host "$v"; then printf '  ON HOST  %-30s %s\n' "$v" "(Vercel has it; local runs don't: vercel env pull .env.local)"
+    else miss=$((miss + 1)); printf '  MISSING  %-30s get it: %s\n' "$v" "$(where "$v")"; fi; done
+  [ -n "$HOSTNOTE" ] && echo "  (host: $HOSTNOTE)"
+  if [ "$miss" -gt 0 ]; then echo "$miss missing: put each in .env.local (hk env example lists them for the team), then hk env check"
+  else echo "every key is set: hk env check tests that they work"; fi ;;
+
+example)
+  head_line; f=$ROOT/.env.example; new=0; addn=0
+  [ -f "$f" ] || { printf '%s\n' "# Copy to .env.local and fill in (hk env). Names only: never put a real value in this file." > "$f"; new=1; }
+  for v in $VARS; do grep -qE "^#? *$v=" "$f" || { printf '\n# %s: %s\n%s=\n' "$(kit_of "$v")" "$(where "$v")" "$v" >> "$f"; addn=$((addn + 1)); }
+    grep -qE "^$v=[^[:space:]]" "$f" && echo "  WARN .env.example has a value for $v: empty it (this file is committed)"; done
+  for v in $OPT; do grep -qE "^#? *$v=" "$f" || { printf '# %s=   (optional, %s)\n' "$v" "$(kit_of "$v")" >> "$f"; addn=$((addn + 1)); }; done
+  echo "  .env.example: $([ $new = 1 ] && echo created || echo updated), $addn variable(s) added (names only)"
+  g=$ROOT/.gitignore; gi=
+  grep -qxF '.env*' "$g" 2>/dev/null || { printf '.env*\n' >> "$g"; gi=".env*"; }
+  grep -qxF '!.env.example' "$g" 2>/dev/null || { printf '!.env.example\n' >> "$g"; gi="${gi:+$gi and }!.env.example"; }
+  [ -n "$gi" ] && echo "  .gitignore: added $gi (keys stay out of git; the example is shared)" || echo "  .gitignore: .env* is ignored, .env.example is not" ;;
+
+push)
+  head_line; host_vars; n=0
+  [ -n "$HOSTNOTE" ] && echo "  (host: $HOSTNOTE; so this lists every variable)"
+  for v in $VARS; do on_host "$v" && continue; [ $n = 0 ] && echo "Run these (each asks for the value: paste it from .env.local):"
+    echo "  vercel env add $v production"; n=$((n + 1)); done
+  [ $n = 0 ] && echo "Vercel has every key: nothing to push" || echo "then redeploy: vercel --prod" ;;
+
+check)
+  head_line; out=$(HK_OFF_kits= bash "$PLUGIN/bin/ext/kit" check $LIST 2>&1)
+  nok=$(printf '%s\n' "$out" | grep -c '^OK '); nfix=$(printf '%s\n' "$out" | grep -c '^FIX ')
+  printf '%s\n' "$out" | grep '^FIX '
+  echo "keys: $nok OK, $nfix FIX" ;;
+
+help|-h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) echo "hk env: unknown command '$cmd'"; sed -n '3,6p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac
+exit 0

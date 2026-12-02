@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+// hk demo-guard [url]: run it before every rehearsal and before the pitch. Five checks, each PASS or FAIL with the exact fix:
+//   1 app      the URL (argument, else PLAN.md's Live URL, else its local URL) answers in 3 s, and the Demo path's pages load
+//   2 health   GET /api/health is ok (hk kit add health)
+//   3 keys     every key the sponsors need is set (hk env)
+//   4 replay   each sponsor on the demo path has recorded responses (.demo-cache/, from one run with DEMO_RECORD=1)
+//   5 video    the backup video exists and passes its check (hk demo-video)
+// Logs: DEMO-GUARD <PASS|FAIL> <url>: <first failing check or "all clear">. Off: hk config set demo_guard=off, or HK_OFF_demo_guard=1. Exits 0.
+'use strict';
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+const say = (s) => process.stdout.write(s + '\n');
+const PLUGIN = process.env.HK_PLUGIN || path.resolve(__dirname, '..', '..');
+const ROOT = process.env.HK_ROOT || (() => { const r = cp.spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : process.cwd(); })();
+const HKDIR = process.env.HK_DIR || path.join(ROOT, '.hackathon');
+const ENV = Object.assign({}, process.env, { HK_ROOT: ROOT, HK_DIR: HKDIR, HK_PLUGIN: PLUGIN });
+const read = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/\r/g, ''); } catch { return ''; } };
+const sh = (args, ms = 30000) => { const r = cp.spawnSync(args[0], args.slice(1), { cwd: ROOT, env: ENV, encoding: 'utf8', timeout: ms }); return (r.stdout || '') + (r.stderr || ''); };
+const isLocal = (u) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/.test(u);
+
+function planInfo() { // PLAN.md: Live URL, local URL, and the paths named on the Demo path line and the lines under it
+  const plan = read(path.join(HKDIR, 'PLAN.md')), lines = plan.split('\n');
+  const field = (re) => { const l = lines.find((x) => re.test(x)); const m = l && l.match(/(https?:\/\/[^\s)`'"<>]+|localhost:\d+[^\s)`'"<>]*)/); return m ? (m[1].startsWith('http') ? m[1] : 'http://' + m[1]) : ''; };
+  const live = field(/^- *Live URL/i), local = field(/^- *(Dev command|Local URL)/i);
+  const dp = []; let on = false;
+  for (const l of lines) { if (/^- *Demo path/i.test(l)) { on = true; dp.push(l.replace(/^[^:]*:/, '')); continue; }
+    if (on && /^(- |#)/.test(l)) on = false; if (on && /^([ \t]+|\d+\.)/.test(l)) dp.push(l); }
+  const pages = [];
+  for (const l of dp) for (const m of l.matchAll(/(?:^|[\s`("'“])(\/(?!\/)[A-Za-z0-9._~\-/?=&%]*)/g)) {
+    let p = m[1].replace(/[.,;:)]+$/, ''); if (/\.(tsx?|jsx?|py|md|css)$/.test(p) || p === '/api/health') continue;
+    if (!pages.includes(p)) pages.push(p); }
+  for (const l of dp) for (const m of l.matchAll(/https?:\/\/[^\s)`'"<>]+/g)) { try { const u = new URL(m[0]); if (!pages.includes(u.pathname)) pages.push(u.pathname + u.search); } catch {} }
+  return { live, local, pages: pages.slice(0, 8) };
+}
+
+async function get(url, ms) {
+  const t0 = Date.now();
+  try { const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(ms), headers: { 'cache-control': 'no-cache' } });
+    const body = await r.text().catch(() => ''); return { status: r.status, ms: Date.now() - t0, body }; }
+  catch (e) { return { status: 0, ms: Date.now() - t0, err: e && e.name === 'TimeoutError' ? `no answer in ${ms / 1000} s` : String((e && e.cause && e.cause.code) || (e && e.message) || e) }; }
+}
+
+function sponsorsNeeded() { // the kits for the project's sponsors (INTAKE.md, else PLAN.md, else the kits added), with code to replay
+  const out = sh(['bash', path.join(PLUGIN, 'bin', 'ext', 'kit'), '_needed']);
+  return out.split('\n').filter((l) => l && !/^(SRC |-- )/.test(l) && !/^hk kit/.test(l))
+    .filter((k) => /^code=\S/m.test(read(path.join(PLUGIN, 'kits', k, 'kit.conf'))));
+}
+function recorded(k) { // .demo-cache/<k>/*.json in the project, or one folder down (an app in a subfolder)
+  const dirs = [path.join(ROOT, '.demo-cache', k)];
+  try { for (const d of fs.readdirSync(ROOT, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith('.') && d.name !== 'node_modules') dirs.push(path.join(ROOT, d.name, '.demo-cache', k)); } catch {}
+  let n = 0; for (const d of dirs) { try { n += fs.readdirSync(d).filter((f) => f.endsWith('.json')).length; } catch {} } return n;
+}
+
+async function main(argv) {
+  if (process.env.HK_OFF_demo_guard === '1') return say('hk demo-guard: off (HK_OFF_demo_guard=1)');
+  if (process.env.HK_BIN) { const r = cp.spawnSync(process.env.HK_BIN, ['config', 'get', 'demo_guard'], { encoding: 'utf8', timeout: 10000 });
+    if ((r.stdout || '').trim().split('\n').pop() === 'off') return say('hk demo-guard: off for this project (setting demo_guard=off)'); }
+  if (argv[0] === '-h' || argv[0] === '--help') return say(read(__filename).split('\n').slice(1, 9).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  const p = planInfo();
+  let url = argv.find((a) => !a.startsWith('-')) || p.live || p.local || '', from = argv.find((a) => !a.startsWith('-')) ? '' : p.live ? " (PLAN.md's Live URL)" : p.local ? " (PLAN.md's local URL: no Live URL yet)" : '';
+  if (url && !/^https?:\/\//.test(url)) url = (/^(localhost|127\.)/.test(url) ? 'http://' : 'https://') + url;
+  url = url.replace(/\/+$/, '');
+  say(`hk demo-guard ${url || '(no URL)'}${from}`);
+  const res = [];
+  const pass = (name, msg) => { res.push({ name, ok: true }); say(`PASS ${res.length} ${name}: ${msg}`); };
+  const fail = (name, msg, fix) => { res.push({ name, ok: false, msg }); say(`FAIL ${res.length} ${name}: ${msg}`); say(`       fix: ${fix}`); };
+
+  // 1. the app and the demo path's pages
+  let up = false;
+  if (!url) fail('app', 'no URL to check', "pass one (hk demo-guard http://localhost:3000) or fill in PLAN.md's Live URL");
+  else {
+    const r = await get(url, 3000);
+    if (!r.status) fail('app', `${url} ${r.err}`, isLocal(url) ? 'start the app (npm run dev) and run hk demo-guard again' : `check the deploy (vercel ls), or present from localhost with DEMO_REPLAY=1`);
+    else if (r.status >= 400) fail('app', `${url} answered ${r.status}`, 'fix the home page (or pass the URL the demo starts on)');
+    else {
+      up = true; const bad = [], okp = [];
+      for (const pg of p.pages) { const x = await get(url + (pg === '/' ? '' : pg), 8000);
+        if (!x.status || x.status >= 400) bad.push(`${pg} ${x.status || x.err}`); else okp.push(pg); }
+      if (bad.length) fail('app', `demo page ${bad.join(', ')}`, `fix that route, or correct PLAN.md's Demo path (${bad[0].split(' ')[0]})`);
+      else pass('app', `answers in ${r.ms} ms${okp.length ? `; demo pages load: ${okp.join(' ')}` : "; no pages named on PLAN.md's Demo path (write them as /path)"}`);
+    }
+  }
+
+  // 2. /api/health
+  if (!up) fail('health', 'skipped: the app is not answering', 'check 1 first');
+  else {
+    const h = await get(url + '/api/health', 8000); let j = null; try { j = JSON.parse(h.body); } catch {}
+    if (h.status === 404) fail('health', '/api/health is missing', 'hk kit add health (it checks each sponsor you added)');
+    else if (!j || !Array.isArray(j.checks)) fail('health', `/api/health answered ${h.status || h.err}, not {"ok","checks"}`, 'hk kit add health, or return {"ok":bool,"checks":[{"name","ok","ms","detail"}]}');
+    else { const bad = j.checks.filter((c) => !c.ok), via = j.checks.filter((c) => c.ok && /^ok via replay/.test(c.detail || ''));
+      if (!j.ok || bad.length) fail('health', bad.map((c) => `${c.name}: ${c.detail}`).join('; ') || 'ok is false', bad.some((c) => /replay/.test(c.detail)) ? 'run the demo once with DEMO_RECORD=1' : 'hk env check (a new key goes in .env.local, and on the host: hk env push)');
+      else pass('health', `ok (mode ${j.mode || 'live'}; ${j.checks.filter((c) => c.name !== 'app').map((c) => `${c.name} ${c.ms} ms`).join(', ') || 'no sponsors listed'})${via.length ? `; via replay: ${via.map((c) => c.name).join(', ')}` : ''}`); }
+  }
+
+  // 3. keys (hk env)
+  const env = sh(['bash', path.join(PLUGIN, 'bin', 'ext', 'env')], 20000);
+  const missing = [...env.matchAll(/^ {2}MISSING +(\S+)/gm)].map((m) => m[1]), hostOnly = [...env.matchAll(/^ {2}ON HOST +(\S+)/gm)].map((m) => m[1]);
+  const linked = !/\(host: /.test(env), notOnHost = linked ? [...env.matchAll(/^ {2}SET +(\S+).*$/gm)].filter((m) => !/also on Vercel/.test(m[0])).map((m) => m[1]) : [];
+  if (/hk env: off/.test(env)) pass('keys', 'skipped (hk env is off)');
+  else if (/no sponsors yet/.test(env)) pass('keys', 'no sponsor keys needed (no sponsors in INTAKE.md, PLAN.md or hk kit add)');
+  else if (missing.length) fail('keys', `missing: ${missing.join(', ')}`, 'hk env (where to get each), then put it in .env.local');
+  else if (url && isLocal(url) && hostOnly.length) fail('keys', `only on Vercel, not local: ${hostOnly.join(', ')}`, 'vercel env pull .env.local');
+  else if (url && !isLocal(url) && notOnHost.length) fail('keys', `not on Vercel: ${notOnHost.join(', ')}`, 'hk env push (prints the vercel env add commands), then vercel --prod');
+  else pass('keys', `${(env.match(/^ {2}(SET|ON HOST) /gm) || []).length} set${linked ? '' : ' locally (Vercel not linked here: hk env push lists what the host needs)'}`);
+
+  // 4. the replay cache
+  const sp = sponsorsNeeded(), none = sp.filter((k) => !recorded(k));
+  if (!sp.length) pass('replay', 'no sponsor calls on the demo path to record');
+  else if (none.length) fail('replay', `nothing recorded for ${none.join(', ')}`, 'start the app with DEMO_RECORD=1 (DEMO_RECORD=1 npm run dev), click through the demo path once, stop it');
+  else pass('replay', `recorded: ${sp.map((k) => `${k} ${recorded(k)}`).join(', ')} (wifi dies: restart with DEMO_REPLAY=1)`);
+
+  // 5. the backup video
+  const mp4 = path.join(HKDIR, 'demo', 'demo.mp4'), rel = path.relative(ROOT, mp4);
+  if (!fs.existsSync(mp4)) fail('video', `no backup video at ${rel}`, '/hackathon:demo-video (or hk demo-video)');
+  else { const v = sh(['node', path.join(PLUGIN, 'bin', 'ext', 'demo-video'), '_verify', mp4, 'auto'], 60000);
+    if (/CHECK PASS/.test(v)) pass('video', `${rel} passes its check (${(v.match(/duration [\d.]+s/) || ['ok'])[0]})`);
+    else if (/ffprobe/.test(v) || !/(PASS|FAIL) /.test(v)) fail('video', `${rel} exists but couldn't be checked`, 'brew install ffmpeg (ffprobe checks it), then run hk demo-guard again');
+    else fail('video', (v.match(/^FAIL (.*)$/m) || ['', 'its check failed'])[1], 'record it again: hk demo-video'); }
+
+  const first = res.find((r) => !r.ok), ok = !first;
+  const line = `DEMO-GUARD ${ok ? 'PASS' : 'FAIL'} ${url || '(no URL)'}: ${ok ? 'all clear' : `${first.name}: ${first.msg}`}`;
+  say(line);
+  say(ok ? 'Safe to present. If the wifi dies mid-pitch: restart the app with DEMO_REPLAY=1 npm run dev, or play the backup video.'
+    : `Not safe yet: fix the FAIL lines above, then hk demo-guard again. Plan B now: ${fs.existsSync(mp4) ? `the backup video (${rel})` : 'record the backup video (hk demo-video)'}.`);
+  if (process.env.HK_BIN) cp.spawnSync(process.env.HK_BIN, ['log', line.slice(0, 300)], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+}
+
+if (require.main === module) {
+  const guard = setTimeout(() => { say('hk demo-guard: stopped after 2 minutes (something hung): run it again'); process.exit(0); }, 120000); guard.unref();
+  main(process.argv.slice(2)).catch((e) => say(`hk demo-guard: ${String(e && e.message || e).split('\n')[0]}`)).finally(() => process.exit(0));
+}

@@ -16,12 +16,22 @@ Checked 2026-12-01 against the official docs (docs.verda.com). Inference is in *
 - No free tier: pay per token from the project balance. Enabling a model needs at least $1 of balance, the minimum top-up is $20, and inference pauses when the balance runs low. Ask the sponsor for a credit coupon (Billing & settings).
 - Tier 1: 60 requests a minute and 3M tokens a minute per model. 429 means `rate_limit_exceeded`. Failed requests aren't charged.
 
-## Quickest load-bearing use
-Run the product's main model call on Verda (`askVerda()`) and say so in the pitch: "open model, hosted in the EU, no data retention". The judges see the sovereignty or privacy story the idea depends on, not just another chat call.
+## Load-bearing in 60 seconds
+**The one feature: an open model hosted in the EU, with no data retention.** Run the product's main model call on Verda (`askVerda()`).
+- 0-20 s: the user's sensitive input (health, legal, finance) goes in.
+- 20-45 s: the answer comes back, with "open model (kimi-k3-1-pro) on Verda, EU" on the screen.
+- 45-60 s: the pitch line: "your data never leaves the EU and isn't kept", the sovereignty or privacy story the idea depends on.
+Another chat call with no reason to be on Verda is not load-bearing.
 
 ## Add it
 `hk kit add verda` copies `client.ts` (`askVerda(prompt)`) and, in a Next.js app, `app/api/verda/route.ts`.
 Smoke test the key: `hk kit check verda` (lists models: free). The snippets use fetch and the standard library, so nothing to install. To use the OpenAI SDK instead (`npm i openai` / `pip install openai`), set its base URL to `https://inference.verda.com/v1`.
+
+## Demo insurance (record, then replay)
+- `DEMO_RECORD=1 npm run dev` (or `python app.py`), then click through the demo once: each Verda response is saved to `.demo-cache/verda/` (never a key or header; git-ignored).
+- `DEMO_REPLAY=1 npm run dev`: the same answers come back with their recorded delay and the network is never touched. Venue wifi down or key dead, the demo looks the same.
+- A prompt that wasn't recorded gets the newest recording of the same call; nothing recorded at all is one clear error.
+- Off by default. `hk demo-guard` checks the recordings exist before the pitch.
 
 ## Gotchas
 1. Kimi reasons at full effort by default, which is slow for a live demo. The snippet sends `reasoning_effort: "none"`; remove it for hard problems.
