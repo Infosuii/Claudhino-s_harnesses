@@ -2,7 +2,7 @@
 # rehearse.sh - the whole event day in under a minute (hk rehearse [--hours N] [--quick] [--keep]).
 # In a temp folder, with stub agents (the files and board lines an agent would write) and no network, it runs the real engine through an
 # N-hour event (default 8, profile qualifier) and again through a 3-day event (profile sprint): setup, intake, the idea bank (reachable
-# and not), the five go phases, two teammates claiming separate tasks, the clock passing the feature stop, the claim it refuses, the demo
+# and not), the six go phases, two teammates claiming separate tasks, the clock passing the feature stop, the claim it refuses, the demo
 # going green, recorded and rehearsed, judge-me, sponsor-check, team-check, the hooks, the extension seam, and each teammate extension
 # that is installed with its switch off. One PASS or FAIL line per step; exit 1 on any FAIL. It never touches the project it is run from.
 set -u
@@ -37,6 +37,14 @@ printf '# Ranking\n\n| Rank | ID | Idea | Overall |\n|---|---|---|---|\n| 1 | R1
 printf '# R1-01 Night Train\nStudents book the cheap night train in one message.\n' > "$R/bank/General/top/R1-01-night-train.md"
 printf '# R2-01 Lost Luggage\nAirlines trace a suitcase.\n' > "$R/bank/General/top/R2-01-lost-luggage.md"
 printf '# Patterns\nWinners solve one pain for one user.\n' > "$R/bank/Past-Winners/PATTERNS.md"
+# npm, stubbed: a Hack Design with two shells whose use --init writes a small app
+cat > "$R/npm-stub" <<'NPMSTUB'
+#!/usr/bin/env bash
+[ "$1" = --prefix ] || exit 9; shift 2; [ "$1" = run ] || exit 0; shift; [ "$1" = -s ] && shift; s=$1; shift; [ "${1:-}" = -- ] && shift
+case $s in shells) echo "agent-console | an agent that books and plans for students in one message | chat, plan"; echo "fintech-flow | payments and invoices | ledger";;
+  use) root=$1; mkdir -p "$root/app"; printf '{"name":"shell","scripts":{"dev":"next dev"}}\n' > "$root/package.json"; echo 'export default function Page() { return "Acme" }' > "$root/app/page.js";; *) exit 3;; esac
+NPMSTUB
+chmod +x "$R/npm-stub"
 
 pass=0; fail=0; TAG=; T0=$(date +%s)
 P(){ pass=$((pass + 1)); printf 'PASS  %-3s %s\n' "$TAG" "$1"; }
@@ -86,12 +94,19 @@ flow(){ # $1 hours, $2 profile, $3 tag
   has "go: design isn't done before the lock" "$(hk "$B" go done design "calm")" "isn't LOCKED"
   printf '# Design\nStatus: LOCKED\nDirection: calm, one accent\n' > "$B/.hackathon/DESIGN.md"; cp "$B/.hackathon/DESIGN.md" "$A/.hackathon/"
   has "go: design done once DESIGN.md is LOCKED" "$(hk "$B" go done design "calm, UI owner @ben")" "GO design done at +"
+  # --- go: scaffold (Hack Design and the deploy, stubbed): a shell picked from the idea, on its own branch, the URL into PLAN.md
+  mkdir -p "$B/.design/shells/agent-console"; printf '# agent-console\n\n## Data to replace\n- the product name\n' > "$B/.design/shells/agent-console/SHELL.md"
+  o=$(cd "$B" && HK_NPM="$R/npm-stub" bash "$HK" scaffold plan 2>&1); has "scaffold: a shell is picked from the idea, and it says why" "$o" "SCAFFOLD shell: agent-console (picked: its use-when matches"
+  o=$(cd "$B" && HK_NPM="$R/npm-stub" bash "$HK" scaffold init 2>&1); has "scaffold: the shell lands on branch t1-skeleton" "$o" "SCAFFOLDED: agent-console, on branch t1-skeleton"
+  has "scaffold: a second run won't overwrite the app" "$(cd "$B" && HK_NPM="$R/npm-stub" bash "$HK" scaffold init 2>&1)" "refused: the project already has app files"
+  o=$(cd "$B" && HK_DEPLOY_CMD="echo Production: https://rehearsal.example.app" bash "$HK" scaffold ship 2>&1); has "scaffold: shipped, the URL is in PLAN.md and the GO line is logged" "$o$(grep 'Live URL' "$B/.hackathon/PLAN.md")" "- Live URL: https://rehearsal.example.app"
+  (cd "$B" && git switch -q main 2>/dev/null && git merge -q --no-edit t1-skeleton >/dev/null 2>&1); cp "$B/.hackathon/PLAN.md" "$A/.hackathon/PLAN.md"
   n=$(date +%s); o=$(cd "$A" && HK_GH="$R/gh-ok/gh" bash "$HK" team-check 2>&1; echo "rc=$?"); n=$(( $(date +%s) - n ))
   has "team-check: one OK or FIX line per check" "$o" "OK   git:"; has "team-check: never fails the session" "$o" "rc=0"
   [ "$n" -lt 30 ] && P "team-check: under 30 s (${n}s)" || F "team-check: under 30 s" "${n}s"
   has "go: ready done" "$(hk "$A" go done ready "$(printf '%s\n' "$o" | grep -c '^FIX') to fix")" "GO ready done at +"
-  hk "$A" sync >/dev/null; has "go: all five phases done; a re-run skips them" "$(hk "$A" go)" "all five phases are done"
-  is "go: five GO lines on the board" "$(blog | grep -cE ' GO (intake|ideas|plan|design|ready) done at \+[0-9]+m: ')" 5
+  hk "$A" sync >/dev/null; has "go: all six phases done; a re-run skips them" "$(hk "$A" go)" "all six phases are done"
+  is "go: six GO lines on the board" "$(blog | grep -cE ' GO (intake|ideas|plan|design|scaffold|ready) done at \+[0-9]+m: ')" 6
   is "go: the summary is six lines" "$(hk "$A" go summary | wc -l | tr -d ' ')" 6
   # --- hooks: what every session, prompt and tool call runs must never fail
   rc=0; for h in session-start prompt posttool peek; do (cd "$A" && printf '{"tool_name":"Bash","hook_event_name":"x"}' | bash "$HK" $h >/dev/null 2>&1) || rc=$?; done
