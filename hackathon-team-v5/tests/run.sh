@@ -2821,7 +2821,7 @@ sm(){ (cd "$T/ma" && HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk smoke "$@" 2
 has "no steps file: one line, exit 0" "$(sm)" "SMOKE: no steps file"; hasnt "...and nothing is logged" "$(git -C "$T/core11.git" show hackathon-state:LOG.md)" "DEMO"
 printf '## Plan\n- One-line pitch: x\n- Demo path (3-5 steps a judge will see): 1. open the chat 2. type one message, the plan comes from /api/health 3. the ticket appears\n- Live URL: %s\n' "$SMU" > "$MA/PLAN.md"
 o=$(hk ma smoke init); has "hk smoke init writes the steps file from the demo path" "$o" "wrote .hackathon/demo-steps.md (3 steps"
-s=$(cat "$MA/demo-steps.md"); has "...it starts at the Live URL" "$s" "goto $SMU"; has "...one say line per step" "$s" 'say "type one message, the plan comes from /api/health"'; has "...and the demo's API" "$s" "> api GET /api/health"
+s=$(cat "$MA/demo-steps.md"); has "...it starts at the Live URL" "$s" "goto $SMU"; has "...one say line per step" "$s" 'say "type one message, the plan comes from /api/health."'; has "...and the demo's API" "$s" "> api GET /api/health"
 has "...a second init leaves it alone" "$(hk ma smoke init)" "already there"
 o=$(sm --no-browser); has "green: every goto answers" "$o" "PASS  step 4 goto $SMU"; has "...and the API" "$o" "PASS  api GET /api/health (HTTP 200"; has "...one verdict line" "$o" "SMOKE GREEN $SMU (1 page(s), 1 API call(s)"; has "...exit 0" "$o" "rc=0"
 has "...DEMO GREEN is logged by itself" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 2)" "DEMO GREEN $SMU"
@@ -2901,7 +2901,7 @@ has "the same version from another install is fine" "$(cd "$T/pa2" && PATH="$T/o
 printf '## Plan\n- One-line pitch: x\n- Demo path: 1. Two VMs side by side 2. Press Replay 3. A judge presses Stop 4. The judge types an odd input\n- shell: ops-dashboard\n' > "$T/pa2/.hackathon/PLAN.md"
 o=$(cd "$T/pa2" && HK_NPM=/nonexistent bash .hackathon/bin/hk scaffold plan 2>&1); has "scaffold plan before Hack Design is cloned doesn't claim there are no shells" "$o" "Hack Design isn't cloned here yet"; hasnt "..." "$o" "has no shells"
 has "...and keeps the shell the plan names" "$o" "SCAFFOLD shell: ops-dashboard"
-rm -f "$T/pa2/.hackathon/demo-steps.md"; hk pa2 smoke init >/dev/null; s=$(cat "$T/pa2/.hackathon/demo-steps.md"); has "smoke init: a step's number is not left in its caption" "$s" 'say "The judge types an odd input"'; eq "...one say line per step" "$(printf '%s\n' "$s" | grep -c '^say')" 4
+rm -f "$T/pa2/.hackathon/demo-steps.md"; hk pa2 smoke init >/dev/null; s=$(cat "$T/pa2/.hackathon/demo-steps.md"); has "smoke init: a step's number is not left in its caption" "$s" 'say "The judge types an odd input."'; eq "...one say line per step" "$(printf '%s\n' "$s" | grep -c '^say')" 4
 has "hk cmd prints a command's steps from this plugin version" "$(hk pa2 cmd kickoff | head -n 3)" "description:"; has "...an unknown one lists what there is" "$(hk pa2 cmd nope)" "no command 'nope'"
 has "/hackathon:go points at hk cmd, and skips the wait when the pick is given" "$(cat "$HARN/commands/go.md")" "hk cmd <name>"
 node "$T/smoke-srv.js" > "$T/smoke2.port" 2>/dev/null & SM2=$!; i=0; while [ ! -s "$T/smoke2.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
