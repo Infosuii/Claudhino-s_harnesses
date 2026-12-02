@@ -23,10 +23,16 @@
 #                file), DECORATIVE (called elsewhere) or MISSING; .design/ and .hackathon/ are never scanned)
 #              go [status] | done <phase> "<line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | summary   (/hackathon:go's state: the five
 #                phases intake, ideas, plan, design, ready as done/NEXT/todo; done logs "GO <phase> done at +<m>m: <line>" and re-asks the phase's
-#                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines)
+#                gate; ask/pick/wait: the one question, with #1 taken after 10 minutes without an answer; summary: six lines;
+#                event: the idea bank's folder for this event (ready plans, JUDGES.md, CHALLENGES.md); import <id>: a ready plan's pitch,
+#                demo path, tasks (through hk add) and Q&A into PLAN.md, the board and PITCH.md, to be adapted to the real challenge)
 #              pitch slot | template | check | time [minutes]   (the pitch kit, .hackathon/PITCH.md: the demo slot from PLAN.md (default 3 + 1);
 #                check: exactly ## Script, ## Q&A, ## Commercial line, ## Backup video shots, the script inside the slot, 10 questions, 5-8 shots;
 #                time: a countdown with halfway and 30-second warnings that ends with hk demo rehearsed)
+#              scaffold plan | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]   (/hackathon:scaffold: a Hack Design
+#                shell (named in DESIGN.md or PLAN.md, else picked from the idea; none: the starter) into an empty project on branch t1-skeleton,
+#                hk kit add for each load-bearing sponsor; ship: commit, deploy when hk preflight deploy says OK (HK_DEPLOY_CMD: your own), the URL
+#                into PLAN.md's Live URL, and the GO scaffold line. Never overwrites an app without --force)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -79,7 +85,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.12.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.12.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -1857,9 +1863,84 @@ TPL
     *) die "usage: hk intake template | check" ;;
   esac ;;
 
+scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking skeleton on its own branch, deployed when this machine can.
+  # plan (what it would do) | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]. Each step fails safe: one line and on.
+  NPM=${HK_NPM:-npm}; DS=$ROOT/.design; GD=$H/.hh/go
+  sc_named(){ cat "$H/DESIGN.md" "$H/PLAN.md" 2>/dev/null | tr -d '\r`*' | grep -m1 -iE "^[-[:space:]]*$1[[:space:]]*:[[:space:]]*[A-Za-z0-9]" | sed -E "s/^[^:]*:[[:space:]]*//" | awk '{ print tolower($1) }' | tr -cd 'a-z0-9-'; }
+  sc_shells(){ [ -d "$DS" ] || return 0; tmo 30 "$NPM" --prefix "$DS" run -s shells 2>/dev/null | tr -d '\r' | grep -E '^[a-z0-9][a-z0-9-]* +\| '; }
+  sc_words(){ { grep -m1 -E '^- *One-line pitch' "$H/PLAN.md"; grep -m1 -iE '^- *Demo path' "$H/PLAN.md"; awk '/^## / { t = (tolower($0) ~ /^## *theme/); next } t' "$H/INTAKE.md"; } 2>/dev/null \
+      | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4' | grep -vxE 'pitch|line|sentence|most|words|user|pain|product|lets|them|action|demo|path|steps|judge|will|with|that|this|from|their|they|open|into|what' | sort -u; }
+  sc_pick(){ # "<shell><TAB><why>": the shell whose name and "use when" share the most words with the idea (the first listed on a tie)
+    local w; w=$(sc_words | tr '\n' ' ')
+    printf '%s\n' "$1" | awk -F' *\\| *' -v words="$w" 'BEGIN { n = split(words, W, " ") }
+      { t = " " tolower($1 " " $2) " "; gsub(/[^a-z0-9]+/, " ", t); c = 0; m = ""; for (i = 1; i <= n; i++) { a = W[i]; s = a; sub(/s$/, "", s); if (index(t, " " a " ") || index(t, " " s " ") || index(t, " " a "s ")) { c++; m = m (m == "" ? "" : ", ") a } }
+        if (c > best || NR == 1) { best = c; name = $1; why = m } }
+      END { if (name != "") printf "%s\t%s\n", name, (best > 0 ? "its use-when matches " why : "nothing matched the idea, so the first one listed") }'; }
+  sc_sponsors(){ # the load-bearing sponsors (INTAKE.md, else PLAN.md), one per line
+    local sp=; [ -f "$H/INTAKE.md" ] && sp=$(tr -d '\r' < "$H/INTAKE.md" | awk '/^## / { s = (tolower($0) ~ /load-bearing sponsor/); next } s && /^- / { l = substr($0, 3); i = index(l, ":"); if (i) l = substr(l, 1, i - 1); print l }')
+    [ -n "$sp" ] || sp=$(grep -m1 -iE '^- *Sponsor' "$H/PLAN.md" 2>/dev/null | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//' | sed -E 's/ and /,/g; s/[;\/+]/,/g' | tr ',' '\n')
+    printf '%s\n' "$sp" | sed 's/([^)]*)//g; s/`[^`]*`//g; s/^ *//; s/ *$//' | grep -v '^$' | grep -viE '^(none|n/a|-|<[^>]*>)$'; }
+  sc_kits(){ # the kits that match those sponsors (hk kit, when it is installed and on)
+    [ -f "$PLUGIN/bin/ext/kit" ] && [ -x "$PLUGIN/bin/ext/kit" ] && [ "$(cfg kits)" != off ] && [ -d "$PLUGIN/kits" ] || return 0
+    local k s; sc_sponsors | tr 'A-Z' 'a-z' | while IFS= read -r s; do for k in "$PLUGIN"/kits/*/; do k=${k%/}; k=${k##*/}; [ -f "$PLUGIN/kits/$k/kit.conf" ] || continue
+        case " $(printf '%s' "$s" | tr -c 'a-z0-9' ' ') " in *" ${k%%-*} "*) echo "$k";; esac; done; done | sort -u; }
+  sc_notempty(){ # files that say an app is already here (the harness's own files, docs and dotfiles don't count)
+    gm ls-files -co --exclude-standard 2>/dev/null | grep -vE '^(\.hackathon/|\.githooks/|\.claude/|\.devin/|\.codex/|\.design/|\.audit/|\.github/|\.vscode/|\.gitignore$|\.gitattributes$|\.mcp\.json$|\.env|README|LICENSE|CLAUDE\.md$|AGENTS\.md$)' | grep -viE '\.md$' | head -n 5; }
+  sub=${1:-plan}; [ $# -gt 0 ] && shift
+  case $sub in
+    plan|init) force=; shell=; theme=; dark=
+      while [ $# -gt 0 ]; do case $1 in --force) force=1;; --dark) dark=--dark;; --shell) shell=${2:-}; [ $# -gt 1 ] && shift;; --theme) theme=${2:-}; [ $# -gt 1 ] && shift;; *) die "usage: hk scaffold plan | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]";; esac; shift; done
+      case "$shell$theme" in *[!a-z0-9-]*) die "hk scaffold: a shell or theme name is lowercase letters, digits and -";; esac
+      if [ "$sub" = init ] && [ ! -d "$DS" ]; then   # set Hack Design up as the builder does; private or offline: say so and stop here, nothing is half-made
+        ghc=${HK_GH:-gh}; command -v "$ghc" >/dev/null 2>&1 && tmo 60 "$ghc" repo clone CriticalRegion/Hack-Design "$DS" -- --depth 1 -q >/dev/null 2>&1 && tmo 240 "$NPM" --prefix "$DS" ci >/dev/null 2>&1 \
+          || { rm -rf "$DS.tmp"; echo "SCAFFOLD: Hack Design isn't here and couldn't be set up (gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci). Nothing was scaffolded: build from DESIGN.md's tokens with the stack's own starter (PLAN.md's scaffold command)."; exit 0; }; fi
+      list=$(sc_shells); why=
+      if [ -n "$shell" ]; then why="given"; elif s=$(sc_named shell) && [ -n "$s" ]; then shell=$s; why="named in DESIGN.md or PLAN.md"; fi
+      if [ -z "$list" ]; then [ -n "$shell" ] && echo "SCAFFOLD: this Hack Design has no shells (npm --prefix .design run shells prints none), so '$shell' can't be used: the starter instead."; shell=; why="no shells in this Hack Design: its starter (use --init)"
+      elif [ -n "$shell" ] && ! printf '%s\n' "$list" | grep -q "^$shell "; then echo "SCAFFOLD: no shell '$shell' (there are: $(printf '%s\n' "$list" | awk '{ print $1 }' | tr '\n' ' ' | sed 's/ $//')). Picking one from the idea."; shell=; fi
+      if [ -n "$list" ] && [ -z "$shell" ]; then TAB=$(printf '\t'); p=$(sc_pick "$list"); shell=${p%%"$TAB"*}; why="picked: ${p#*"$TAB"}"; fi
+      [ -n "$theme" ] || theme=$(sc_named theme); kits=$(sc_kits | tr '\n' ' '); ne=$(sc_notempty)
+      echo "SCAFFOLD shell: ${shell:-the starter} ($why)"; echo "SCAFFOLD theme: ${theme:-none named (the default of the shell; the tokens come from DESIGN.md)}"
+      echo "SCAFFOLD kits: ${kits:-none (no kit matches the load-bearing sponsors, or hk kit is not installed)}"
+      if [ -n "$ne" ]; then echo "SCAFFOLD project: NOT EMPTY ($(printf '%s' "$ne" | tr '\n' ' ' | sed 's/ $//')$([ "$(printf '%s\n' "$ne" | wc -l | tr -d ' ')" -ge 5 ] && echo ' ...')). It won't be overwritten: hk scaffold init --force only if the human says so."
+      else echo "SCAFFOLD project: empty (safe to scaffold)"; fi
+      [ "$sub" = plan ] && exit 0
+      [ -z "$ne" ] || [ -n "$force" ] || die "SCAFFOLD: refused: the project already has app files and nothing is overwritten without the human's say-so (then: hk scaffold init --force)."
+      if gm rev-parse -q --verify HEAD >/dev/null 2>&1; then cur=$(gm symbolic-ref -q --short HEAD 2>/dev/null)
+        [ "$cur" = t1-skeleton ] || gm switch -q -c t1-skeleton 2>/dev/null || gm switch -q t1-skeleton 2>/dev/null || echo "SCAFFOLD: couldn't switch to branch t1-skeleton (uncommitted changes?); staying on ${cur:-this branch}."; fi
+      set -- run -s use -- "$ROOT" --init; [ -n "$shell" ] && set -- "$@" --shell "$shell"; [ -n "$theme" ] && set -- "$@" --theme "$theme"; [ -n "$dark" ] && set -- "$@" --dark
+      o=$(tmo 300 "$NPM" --prefix "$DS" "$@" 2>&1); rc=$?
+      [ $rc = 0 ] || { echo "SCAFFOLD: Hack Design's use --init failed (exit $rc): $(printf '%s' "$o" | tail -n 2 | tr '\n' ' ' | cut -c1-300). Nothing else was done: fix it, or use the stack's own starter (PLAN.md's scaffold command)."; exit 0; }
+      mkdir -p "$GD"; echo "${shell:-starter} ${theme:-default}" > "$GD/scaffold-shell"
+      for k in $kits; do l=$(bash "$SELF" kit add "$k" 2>&1 | head -n 3 | tr '\n' ' ' | cut -c1-240); echo "KIT $k: ${l:-added}"; done
+      echo "SCAFFOLDED: ${shell:-the starter}${theme:+, theme $theme}, on branch $(gm symbolic-ref -q --short HEAD 2>/dev/null || echo '(no git branch)')."
+      sm=$DS/shells/$shell/SHELL.md; if [ -n "$shell" ] && [ -f "$sm" ]; then echo "From $shell's SHELL.md, what to replace with this idea's own words and data:"
+        tr -d '\r' < "$sm" | awk '/^## / { p = (tolower($0) ~ /data to replace|demo moment|screens/) } p' | head -n 40 | sed 's/^/  /'; fi
+      echo "NEXT: replace the shell's product name and copy with PLAN.md's one-line pitch and the demo path's own wording (no fake names left), run it once, then hk scaffold ship." ;;
+    ship) nodep=; [ "${1:-}" = --no-deploy ] && nodep=1
+      sh=$(rf "$GD/scaffold-shell"); sh=${sh%% *}; [ -n "$sh" ] || sh=skeleton; url=
+      if gm rev-parse --git-dir >/dev/null 2>&1; then gm add -A >/dev/null 2>&1
+        if gm diff --cached --quiet 2>/dev/null; then echo "SCAFFOLD: nothing new to commit."; else gm commit -q -m "skeleton: $sh, from the plan's pitch and demo path" >/dev/null 2>&1 && echo "SCAFFOLD: committed on $(gm symbolic-ref -q --short HEAD 2>/dev/null)." || echo "SCAFFOLD: the commit failed (git commit by hand; a pre-commit check?)."; fi; fi
+      if [ -n "$nodep" ]; then echo "SCAFFOLD: not deployed (--no-deploy)."
+      else pd=$(bash "$SELF" preflight deploy 2>&1 | head -n 1); dc=${HK_DEPLOY_CMD:-}
+        case $pd in "DEPLOY OK"*) [ -n "$dc" ] || dc="vercel --prod --yes";; esac
+        if [ -n "$dc" ]; then echo "SCAFFOLD: deploying ($dc; up to 5 minutes)..."; o=$(cd "$ROOT" && tmo 300 sh -c "$dc" 2>&1); rc=$?
+          url=$(printf '%s\n' "$o" | grep -oE 'https://[A-Za-z0-9./_~%-]+' | grep -v 'vercel\.com/' | tail -n 1)
+          if [ $rc != 0 ] || [ -z "$url" ]; then echo "SCAFFOLD: the deploy didn't give a URL (exit $rc): $(printf '%s' "$o" | tail -n 2 | tr '\n' ' ' | cut -c1-240). Fix it and run hk scaffold ship again; the app runs locally meanwhile."; url=; fi
+        else echo "SCAFFOLD: not deployed: $pd"; fi; fi
+      if [ -n "$url" ] && [ -f "$H/PLAN.md" ]; then no_secret "$url"
+        if grep -qE '^- *Live URL' "$H/PLAN.md"; then awk -v u="$url" '!d && /^- *Live URL/ { sub(/:.*/, ": " u); d = 1 } { print }' "$H/PLAN.md" > "$H/PLAN.md.tmp" && mv "$H/PLAN.md.tmp" "$H/PLAN.md"; else echo "- Live URL: $url" >> "$H/PLAN.md"; fi
+        echo "SCAFFOLD: live at $url (written to PLAN.md's Live URL)."; fi
+      [ -n "$url" ] || echo "SCAFFOLD: local only for now: run it with the dev command (npm install && npm run dev) and deploy when the FIX above is done."
+      bash "$SELF" go done scaffold "$sh, ${url:-local only (not deployed yet)}"
+      [ -f "$PLUGIN/commands/polish.md" ] && [ "$(cfg polish)" != off ] && echo "NEXT: /hackathon:polish fast (one bounded round on the new skeleton)."
+      exit 0 ;;
+    *) die "usage: hk scaffold plan | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]" ;;
+  esac ;;
+
 go) # the fast lane (/hackathon:go): from the pasted challenge to everyone building. hk keeps the phase state and the GO lines; the
   # command does the work. Phases done (their file, a GO line on the board, or this clone's marker) are skipped; nothing here blocks.
-  GD=$H/.hh/go; PH="intake ideas plan design ready"; GW=${HK_GO_PICK_WAIT:-600}; case $GW in ''|*[!0-9]*) GW=600;; esac
+  GD=$H/.hh/go; PH="intake ideas plan design scaffold ready"; GW=${HK_GO_PICK_WAIT:-600}; case $GW in ''|*[!0-9]*) GW=600;; esac
   go_min(){ local s; s=$(clock_min "$H/start")   # minutes since the event started (.hackathon/start), else since the first hk go in this clone
     case $s in ''|bad) mkdir -p "$GD"; [ -s "$GD/t0" ] || now > "$GD/t0"; s=$(rf "$GD/t0" 0); case $s in ''|*[!0-9]*) s=$(now);; esac; echo $(( ($(now) - s) / 60 ));;
       *) s=$(( -s )); [ "$s" -lt 0 ] && s=0; echo "$s";; esac; }
@@ -1878,6 +1959,16 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
     local st tm; st=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { id = trim($2); s[id] = trim($(C["status"])); d[id] = ("deps" in C) ? trim($(C["deps"])) : "-"; o[++n] = id }
       END { for (i = 1; i <= n; i++) { id = o[i]; if (s[id] == "done") continue; ok = 1; k = split(d[id], a, ","); for (j = 1; j <= k; j++) { x = a[j]; gsub(/ /, "", x); if (x != "" && x != "-" && s[x] != "done") ok = 0 } c += ok } print c + 0 }' "$WT/BOARD.md" 2>/dev/null)
     tm=$(grep -c '^| @' "$WT/SEEN.md" 2>/dev/null); case $(mode_get orch 2>/dev/null) in @?*) [ "${tm:-0}" -gt 1 ] && tm=$((tm - 1));; esac; echo "${st:-0} ${tm:-0}"; }
+  go_event(){ # the bank's folder for this event (Events/<slug>): the one whose name shares the most words with the event's name
+    # (INTAKE.md's title, PLAN.md's Name line); none shares a word: the newest folder; no folders: nothing
+    local b=$H/ref/Hack-Ideas w d best= bc=0 c n
+    [ -d "$b/Events" ] || return 0
+    w=$( { sed -n '1s/^# *\(Intake:\)\{0,1\}//p' "$H/INTAKE.md"; grep -m1 -iE '^- *Name' "$H/PLAN.md" | sed 's/^[^:]*://'; } 2>/dev/null | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 3' | sort -u)
+    for d in "$b"/Events/*/; do [ -d "$d" ] || continue; d=${d%/}; n=${d##*/}; c=0
+      for x in $w; do case "-$(printf '%s' "$n" | tr 'A-Z' 'a-z')-" in *"-$x-"*) c=$((c + 1));; esac; done
+      [ "$c" -gt "$bc" ] && { bc=$c; best=$n; }; done
+    [ -n "$best" ] || best=$(ls -t "$b/Events" 2>/dev/null | while IFS= read -r n; do [ -d "$b/Events/$n" ] && { echo "$n"; break; }; done)
+    [ -n "$best" ] && echo "Events/$best"; return 0; }
   go_ask(){ # the question that is still open: "<seconds left> <the #1 idea>", or nothing
     local a t; [ -s "$GD/pick" ] && return 0; a=$(rf "$GD/ask"); [ -n "$a" ] || return 0; t=${a%% *}; case $t in ''|*[!0-9]*) return 0;; esac; echo "$(( t + GW - $(now) )) ${a#* }"; }
   sub=${1:-status}; [ $# -gt 0 ] && shift
@@ -1887,18 +1978,21 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
         if [ -n "$w" ]; then printf '  %-7s done  %s\n' "$p" "$w"; elif [ -z "$nx" ]; then nx=$p; printf '  %-7s NEXT\n' "$p"; else printf '  %-7s todo\n' "$p"; fi; done
       ex=; for x in originality kit demo-video ${HK_EXTRAS_ALSO:-}; do k=$x; [ $x = kit ] && k=kits; [ $x = demo-video ] && k=demo_video   # HK_EXTRAS_ALSO: more names to report (tests)
         if [ -f "$PLUGIN/bin/ext/$x" ] && [ -x "$PLUGIN/bin/ext/$x" ] && [ "$(cfg "$k")" != off ]; then ex="$ex hk-$x=yes"; else ex="$ex hk-$x=no"; fi; done
+      [ -f "$PLUGIN/bin/ext/originality" ] && grep -q -- '--batch' "$PLUGIN/bin/ext/originality" 2>/dev/null && case $ex in *hk-originality=yes*) ex="$ex hk-originality-batch=yes";; esac
       echo "EXTRAS (use only the ones that say yes):$ex"
+      ev=$(go_event); [ -n "$ev" ] && echo "EVENT: the bank has $ev (ready plans, judges, challenges: hk go event)"
       a=$(go_ask); if [ -n "$a" ]; then l=${a%% *}
         if [ "$l" -gt 0 ]; then echo "ASKED: waiting for the human to choose an idea; $((l / 60))m$((l % 60))s until #1 (${a#* }) is taken by default (hk go wait)"
         else echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; fi; fi
-      if [ -n "$nx" ]; then echo "NEXT: $nx"; else echo "GO: all five phases are done. hk go summary prints the six lines."; fi ;;
-    done) p=${1:-}; [ $# -gt 0 ] && shift; case " $PH " in *" $p "*) ;; *) die "usage: hk go done intake|ideas|plan|design|ready \"<one line>\"";; esac
+      if [ -n "$nx" ]; then echo "NEXT: $nx"; else echo "GO: all six phases are done. hk go summary prints the six lines."; fi ;;
+    done) p=${1:-}; [ $# -gt 0 ] && shift; case " $PH " in *" $p "*) ;; *) die "usage: hk go done intake|ideas|plan|design|scaffold|ready \"<one line>\"";; esac
       line=$(oneline "$*"); [ -n "$line" ] || die "hk go done $p needs one line saying what was done"; no_secret "$line"
       w=$(go_logged "$p"); [ -n "$w" ] && { echo "ALREADY: GO $p done at $w"; exit 0; }
       case $p in   # a phase isn't done until its gate has passed: the gates are the existing ones, asked again here
         intake) [ -s "$H/INTAKE.md" ] || case $line in [Nn]o\ *) ;; *) die "GO: intake isn't done: no .hackathon/INTAKE.md (/hackathon:intake <the challenge>; no partner challenge at this event: hk go done intake \"no partner challenge: ...\")";; esac;;
         ideas) [ -s "$GD/pick" ] || [ -n "$(go_pitch)" ] || die "GO: ideas isn't done: nobody picked an idea (the human's answer: hk go pick \"<idea>\")";;
         plan) o=$(bash "$SELF" pitch-check 2>&1) || die "GO: plan isn't done: $o";;
+        scaffold) [ -f "$ROOT/package.json" ] || [ -f "$ROOT/pyproject.toml" ] || [ -f "$ROOT/requirements.txt" ] || [ -f "$ROOT/index.html" ] || case $line in [Nn]o\ *) ;; *) die "GO: scaffold isn't done: no app in the project yet (/hackathon:scaffold; nothing to scaffold: hk go done scaffold \"no skeleton: ...\")";; esac;;
         design) grep -q 'Status: *LOCKED' "$H/DESIGN.md" 2>/dev/null || case $line in [Nn]o\ [Uu][Ii]*) ;; *) die "GO: design isn't done: .hackathon/DESIGN.md isn't LOCKED (/hackathon:design; a demo with no UI: hk go done design \"no UI: ...\")";; esac;;
       esac
       m=$(go_min); mkdir -p "$GD"; echo "$(now) +${m}m: $line" > "$GD/$p"; msg="GO $p done at +${m}m: $line"; echo "$msg"
@@ -1924,6 +2018,53 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
         [ "$l" -le 0 ] && { echo "PICK TIMEOUT: nobody chose within $((GW / 60))m. Take #1 (${a#* }): hk go pick --default, say so in one line, then the plan phase."; exit 0; }
         [ $(( $(now) - s0 )) -ge "$cap" ] && { echo "WAITING: $((l / 60))m$((l % 60))s left for the human to choose. Run hk go wait again (the ready checks can run meanwhile)."; exit 0; }
         sleep 1; done ;;
+    event) e=$(go_event); if [ -z "$e" ]; then echo "EVENT: no folder for this event in the idea bank (.hackathon/ref/Hack-Ideas/Events/; hk ideas fetches the bank)."; exit 0; fi
+      b=$H/ref/Hack-Ideas; echo "EVENT: $e (the bank's folder for this event)"
+      p=$(ls "$b/$e/plans"/*.md 2>/dev/null | sed 's#.*/##; s/\.md$//' | tr '\n' ' ' | sed 's/ $//')
+      [ -n "$p" ] && echo "READY PLANS: $p ($e/plans/<id>.md). On equal scores prefer an idea that has one; import it in the plan phase: hk go import <id>"
+      [ -s "$b/$e/JUDGES.md" ] && echo "JUDGES: .hackathon/ref/Hack-Ideas/$e/JUDGES.md (who judges and what they reward: tailor the scoring and the pitch script to it, and say so in one line)"
+      [ -s "$b/$e/CHALLENGES.md" ] && echo "CHALLENGES: .hackathon/ref/Hack-Ideas/$e/CHALLENGES.md"
+      exit 0 ;;
+    import) id=${1:-}; case $id in ''|*[!A-Za-z0-9._-]*) die "usage: hk go import <idea id>   (a ready plan in the bank's event folder: hk go event lists them)";; esac
+      e=$(go_event); f=$H/ref/Hack-Ideas/$e/plans/$id.md; { [ -n "$e" ] && [ -s "$f" ]; } || { echo "IMPORT: no ready plan for $id in the bank's event folder (hk go event lists them). Plan it the usual way."; exit 0; }
+      sec(){ tr -d '\r' < "$f" | awk -v want="$1" '/^## / { on = (tolower($0) == "## " want); next } on' | sed '/^[[:space:]]*$/d'; }
+      set1(){ # PLAN.md: fill a "- <label>...:" line only when it is empty, else add nothing
+        local v; v=$(oneline "$2"); [ -n "$v" ] || return 1; [ -f "$H/PLAN.md" ] || printf '## Plan\n' > "$H/PLAN.md"
+        if grep -qE "^- *$1[^:]*:[[:space:]]*[^[:space:]]" "$H/PLAN.md"; then return 1
+        elif grep -qE "^- *$1" "$H/PLAN.md"; then HKV=$v awk -v l="$1" '!d && $0 ~ ("^- *" l) { sub(/:[[:space:]]*$/, ""); print $0 ": " ENVIRON["HKV"]; d = 1; next } { print }' "$H/PLAN.md" > "$H/PLAN.md.tmp" && mv "$H/PLAN.md.tmp" "$H/PLAN.md"
+        else printf -- '- %s: %s\n' "$1" "$v" >> "$H/PLAN.md"; fi; }
+      did=; set1 "One-line pitch" "$(sec 'one-line pitch' | head -n 1)" && did="$did the pitch,"; set1 "Demo path" "$(sec 'demo path' | sed 's/^[-*] *//' | tr '\n' ' ')" && did="$did the demo path,"
+      for k in shell theme; do v=$(sec 'design notes' | tr -d '`*' | grep -m1 -iE "^[-[:space:]]*$k[[:space:]]*:" | sed -E 's/^[^:]*:[[:space:]]*//' | awk '{ print tolower($1) }' | tr -cd 'a-z0-9-')
+        [ -n "$v" ] && ! grep -qiE "^[-[:space:]]*$k[[:space:]]*:" "$H/PLAN.md" "$H/DESIGN.md" 2>/dev/null && { if grep -qE '^- *(Stack|Demo path)' "$H/PLAN.md"; then   # inside the plan, after the Stack (or Demo path) line, not under the Cut list at the end
+            awk -v add="- $k: $v" '{ print } !d && /^- *(Stack|Demo path)/ { a = NR } END { }' "$H/PLAN.md" >/dev/null; n=$(grep -nE '^- *Stack' "$H/PLAN.md" | head -n1 | cut -d: -f1); [ -n "$n" ] || n=$(grep -nE '^- *Demo path' "$H/PLAN.md" | head -n1 | cut -d: -f1)
+            awk -v n="$n" -v add="- $k: $v" '{ print } NR == n { print add }' "$H/PLAN.md" > "$H/PLAN.md.tmp" && mv "$H/PLAN.md.tmp" "$H/PLAN.md"
+          else echo "- $k: $v" >> "$H/PLAN.md"; fi; did="$did $k $v,"; }; done
+      # the tasks: ids must be new, and two cards must not name the same files (hk add checks the board too)
+      nt=0; ns=0; seen=" "; tl=$(sec tasks | grep -E '^- *[A-Za-z0-9][A-Za-z0-9._-]*:')
+      if [ -n "$tl" ] && inited; then
+        while IFS= read -r l; do t=${l#- }; t=${t#"${t%%[! ]*}"}; tid=${t%%:*}; card=${t#*: }; aft=; sz=
+          sz=$(printf '%s' "$card" | sed -nE 's/.*\[size ([smh])\].*/\1/p'); aft=$(printf '%s' "$card" | sed -nE 's/.*\[after ([^]]*)\].*/\1/p' | tr -d ' ')
+          card=$(printf '%s' "$card" | sed -E 's/ *\[(size|after) [^]]*\]//g; s/ *$//'); fl=$(printf '%s' "$card" | sed -n 's/.*files: *\([^;]*\).*/\1/p' | tr ',' ' ')
+          clash=; for x in $fl; do x=${x%/}; for y in $seen; do case $x in "$y"|"$y"/*) clash=$x;; esac; case $y in "$x"/*) clash=$x;; esac; done; done
+          if [ -n "$clash" ]; then ns=$((ns + 1)); echo "  SKIPPED $tid: its files ($clash) are already another imported task's: merge the two or give it its own files"; continue; fi
+          set -- add "$tid" "$card"; [ -n "$aft" ] && set -- "$@" --after "$aft"; [ -n "$sz" ] && set -- "$@" --size "$sz"
+          o=$(bash "$SELF" "$@" 2>&1); case $o in *ADDED*) nt=$((nt + 1)); for x in $fl; do seen="$seen${x%/} "; done;; *) ns=$((ns + 1)); echo "  SKIPPED $tid: $(printf '%s' "$o" | head -n 1 | cut -c1-200)";; esac
+        done <<IMPORT_TASKS
+$tl
+IMPORT_TASKS
+        did="$did $nt task(s) on the board,"
+      elif [ -n "$tl" ]; then echo "  (no team board in this clone: the plan's tasks are in $e/plans/$id.md; add them with hk add after hk init)"; fi
+      qa=$(sec 'q&a'); if [ -n "$qa" ]; then pf=$H/PITCH.md
+        if [ ! -f "$pf" ]; then { echo "# Pitch"; echo; echo "## Script"; echo; echo "## Q&A"; printf '%s\n' "$qa"; echo; echo "## Commercial line"; echo; echo "## Backup video shots"; } > "$pf"; did="$did the Q&A into PITCH.md,"
+        elif [ -z "$(tr -d '\r' < "$pf" | awk '/^## / { on = ($0 == "## Q&A"); next } on' | sed '/^[[:space:]]*$/d')" ] && grep -q '^## Q&A' "$pf"; then
+          HKQ=$qa awk '{ print } $0 == "## Q&A" { print ENVIRON["HKQ"] }' "$pf" > "$pf.tmp" && mv "$pf.tmp" "$pf"; did="$did the Q&A into PITCH.md,"; fi; fi
+      mkdir -p "$GD"; echo "$id" > "$GD/imported"
+      echo "IMPORTED the ready plan for $id:${did%,}$([ -z "$did" ] && echo ' nothing new (PLAN.md already has its own pitch and demo path)')."
+      [ "$ns" -gt 0 ] && echo "$ns task(s) were skipped (above)."
+      if inited; then set -- $(go_tasks); [ "$2" -gt 0 ] && [ "$1" -lt "$2" ] && echo "RE-SIZE: $1 task(s) can start now for $2 teammates: split one until everyone has a first task with its own files."
+        [ "$2" -gt 0 ] && [ "$1" -gt $(( $2 * 3 )) ] && echo "RE-SIZE: $1 tasks can start now for $2 teammate(s): fine for a bigger team; for this one, cut or merge the ones off the demo path."; fi
+      echo "ADAPT IT: the plan was written before the challenge was known. Compare it with .hackathon/INTAKE.md (criteria, load-bearing sponsor tech) and change what differs; never ship it unchanged when the challenge differs. Then hk pitch-check (it must say PITCH OK; fill User, Pain and Action), and say what you changed in 3 lines."
+      exit 0 ;;
     summary) idea=$(cat "$GD/pick" 2>/dev/null); [ -n "$idea" ] || idea=$(go_logged ideas | sed 's/^+[0-9]*m: //; s/^picked //')
       echo "Idea: ${idea:-not picked yet}"; p=$(go_pitch); echo "Pitch: ${p:-not written yet (the One-line pitch in PLAN.md)}"
       who=$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() && trim($(C["status"])) != "done" { o = trim($(C["owner"])); if (o == "-" || o == "") o = "unclaimed"; t[o] = t[o] (t[o] == "" ? "" : ",") trim($2); if (!(o in s)) { s[o] = 1; ord[++n] = o } }
@@ -1936,7 +2077,7 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
       r=$(go_why ready); r=${r#+*m: }; case $r in 0\ to\ fix*|"all OK"*) ;; *[1-9]*\ to\ fix*|*FIX*|*RED*|*BILLING*|*RATE\ LIMIT*|*LOGIN*) red="$red; ready: $r";; esac
       a=$(go_ask); [ -n "$a" ] && red="$red; the idea question is still open"
       if [ -n "$red" ]; then echo "RED: ${red#; }"; else echo "RED: nothing"; fi ;;
-    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1 idea>" | pick "<idea>" | pick --default | wait | summary' ;;
+    *) die 'usage: hk go [status] | done <phase> "<one line>" | ask "<#1>" ["<#2>" "<#3>"] | pick "<idea or number>" | pick --default | wait | event | import <idea id> | summary' ;;
   esac ;;
 
 ideas) # the team's idea bank (a private repo, via gh) as seed candidates for kickoff's planner; never fails: unreachable = one line.
@@ -1987,12 +2128,13 @@ ideas) # the team's idea bank (a private repo, via gh) as seed candidates for ki
     else echo "IDEAS BANK: $rk has no table with an Overall or Score column I can read; open its first lines instead."; fi
   else echo "IDEAS BANK: no ranking file found (RANKING*.md, or a table with an Overall or Score column); use the idea files as they are."; fi
   # event match: the files and ids that mention this event's theme and sponsors most
-  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / { sub(/^# *(Intake:)? */, ""); print; next } NR == 2 && !/^#/ { print; next }
+  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^## / { th = (tolower($0) ~ /^## *(theme|brief|challenge|problem)/); next } th && !/^[ \t]*$/ && !/<[a-z][^>]*>/'   # the theme first: the cap below never drops it
+    [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / { sub(/^# *(Intake:)? */, ""); print; next } NR == 2 && !/^#/ { print; next }
         /^## / { l = tolower($0); s = (l ~ /load-bearing sponsor/); th = (l ~ /^## *(theme|brief|challenge|problem)/); next }
         th && !/^[ \t]*$/ && !/<[a-z][^>]*>/ { print; next } s && /^- / { l = substr($0, 3); i = index(l, ":"); print (i ? substr(l, 1, i - 1) : l) }'
     [ -f "$H/PLAN.md" ] && grep -iE '^- *(Brief|Theme|Sponsor|Name)' "$H/PLAN.md" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//'; } 2>/dev/null \
-    | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4' \
-    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done|help|helps|people|using|used|based|better|less|across|around|through|every|other|also|such|want|wants|open|track|tracks|smaller|bigger|great|good' | awk '!seen[$0]++' | head -n 14)   # in the order written: the title and theme first, so the cap never drops them
+    | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4 && $0 !~ /^[0-9]+$/' \
+    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done|help|helps|people|using|used|based|better|less|across|around|through|every|other|also|such|want|wants|open|track|tracks|smaller|bigger|great|good' | awk '!seen[$0]++' | head -n 20)   # in the order written: the title and theme first, so the cap never drops them
   if [ -n "$ev" ]; then re=$(printf '%s\n' $ev | paste -sd'|' -)
     io=$(printf '%s\n' "$other" | grep -iE '(^|/)ideas?/'); [ -n "$io" ] || io=$(printf '%s\n' "$other" | grep -viE 'critique|review|brief|rubric')
     pool=$( { for x in $dd; do printf '%s\n' "$md" | grep "^$x/"; done; printf '%s\n' "$io"; } | grep -v '^$' | sort -u)   # deep dives and idea lists, not research or critiques

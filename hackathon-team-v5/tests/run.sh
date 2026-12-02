@@ -2384,13 +2384,14 @@ has "design isn't done until the lock" "$(hk oa go done design "calm")" "DESIGN.
 printf '# Design\nStatus: LOCKED\nDirection: calm\n' > "$OA/DESIGN.md"; has "DESIGN.md LOCKED: design is skipped" "$(hk oa go)" "design  done  .hackathon/DESIGN.md is LOCKED"
 hk oa go done design "calm, UI owner @olga" >/dev/null; hk oa add t2-web "files: web/; done: page renders" >/dev/null; hk oa claim t1-api >/dev/null
 has "ready logs what is left to fix" "$(hk oa go done ready "1 to fix: FIX  deploy: vercel login")" "GO ready done at +3"
-has "all five done" "$(hk oa go)" "GO: all five phases are done"
+has "scaffold is NEXT after the design lock" "$(hk oa go)" "scaffold NEXT"; has "...and can be skipped with a reason" "$(hk oa go done scaffold "no skeleton: the app exists")" "GO scaffold done at +3"
+has "all six done" "$(hk oa go)" "GO: all six phases are done"
 o=$(hk oa go summary); eq "the summary is six lines" "$(printf '%s\n' "$o" | wc -l | tr -d ' ')" 6
 has "...the idea" "$o" "Idea: 2, with the map from 3"; has "...the pitch sentence" "$o" "Pitch: For students who miss the cheap trains"
 has "...who does what" "$o" "Who: @olga t1-api; unclaimed t2-web"; has "...the design lock and UI owner" "$o" "Design: LOCKED (UI owner @olga)"
 has "...the next milestone" "$o" "Next: "; has "...and what is RED" "$o" "RED: ready: 1 to fix: FIX  deploy: vercel login"
-eq "five GO lines on the board, one per phase" "$(golog | grep -cE '^[0-9:]+ @olga GO (intake|ideas|plan|design|ready) done at \+[0-9]+m: ')" 5
-fetchnow ob; hk ob sync >/dev/null; o=$(hk ob go); has "a teammate's re-run skips them too (from the board)" "$o" "GO: all five phases are done"; has "...with the line" "$(printf '%s' "$o" | grep 'intake')" "m: Rail planner: problem fit 60%"
+eq "six GO lines on the board, one per phase" "$(golog | grep -cE '^[0-9:]+ @olga GO (intake|ideas|plan|design|scaffold|ready) done at \+[0-9]+m: ')" 6
+fetchnow ob; hk ob sync >/dev/null; o=$(hk ob go); has "a teammate's re-run skips them too (from the board)" "$o" "GO: all six phases are done"; has "...with the line" "$(printf '%s' "$o" | grep 'intake')" "m: Rail planner: problem fit 60%"
 # EXTRAS: an installed, switched-on teammate command says yes (a copy of the engine, so the real bin/ext is never touched)
 mkdir -p "$T/gplug/bin/ext"; cp "$HARN/bin/hk" "$T/gplug/bin/hk"; printf '#!/bin/sh\necho "ORIGINALITY DISTINCT $*"\n' > "$T/gplug/bin/ext/originality"; chmod +x "$T/gplug/bin/ext/originality"
 gx(){ (cd "$T/oa" && HK_PLUGIN_ROOT= bash "$T/gplug/bin/hk" "$@" 2>&1); }
@@ -2443,7 +2444,7 @@ rb=$(ls -d "${TMPDIR:-/tmp}"/hk-rehearse.* 2>/dev/null | sort)
 o=$(cd "$T" && HK_EXTRAS_ALSO=zz-not-installed HK_REHEARSE_MAX=$RMAX bash "$HARN/bin/hk" rehearse 2>&1); rc=$?
 eq "hk rehearse passes, from outside any project" "$rc" 0; has "...every step passed" "$o" ", 0 failed in "; hasnt "...no FAIL line" "$o" "FAIL  "
 has "...an 8-hour event on the qualifier profile" "$o" "PASS  8h  setup: profile qualifier, for the whole team"; has "...then a 3-day event" "$o" "PASS  3d  setup: profile sprint, for the whole team"
-for s in "intake: INTAKE.md passes hk intake check" "ideas: the bank's ranking is printed" "ideas: an unreachable bank is one line, and kickoff goes on" "go: all five phases done; a re-run skips them" \
+for s in "intake: INTAKE.md passes hk intake check" "ideas: the bank's ranking is printed" "ideas: an unreachable bank is one line, and kickoff goes on" "go: all six phases done; a re-run skips them" \
   "claim: ben can't take ann's task" "stop: a feature claim is refused" "demo: GREEN, RECORDED and REHEARSED are all on the board" "judge-me: its line reaches the team without interrupting anyone" \
   "sponsor-check: the sponsor's SDK on the demo path is LOAD-BEARING" "team-check: never fails the session" "hooks: session-start, prompt, posttool and peek exit 0"; do
   eq "rehearsal step, both events: $s" "$(printf '%s\n' "$o" | grep -cF "$s")" 2; done
@@ -2559,5 +2560,140 @@ has "...filled in, it passes (the Check it line is not a pitch)" "$(hk ia intake
 # caches never ship
 has "the project gitignore keeps Python caches out" "$(cat "$HARN/templates/gitignore")" "__pycache__/"
 eq "no cache file is tracked in the plugin" "$(cd "$HARN" && git ls-files 2>/dev/null | grep -c '__pycache__\|\.pyc$')" 0
+
+echo "# /hackathon:scaffold: a shell from Hack Design into an empty project, kits, deploy, the GO line"
+SCM=$HARN/commands/scaffold.md; o=$(cat "$SCM" 2>/dev/null); [ -f "$SCM" ] && ok "/hackathon:scaffold exists" || no "/hackathon:scaffold exists"
+has "it plans, inits, replaces the copy, ships" "$o" "hk scaffold plan"; has "...init" "$o" "hk scaffold init"; has "...ship" "$o" "hk scaffold ship"; has "it never overwrites on its own" "$o" "Never overwrite an app on your own"
+has "polish only when installed" "$o" "/hackathon:polish fast"; has "/hackathon:go has the scaffold phase" "$(cat "$HARN/commands/go.md")" "**scaffold**: \`/hackathon:scaffold\`"
+# fixtures: a Hack Design with shells (a stub npm), a stub deploy
+mkdir -p "$T/snpm"; cat > "$T/snpm/npm" <<'NPM'
+#!/usr/bin/env bash
+# a stand-in for npm --prefix <.design> run -s <script> -- <args>
+[ "$1" = --prefix ] || exit 9; d=$2; shift 2; [ "$1" = run ] || [ "$1" = ci ] || exit 9; [ "$1" = ci ] && exit 0; shift; [ "$1" = -s ] && shift; s=$1; shift; [ "${1:-}" = -- ] && shift
+case $s in
+  shells) [ -n "${NPM_NO_SHELLS:-}" ] && { echo 'npm error Missing script: "shells"' >&2; exit 1; }
+    echo "agent-console | an agent that works on tasks while a person watches and approves | chat, task list, approvals"
+    echo "voice-assistant | a product people talk to: calls, voice notes, live transcripts | call screen, transcript"
+    echo "fintech-flow | payments, invoices, fraud and money moving between accounts | ledger, payment, review";;
+  use) root=$1; shift; [ -n "${NPM_USE_FAIL:-}" ] && { echo "use: theme not found" >&2; exit 2; }
+    echo "$*" > "$root/.use-args"; mkdir -p "$root/app"; printf '{"name":"acme-shell","scripts":{"dev":"next dev"}}\n' > "$root/package.json"; echo 'export default function Page() { return "Acme Console" }' > "$root/app/page.tsx";;
+  *) exit 3;;
+esac
+NPM
+chmod +x "$T/snpm/npm"; printf '#!/bin/sh\necho "Vercel CLI 50"; echo "Inspect: https://vercel.com/team/x/abc"; echo "Production: https://railmate-demo.vercel.app"\n' > "$T/sdeploy"; chmod +x "$T/sdeploy"
+git init -q --bare "$T/core5.git"; git -C "$T/seed" push -q "$T/core5.git" main; git clone -q "$T/core5.git" "$T/sa"; hk sa init sam >/dev/null; SA=$T/sa/.hackathon
+mkdir -p "$T/sa/.design/shells/voice-assistant" "$T/sa/.design/shells/fintech-flow"
+printf '# voice-assistant\n\n## Screens\n- Call screen\n\n## Data to replace\n- The product name "Acme Console"\n\n## Demo moment\nThe call connects.\n\n## Internals\nnot for the agent\n' > "$T/sa/.design/shells/voice-assistant/SHELL.md"
+printf '## Plan\n- One-line pitch: For students who miss the cheap trains, Railmate lets them book by voice on a call.\n- User: students\n- Pain: missing the cheap trains\n- Action: book by voice\n- Demo path (3-5 steps a judge will see): 1. call Railmate 2. hear the plan\n- Live URL:\n' > "$SA/PLAN.md"
+printf '# Intake: Rail (ElevenLabs)\n\n## Load-bearing sponsor tech\n- Anthropic Claude (`@anthropic-ai/sdk`): plans the trip\n- Zzcorp: nothing has a kit for this\n' > "$SA/INTAKE.md"
+sc(){ (cd "$T/sa" && HK_NPM="$T/snpm/npm" "$@" bash .hackathon/bin/hk scaffold "${SCARGS[@]}" 2>&1); echo "rc=$?"; }
+SCARGS=(plan); o=$(sc env)
+has "no shell named: one is picked from the idea, and it says why" "$o" "SCAFFOLD shell: voice-assistant (picked: its use-when matches"; has "...the matching words" "$o" "voice"
+has "the kits for the load-bearing sponsors" "$o" "SCAFFOLD kits: anthropic"; hasnt "...a sponsor with no kit is left out" "$o" "zzcorp"; has "an empty project is safe" "$o" "SCAFFOLD project: empty"
+[ ! -f "$T/sa/package.json" ] && ok "plan changes nothing" || no "plan changes nothing"
+printf '# Design\nStatus: LOCKED\n- shell: fintech-flow\n- theme: ledger\n' > "$SA/DESIGN.md"; o=$(sc env)
+has "a shell named in DESIGN.md wins" "$o" "SCAFFOLD shell: fintech-flow (named in DESIGN.md or PLAN.md)"; has "...and its theme" "$o" "SCAFFOLD theme: ledger"
+sed -i.bak 's/fintech-flow/moon-base/' "$SA/DESIGN.md"; rm -f "$SA/DESIGN.md.bak"; has "an unknown shell name: said, then picked from the idea" "$(sc env)" "no shell 'moon-base'"
+sed -i.bak '/shell:/d' "$SA/DESIGN.md"; rm -f "$SA/DESIGN.md.bak"
+o=$(sc env NPM_NO_SHELLS=1); has "an older Hack Design without shells: the starter" "$o" "SCAFFOLD shell: the starter (no shells in this Hack Design"
+SCARGS=(init); o=$(sc env)
+has "init scaffolds the shell in the theme" "$(cat "$T/sa/.use-args")" "--init --shell voice-assistant --theme ledger"; has "...on branch t1-skeleton" "$o" "on branch t1-skeleton"
+eq "...the branch exists" "$(git -C "$T/sa" symbolic-ref --short HEAD)" t1-skeleton
+has "...the sponsor's kit is added" "$o" "KIT anthropic:"; has "...SHELL.md's data to replace is shown" "$o" 'The product name "Acme Console"'; hasnt "...only the sections the agent needs" "$o" "not for the agent"
+has "...and what comes next" "$o" "then hk scaffold ship"
+o=$(sc env); has "a project that now has an app is refused" "$o" "refused: the project already has app files"; has "...exit 1" "$o" "rc=1"
+SCARGS=(init --force); has "--force (the human said so) goes through" "$(sc env)" "SCAFFOLDED: voice-assistant"
+SCARGS=(init --shell '../x'); has "a bad shell name is refused" "$(sc env)" "lowercase letters, digits and -"
+# ship: commit, deploy (stubbed), the URL into PLAN.md, the GO line
+SCARGS=(ship); o=$(sc env HK_DEPLOY_CMD="$T/sdeploy")
+has "ship commits on the skeleton branch" "$o" "SCAFFOLD: committed on t1-skeleton"; has "...deploys and reads the URL" "$o" "live at https://railmate-demo.vercel.app"
+has "...writes it to PLAN.md's Live URL" "$(grep 'Live URL' "$SA/PLAN.md")" "- Live URL: https://railmate-demo.vercel.app"
+has "...and logs the GO line" "$(git -C "$T/core5.git" show hackathon-state:LOG.md)" "GO scaffold done at +"; has "...with the shell and the URL" "$(git -C "$T/core5.git" show hackathon-state:LOG.md | grep 'GO scaffold')" "voice-assistant, https://railmate-demo.vercel.app"
+has "...polish is next when installed" "$o" "/hackathon:polish fast"
+hasnt "the private design registry is not committed" "$(git -C "$T/sa" ls-files)" ".design/"
+has "hk go shows the phase done" "$(hk sa go | grep scaffold)" "scaffold done"
+# fail safe
+git init -q --bare "$T/core6.git"; git -C "$T/seed" push -q "$T/core6.git" main; git clone -q "$T/core6.git" "$T/sb"; hk sb init sue >/dev/null; mkdir -p "$T/sb/.design" "$T/nodeonly2"; ln -sf "$(command -v node)" "$T/nodeonly2/node"; cp "$SA/PLAN.md" "$T/sb/.hackathon/PLAN.md"
+sb(){ (cd "$T/sb" && HK_NPM="$T/snpm/npm" "$@" bash .hackathon/bin/hk scaffold "${SCARGS[@]}" 2>&1); echo "rc=$?"; }
+SCARGS=(init); o=$(sb env NPM_USE_FAIL=1); has "use --init failing: one line, nothing else done" "$o" "use --init failed (exit 2)"; has "...exit 0" "$o" "rc=0"; [ ! -f "$T/sb/package.json" ] && ok "...no half-made app" || no "...no half-made app"
+o=$(sb env NPM_NO_SHELLS=1); has "no shells: the starter is scaffolded" "$(cat "$T/sb/.use-args")" "--init"; hasnt "...without a --shell" "$(cat "$T/sb/.use-args")" "--shell"
+SCARGS=(ship); o=$(sb env PATH="$T/nodeonly2:/usr/bin:/bin"); has "no deploy access: the fix is printed" "$o" "SCAFFOLD: not deployed: DEPLOY"; has "...and the app still runs locally" "$o" "local only for now"
+has "...the GO line says local only" "$(git -C "$T/core6.git" show hackathon-state:LOG.md | grep 'GO scaffold' | tail -n1)" "local only (not deployed yet)"
+git init -q "$T/sc3"; mkdir -p "$T/sc3/.hackathon"; hk3(){ (cd "$T/sc3" && bash "$HARN/bin/hk" "$@" 2>&1); }
+o=$( (cd "$T/sc3" && HK_NPM="$T/snpm/npm" HK_GH="$T/nogh-x/gh" bash "$HARN/bin/hk" scaffold init 2>&1); echo "rc=$?"); has "no Hack Design and no way to get it: one line, nothing scaffolded" "$o" "Hack Design isn't here and couldn't be set up"; has "...exit 0" "$o" "rc=0"
+has "a go phase needs an app, or a reason" "$(hk3 go done scaffold "done")" "GO: scaffold isn't done"; has "...the reason goes through" "$(hk3 go done scaffold "no skeleton: an API-only demo")" "GO scaffold done at +"
+
+echo "# ready plans, judge intel and batch originality in /hackathon:go, judge-me and the pitch kit"
+EB=$T/evbank; mkdir -p "$EB/Events/arctic-express-2026/plans" "$EB/Events/old-fair-2024/plans" "$EB/General"; mkdir -p "$T/evgh"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "repo clone" ] || exit 2\ncp -R "%s" "$4" && git -C "$4" init -q\n' "$EB" > "$T/evgh/gh"; chmod +x "$T/evgh/gh"
+printf '| Rank | ID | Idea | Overall |\n|---|---|---|---|\n| 1 | G1-02 | Night Train | 4.6 |\n| 2 | G3-26 | Bates | 4.1 |\n' > "$EB/General/RANKING-round1.md"
+cat > "$EB/Events/arctic-express-2026/plans/G1-02.md" <<'PLANMD'
+# G1-02 Night Train
+
+## One-line pitch
+For students who miss the cheap trains, Railmate lets them book the night train in one message.
+
+## Demo path
+- open the chat
+- type one message
+- the ticket appears
+
+## Sponsor tech
+- Anthropic Claude: plans the trip
+
+## Tasks
+- p1-api: files: api/; done: the plan route answers [size m]
+- p2-web: files: web/; done: the page renders [after p1-api] [size s]
+- p3-pay: files: api/pay.js; done: checkout works
+- p4-share: files: share/; done: the link opens [size s]
+
+## Design notes
+shell: agent-console
+theme: ledger
+
+## Q&A
+1. Q: How do you get prices? A: The operator's open API.
+2. Q: Why students? A: They travel on the tightest budgets.
+PLANMD
+printf '# Judges\n- Anna (Verda): rewards live demos.\n' > "$EB/Events/arctic-express-2026/JUDGES.md"; printf '# Challenges\n- Verda: sustainable travel.\n' > "$EB/Events/arctic-express-2026/CHALLENGES.md"; printf '# old\n' > "$EB/Events/old-fair-2024/plans/X1-01.md"
+git init -q --bare "$T/core7.git"; git -C "$T/seed" push -q "$T/core7.git" main; git clone -q "$T/core7.git" "$T/ea"; git clone -q "$T/core7.git" "$T/eb"; hk ea init eve >/dev/null; hk eb init eli >/dev/null; EA=$T/ea/.hackathon
+has "no bank yet: hk go event says so" "$(hk ea go event)" "EVENT: no folder for this event"
+printf '# Intake: Arctic Express 2026 qualifier (Verda)\n\n## Theme\nnight train\n' > "$EA/INTAKE.md"; (cd "$T/ea" && HK_GH="$T/evgh/gh" bash .hackathon/bin/hk ideas >/dev/null 2>&1)
+o=$(hk ea go event); has "the event's folder is chosen from its name" "$o" "EVENT: Events/arctic-express-2026"; has "ready plans are listed" "$o" "READY PLANS: G1-02 "; has "...and preferred on equal scores" "$o" "prefer an idea that has one"
+has "JUDGES.md is named" "$o" "JUDGES: .hackathon/ref/Hack-Ideas/Events/arctic-express-2026/JUDGES.md"; has "CHALLENGES.md too" "$o" "CHALLENGES: .hackathon/ref/Hack-Ideas/Events/arctic-express-2026/CHALLENGES.md"
+has "hk go points at it" "$(hk ea go)" "EVENT: the bank has Events/arctic-express-2026"
+printf '# Intake: Some other fair (Verda)\n' > "$EA/INTAKE.md"; has "no name matches: the newest event folder" "$(hk ea go event)" "EVENT: Events/"
+printf '# Intake: Arctic Express 2026 qualifier (Verda)\n\n## Load-bearing sponsor tech\n- Verda: runs the model\n' > "$EA/INTAKE.md"
+has "an idea without a ready plan: one line, plan it the usual way" "$(hk ea go import G9-99)" "IMPORT: no ready plan for G9-99"; has "a bad id is refused" "$(hk ea go import '../x')" "usage: hk go import"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$EA/PLAN.md"; o=$(hk ea go import G1-02)
+has "import: the pitch goes into PLAN.md" "$(grep 'One-line pitch' "$EA/PLAN.md")" "Railmate lets them book the night train in one message."; has "...the demo path" "$(grep 'Demo path' "$EA/PLAN.md")" "open the chat type one message the ticket appears"
+has "...the shell and theme for scaffold" "$(cat "$EA/PLAN.md")" "- shell: agent-console"; has "...the tasks are posted through hk add" "$o" "3 task(s) on the board"
+b=$(git -C "$T/core7.git" show hackathon-state:BOARD.md); has "...with their cards" "$b" "| p1-api | - | todo | - | files: api/; done: the plan route answers |"; has "...and their deps" "$b" "| p2-web | - | todo | p1-api |"
+has "...a task whose files another task already has is skipped, and said" "$o" "SKIPPED p3-pay: its files (api/pay.js)"; hasnt "...not posted" "$b" "p3-pay"
+has "...the Q&A lands in PITCH.md under its heading" "$(awk '/^## /{on=($0=="## Q&A");next} on' "$EA/PITCH.md")" "Q: How do you get prices?"
+eq "...PITCH.md keeps exactly the four headings" "$(grep '^## ' "$EA/PITCH.md" | tr '\n' '|')" "## Script|## Q&A|## Commercial line|## Backup video shots|"
+has "...and it must be adapted, never shipped unchanged" "$o" "never ship it unchanged when the challenge differs"; has "...the pitch gate still decides" "$o" "hk pitch-check"
+has "the pitch gate still refuses the imported plan until User, Pain and Action are filled" "$(hk ea pitch-check)" "PITCH GATE"
+hasnt "two builders and two tasks that can start: no re-size line" "$o" "RE-SIZE"
+o=$(hk ea go import G1-02); has "a second import changes nothing it already set" "$o" "SKIPPED p1-api: task 'p1-api' already exists"; eq "...the pitch is not doubled" "$(grep -c 'One-line pitch' "$EA/PLAN.md")" 1
+# originality --batch: reported only when the installed radar has it
+mkdir -p "$T/eplug/bin/ext"; cp "$HARN/bin/hk" "$T/eplug/bin/hk"; printf '#!/bin/sh\n# usage: originality "<idea>" | --batch <file>\necho "ORIGINALITY DISTINCT x"\n' > "$T/eplug/bin/ext/originality"; chmod +x "$T/eplug/bin/ext/originality"
+has "EXTRAS: a radar with --batch says so" "$(cd "$T/ea" && HK_PLUGIN_ROOT= bash "$T/eplug/bin/hk" go 2>&1)" "hk-originality-batch=yes"
+printf '#!/bin/sh\necho "ORIGINALITY DISTINCT x"\n' > "$T/eplug/bin/ext/originality"; hasnt "...one without it doesn't" "$(cd "$T/ea" && HK_PLUGIN_ROOT= bash "$T/eplug/bin/hk" go 2>&1)" "originality-batch"
+o=$(cat "$HARN/commands/go.md"); has "/hackathon:go prefers ideas with a ready plan" "$o" "prefer them on equal scores"; has "...imports the plan, then adapts it" "$o" "hk go import <idea id>"; has "...uses --batch when the radar has it" "$o" "hk originality --batch <file>"
+has "/hackathon:judge-me reads JUDGES.md" "$(cat "$HARN/commands/judge-me.md")" "hk go event"; has "...the judge tailors and says so" "$(cat "$HARN/agents/judge.md")" "given a JUDGES.md, as those judges"
+has "the pitch script is tailored to the judges" "$(cat "$HARN/commands/pitch.md")" "tailor the script to those judges"
+rm -rf "$EA/ref/Hack-Ideas"
+
+echo "# from the real dry run: the theme leads the event words; an imported shell lands inside the plan"
+git clone -q "$T/core7.git" "$T/ec"; hk ec init eda >/dev/null; EC=$T/ec/.hackathon; mkdir -p "$EB/General/top"
+printf '# G7-01 Twin Run\nLegacy COBOL migration for banks: prove the rewrite matches.\n' > "$EB/General/top/G7-01-twin-run.md"; printf '# G7-02 Qualifier Agents\nAgents that do real work on persistent machines for the express qualifier.\n' > "$EB/General/top/G7-02-agents.md"
+printf '# Intake: Arctic Express 2026 qualifier: agents that do real work on persistent machines with many more words than the cap allows here today (Boat)\nPasted by @eda. Build an agent that finishes a real job end to end on a persistent machine.\n\n## Theme\nLegacy COBOL migration for banks\n\n## Load-bearing sponsor tech\n- Boat: runs it\n' > "$EC/INTAKE.md"
+o=$(cd "$T/ec" && HK_GH="$T/evgh/gh" bash .hackathon/bin/hk ideas 2>&1 | sed -n '/^Matches for this event/,$p')
+has "the Theme's words come first, whatever the title's length" "$(printf '%s\n' "$o" | head -n1)" "(legacy cobol migration banks"; hasnt "...and a bare year is not a word" "$(printf '%s\n' "$o" | head -n1)" "2026"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$EC/PLAN.md"; hk ec go import G1-02 >/dev/null
+eq "an imported shell is written inside the plan, before the Cut list" "$(awk '/^## Cut list/ { c = NR } /^- shell: agent-console/ { s = NR } END { print (s && c && s < c) ? "inside" : "after" }' "$EC/PLAN.md")" inside
+has "...where hk scaffold finds it" "$(cd "$T/ec" && HK_NPM=/nonexistent bash .hackathon/bin/hk scaffold plan 2>&1)" "ledger"
+rm -rf "$EC/ref/Hack-Ideas"
 
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
