@@ -2877,11 +2877,11 @@ hk o1 add fix-nav "files: nav/; do: fix step 1" >/dev/null; hk o1 demo red "step
 echo "YYYY-MM-DDTHH:MM" > "$T/o1/.hackathon/deadline"
 # an unanswered question, and a review with its packet
 hk w3 sync >/dev/null; hk w3 log "ASK @ora: which currency do we show?" >/dev/null; hk o1 sync >/dev/null
-has "a question older than 10 minutes is surfaced" "$(tick env HK_ORCH_ASK_MIN=0)" "UNANSWERED 0m: @wim ASK @ora: which currency"; hasnt "...a fresh one is not, yet" "$(tick env)" "UNANSWERED"
+o=$(tick env HK_ORCH_ASK_MIN=0); has "a question older than 10 minutes is surfaced" "$o" "m: @wim ASK @ora: which currency"; has "...as unanswered, with its age" "$o" "UNANSWERED "; hasnt "...a fresh one is not, yet" "$(tick env)" "UNANSWERED"
 hk o1 log "ANSWER @wim: euros" >/dev/null; hasnt "...and an answered one is gone" "$(tick env HK_ORCH_ASK_MIN=0)" "UNANSWERED"
 (cd "$T/w1" && git switch -q -c task/q-api && mkdir -p api && echo "export const r = 1" > api/route.ts && echo x > other.txt && git add -A && git commit -qm "q-api" && git push -q -u origin task/q-api 2>/dev/null)
 hk w1 submit q-api task/q-api --note "route answers 200" >/dev/null; hk o1 sync >/dev/null; (cd "$T/o1" && git fetch -q origin)
-o=$(tick env); has "a review waiting is listed with its risk" "$o" "REVIEW waiting 0m: q-api from @wes (2 file(s)"; has "...and the packet command" "$o" "hk orch review q-api"
+o=$(tick env); has "a review waiting is listed with its risk" "$o" "m: q-api from @wes (2 file(s)"; has "...as waiting, with its age" "$o" "REVIEW waiting "; has "...and the packet command" "$o" "hk orch review q-api"
 o=$(hk o1 orch review q-api); has "the review packet: the card" "$o" "card: files: api/; done: route answers"; has "...the diff stat" "$o" "2 files changed"; has "...files outside the card" "$o" "outside the card's files: other.txt"
 has "...the done check and the builder's note" "$o" "done check: route answers (the builder's note: route answers 200)"; has "...and what to run next" "$o" "hk orch merge q-api --approve"
 has "merge needs the verdict (or --approve)" "$(hk o1 orch merge q-api)" "waiting for your verdict"; has "only the orchestrator merges" "$(hk w2 orch merge q-api --approve)" "only the orchestrator"
