@@ -2751,4 +2751,161 @@ has "a second run changes nothing" "$(hk ja go align)" "every task card already 
 eq "usage_limit: empty by default" "$(hk ja config get usage_limit)" ""; has "hk config set usage_limit=5m" "$(hk ja config set usage_limit=5m)" "usage_limit=5m"; eq "...reads back" "$(hk ja config get usage_limit)" 5m
 has "...a bad value is refused" "$(hk ja config set usage_limit=lots)" "bad value for usage_limit"; hk ja config set usage_limit=- >/dev/null; eq "...and - clears it" "$(hk ja config get usage_limit)" ""
 
+echo "# the Opus advisor: a brief under the cap, checkpoints once each, an off switch"
+[ -f "$HARN/agents/advisor.md" ] && [ -f "$HARN/commands/advise.md" ] && ok "the advisor agent and /hackathon:advise exist" || no "the advisor agent and /hackathon:advise exist"
+o=$(cat "$HARN/agents/advisor.md"); has "the advisor runs on Opus" "$o" "model: opus"; has "...never edits" "$o" "never edit anything"; has "...and answers in the fixed shape" "$o" "MOVE 1: <what"; has "...with a risk and the idea" "$o" "RISK: "
+hasnt "...it has no tools that write" "$(sed -n '/^tools:/p' "$HARN/agents/advisor.md")" "Edit"
+o=$(cat "$HARN/commands/advise.md"); has "/hackathon:advise builds the brief with hk" "$o" "hk brief --advisor"; has "...and logs the ADVISE line" "$o" "hk advise log"
+git init -q --bare "$T/core9.git"; git -C "$T/seed" push -q "$T/core9.git" main; git clone -q "$T/core9.git" "$T/va1"; hk va1 init val >/dev/null; VA=$T/va1/.hackathon
+eq "advisor is off by default (sprint)" "$(hk va1 config get advisor)" off; hk va1 config profile qualifier >/dev/null; eq "...and on in the qualifier profile" "$(hk va1 config get advisor)" on
+printf '## Plan\n- One-line pitch: For students who miss the cheap trains, Railmate books the trip in one message.\n- Demo path: 1. open 2. book\n' > "$VA/PLAN.md"
+printf '# Intake: Rail\n\n## Judging criteria\n- Impact: 60%% (given)\n- Demo: 40%% (guess)\n' > "$VA/INTAKE.md"
+( cd "$VA/state" && i=1; while [ $i -le 150 ]; do echo "| big$i | - | todo | - | files: area$i/one.ts, area$i/two.ts; do: a long description of part $i of the product that goes on and on for the whole line; done: it works and the test for part $i passes |" >> BOARD.md; i=$((i + 1)); done; git add -A; git commit -qm big )
+{ echo "# map"; i=1; while [ $i -le 400 ]; do echo "src/file$i.ts: export fn$i, Type$i, helper$i"; i=$((i + 1)); done; } > "$VA/MAP.md"
+hk va1 log "JUDGE-ME 3/5: a train booker; top gap: no empty state" >/dev/null
+b=$(hk va1 brief --advisor); n=$(printf '%s' "$b" | wc -c | tr -d ' ')
+[ "$n" -le 48000 ] && ok "the brief stays under the 12k-token cap on a board of 150 tasks and a 400-line map ($n chars, ~$((n / 4)) tokens)" || no "the brief stays under the cap" "$n chars"
+has "...with the idea" "$b" "Railmate books the trip"; has "...the criteria and weights" "$b" "Impact: 60% (given)"; has "...the board, cut with a count" "$b" "open tasks not shown"; has "...the last signals" "$b" "JUDGE-ME 3/5"; has "...and the code map" "$b" "src/file1.ts"
+hasnt "no checkpoint is due at the start" "$(hk va1 advise due)" "ADVISE DUE"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; has "30 minutes before the feature stop: the prestop checkpoint" "$(hk va1 advise due)" "ADVISE DUE: prestop"
+fmt $(( $(date +%s) + 9*3600 )) > "$VA/deadline"
+(cd "$T/va1" && printf '{"name":"x"}\n' > package.json); hk va1 go done scaffold "starter, local only" >/dev/null
+has "after the skeleton ships: the scaffold checkpoint" "$(hk va1 advise due)" "ADVISE DUE: scaffold"; has "...raised on the clock line" "$(hk va1 clock)" "ADVISOR: checkpoint due (the skeleton has shipped)"
+has "hk advise log writes the ADVISE line" "$(hk va1 advise log "finish the booking route before the map")" "ADVISE +"; has "...on the board" "$(git -C "$T/core9.git" show hackathon-state:LOG.md)" "ADVISE +"
+hasnt "...and the checkpoint doesn't fire twice" "$(hk va1 advise due; hk va1 clock)" "checkpoint due"
+hk va1 demo green http://x >/dev/null; has "the first DEMO GREEN: the slice checkpoint" "$(hk va1 advise due)" "ADVISE DUE: slice"; hk va1 advise log "polish the first screen" >/dev/null; hasnt "...once" "$(hk va1 advise due)" "ADVISE DUE"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "an advise in the last 45 minutes covers the pre-stop checkpoint" "$(hk va1 advise due)" "ADVISE DUE"
+hk va1 config set advisor=off >/dev/null; hasnt "advisor=off: no checkpoint is raised" "$(hk va1 clock)" "ADVISOR"; has "...and hk advise due says so" "$(hk va1 advise due)" "advisor=off"
+echo "YYYY-MM-DDTHH:MM" > "$VA/deadline"
+
+echo "# routing by impact: kind, the demo path, size, profile, budget pressure"
+git init -q --bare "$T/core10.git"; git -C "$T/seed" push -q "$T/core10.git" main; git clone -q "$T/core10.git" "$T/ra"; hk ra init rae >/dev/null; RA=$T/ra/.hackathon
+printf '## Plan\n- One-line pitch: x\n- Demo path: 1. open `src/App.tsx` and type a message 2. the booking from `src/api/plan.ts` appears\n' > "$RA/PLAN.md"
+hk ra add r-ui "files: src/App.tsx; done: the chat renders every state" --size h >/dev/null; hk ra add r-int "files: src/api/plan.ts, src/sponsors/verda/client.ts; done: the route answers" --size h >/dev/null
+hk ra add r-copy "files: README.md; done: the pitch is on it" --size s >/dev/null; hk ra add r-off "files: tools/export.ts; done: csv export works" --size h >/dev/null
+hk ra add r-mid "files: lib/price.ts; done: prices sum" --size m >/dev/null; hk ra add r-kind "files: lib/x.ts; kind: infra; done: ci passes" --size s >/dev/null; hk ra add r-none "files: lib/y.ts; done: z" >/dev/null
+rx(){ hk ra route explain "$1"; }
+has "inferred: a .tsx screen is ui" "$(rx r-ui)" "kind ui, on the demo path"; has "...a sponsor client and an api route are integration" "$(rx r-int)" "kind integration, on the demo path"
+has "...README is copy" "$(rx r-copy)" "kind copy, off the demo path"; has "...a kind on the card wins" "$(rx r-kind)" "kind infra"; has "...the rest is logic" "$(rx r-mid)" "kind logic"
+has "policy: a hard demo-path ui task -> the builder on Opus, with the quality bar" "$(rx r-ui)" "ROUTE r-ui -> opus"; has "...and says why" "$(rx r-ui)" "quality bar"
+has "policy: the hard demo-path integration -> Opus" "$(rx r-int)" "ROUTE r-int -> opus"
+has "policy: small copy -> Sonnet with a lean brief" "$(rx r-copy)" "ROUTE r-copy -> sonnet"; has "...small infra too" "$(rx r-kind)" "lean brief"
+has "policy: hard but off the demo path -> Sonnet, deep on two failed fixes" "$(rx r-off)" "ROUTE r-off -> sonnet"; has "policy: size m -> Sonnet" "$(rx r-mid)" "ROUTE r-mid -> sonnet"
+has "no size: no route, but the kind is said" "$(rx r-none)" "no size set"
+o=$(hk ra claim r-ui); has "claim prints the impact route and the model to pass" "$o" "ROUTE: r-ui -> opus"; has "...for the builder" "$o" "Start the builder agent with model: opus"
+has "the builder knows the quality bar" "$(cat "$HARN/agents/builder.md")" "quality bar"; has "/hackathon:claim passes the model" "$(cat "$HARN/commands/claim.md")" "Start the \`builder\` agent with that \`model:\`"
+hk ra log "PULSE CRITICAL: the team is at 91% of its usage" >/dev/null
+has "budget pressure: off the demo path drops one tier, and the line says so" "$(rx r-off)" "ROUTE r-off -> haiku"; has "...why" "$(rx r-off)" "down one tier, off the demo path: PULSE CRITICAL"
+has "...the demo path keeps Opus" "$(rx r-ui)" "ROUTE r-ui -> opus"
+hk ra log "PULSE OK: 40%" >/dev/null; has "pressure gone: back to Sonnet" "$(rx r-off)" "ROUTE r-off -> sonnet"
+mkdir -p "$RA/.hh"; echo '{"s1":{"cost":19}}' > "$RA/.hh/cost.json"; has "a nearly spent budget_usd is pressure too" "$(cd "$T/ra" && HK_BUDGET_USD=20 bash .hackathon/bin/hk route explain r-off)" "the budget is nearly spent (\$19 of \$20)"; rm -f "$RA/.hh/cost.json"
+hk ra add r-dm "files: src/App.tsx; kind: copy; done: labels" >/dev/null 2>&1; hk ra add r-dm "files: src/App.tsx; kind: copy; done: labels" >/dev/null 2>&1
+has "profile max: every demo-path task on Opus, sized or not" "$(cd "$T/ra" && HK_USAGE=max bash .hackathon/bin/hk route explain r-dm)" "ROUTE r-dm -> opus"
+hk ra config set route=off >/dev/null; hasnt "route=off: nothing at claim" "$(hk ra claim r-int)" "ROUTE"; has "...explain still answers" "$(rx r-int)" "route=off"
+has "usage" "$(hk ra route)" "usage: hk route explain"
+
+echo "# hk smoke: one steps file for the demo check, the video and the rehearsal"
+git init -q --bare "$T/core11.git"; git -C "$T/seed" push -q "$T/core11.git" main; git clone -q "$T/core11.git" "$T/ma"; hk ma init mia >/dev/null; MA=$T/ma/.hackathon
+cat > "$T/smoke-srv.js" <<'SRV'
+const http = require('http');
+const s = http.createServer((q, r) => { const u = q.url.split('?')[0];
+  if (u === '/' || u === '/book') { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<h1>Railmate</h1>'); }
+  else if (u === '/api/health') { r.writeHead(200, { 'content-type': 'application/json' }); r.end('{"ok":true}'); }
+  else if (u === '/slow') setTimeout(() => { r.writeHead(200); r.end('late'); }, 4000);
+  else { r.writeHead(404); r.end('no'); } });
+s.listen(0, '127.0.0.1', () => console.log(s.address().port));
+SRV
+node "$T/smoke-srv.js" > "$T/smoke.port" 2>/dev/null & SMPID=$!; i=0; while [ ! -s "$T/smoke.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; SMU=http://127.0.0.1:$(cat "$T/smoke.port")
+sm(){ (cd "$T/ma" && HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk smoke "$@" 2>&1); echo "rc=$?"; }
+has "no steps file: one line, exit 0" "$(sm)" "SMOKE: no steps file"; hasnt "...and nothing is logged" "$(git -C "$T/core11.git" show hackathon-state:LOG.md)" "DEMO"
+printf '## Plan\n- One-line pitch: x\n- Demo path (3-5 steps a judge will see): 1. open the chat 2. type one message, the plan comes from /api/health 3. the ticket appears\n- Live URL: %s\n' "$SMU" > "$MA/PLAN.md"
+o=$(hk ma smoke init); has "hk smoke init writes the steps file from the demo path" "$o" "wrote .hackathon/demo-steps.md (3 steps"
+s=$(cat "$MA/demo-steps.md"); has "...it starts at the Live URL" "$s" "goto $SMU"; has "...one say line per step" "$s" 'say "type one message, the plan comes from /api/health"'; has "...and the demo's API" "$s" "> api GET /api/health"
+has "...a second init leaves it alone" "$(hk ma smoke init)" "already there"
+o=$(sm --no-browser); has "green: every goto answers" "$o" "PASS  step 4 goto $SMU"; has "...and the API" "$o" "PASS  api GET /api/health (HTTP 200"; has "...one verdict line" "$o" "SMOKE GREEN $SMU (1 page(s), 1 API call(s)"; has "...exit 0" "$o" "rc=0"
+has "...DEMO GREEN is logged by itself" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 2)" "DEMO GREEN $SMU"
+echo "goto /missing" >> "$MA/demo-steps.md"; o=$(sm --no-browser); has "red on a 404" "$o" "FAIL  step 12 goto $SMU/missing: HTTP 404"; has "...the verdict names the first failure" "$o" "SMOKE RED: step 12 goto"; has "...exit 1" "$o" "rc=1"
+has "...DEMO RED is logged with the failing step" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 2)" "DEMO RED step 12 goto $SMU/missing: HTTP 404"
+sed -i.bak 's#^goto /missing#goto /slow#' "$MA/demo-steps.md"; rm -f "$MA/demo-steps.md.bak"; o=$(sm --no-browser --no-log); has "red on a slow route" "$o" "goto $SMU/slow: no answer within 0.7 s"
+n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO '); sm --no-browser --no-log >/dev/null; eq "--no-log logs nothing" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO ')" "$n"
+sed -i.bak '/^goto \/slow/d' "$MA/demo-steps.md"; rm -f "$MA/demo-steps.md.bak"; echo "> api GET /api/nope" >> "$MA/demo-steps.md"; has "red on a failing API" "$(sm --no-browser --no-log)" "FAIL  api GET /api/nope: HTTP 404"
+sed -i.bak '/api\/nope/d' "$MA/demo-steps.md"; rm -f "$MA/demo-steps.md.bak"
+has "a URL argument replaces the steps' host" "$(sm http://127.0.0.1:9 --no-browser --no-log)" "goto http://127.0.0.1:9/: no connection"
+# the background run after a push to main: never blocks, reports only a RED
+(cd "$T/ma" && mkdir -p src && echo "export const a = 1" > src/a.ts && git add -A && git commit -qm app && git push -q origin main 2>/dev/null)
+old=$(git -C "$T/ma" rev-parse HEAD); (cd "$T/ma" && echo "export const a = 2" > src/a.ts && git commit -qam change); new=$(git -C "$T/ma" rev-parse HEAD)
+t0=$(date +%s); (cd "$T/ma" && git push -q origin main 2>&1); eq "the push is not held up by the smoke run" "$([ $(( $(date +%s) - t0 )) -lt 8 ] && echo fast)" fast
+n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED'); (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$old")
+eq "a green background run reports nothing" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED')" "$n"
+echo "goto /missing" >> "$MA/demo-steps.md"; (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 HK_SMOKE_TIMEOUT_MS=700 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$old")
+has "a red one logs DEMO RED for the team, naming who pushed" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | tail -n 1)" "DEMO RED smoke after @mia's push to main"
+has "...and is urgent for the one who pushed, at their next prompt" "$(hk ma clock)" "URGENT: SMOKE RED after your push to main"; hasnt "...once" "$(hk ma clock)" "SMOKE RED"
+n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED'); (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$new"); eq "a push that changes no code: no run" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED')" "$n"
+hk ma config set smoke=off >/dev/null; (cd "$T/ma" && HK_SMOKE_DEPLOY_WAIT=0 bash .hackathon/bin/hk _smoke refs/heads/main "$new" "$old"); eq "smoke=off: no background run" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO RED')" "$n"
+kill $SMPID 2>/dev/null
+has "/hackathon:demo-check tries hk smoke first" "$(cat "$HARN/commands/demo-check.md")" "Fast path first"; has "/hackathon:go's ready phase writes the steps file" "$(cat "$HARN/commands/go.md")" "hk smoke init"
+has "the pre-push hook starts the background run" "$(cat "$HARN/templates/githooks/pre-push")" '_smoke "$@"'
+
+echo "# the orchestrator loop: hk orch tick, the review packet, merge, pause"
+git init -q --bare "$T/core12.git"; git -C "$T/seed" push -q "$T/core12.git" main
+for p in o1 w1 w2 w3; do git clone -q "$T/core12.git" "$T/$p"; done; hk o1 init ora >/dev/null; hk w1 init wes >/dev/null; hk w2 init wyn >/dev/null; hk w3 init wim >/dev/null
+has "only the orchestrator's agent ticks" "$(hk w1 orch tick)" "nobody orchestrates"
+(cd "$T/o1" && HK_HUMAN=1 bash .hackathon/bin/hk orch take >/dev/null 2>&1); eq "ora orchestrates" "$(hk o1 orch show)" "@ora orchestrates (you)"
+hk o1 add q-api "files: api/; done: route answers" --size m >/dev/null; hk o1 add q-web "files: web/; done: page renders" --size m >/dev/null; hk o1 add q-api2 "files: api/pay.ts; done: pay works" --size s >/dev/null; hk o1 add q-doc "files: README.md; done: written" --size s >/dev/null
+for p in w1 w2 w3; do hk $p sync >/dev/null; done; hk w1 claim q-api >/dev/null; hk o1 sync >/dev/null
+tick(){ (cd "$T/o1" && HK_ORCH_IDLE_MIN=0 "$@" bash .hackathon/bin/hk orch tick 2>&1); }
+o=$(tick env); b=$(git -C "$T/core12.git" show hackathon-state:BOARD.md)
+has "idle teammates each get a task" "$o" "ASSIGNED q-web to @"; has "...and it says how to undo it" "$o" "undo: hk release"
+hasnt "a task whose files overlap one in progress is never assigned" "$b" "| q-api2 | @w"; has "...it stays free" "$b" "| q-api2 | - | todo"
+eq "two idle teammates, two different tasks" "$(printf '%s\n' "$b" | grep -cE '\| q-(web|doc) \| @(wyn|wim) \| doing')" 2
+hasnt "a teammate with a task in progress is left alone" "$o" "@wes"
+has "the assignments are on the log" "$(git -C "$T/core12.git" show hackathon-state:LOG.md)" "ASSIGNED q-"
+n=$(git -C "$T/core12.git" rev-parse hackathon-state); o=$(tick env); has "nothing changed: the tick is silent" "$o" "ORCH TICK: nothing to do"; eq "...and logs nothing" "$(git -C "$T/core12.git" rev-parse hackathon-state)" "$n"
+[ "$(tick env | wc -l | tr -d ' ')" -le 12 ] && ok "at most 12 lines" || no "at most 12 lines"
+# a claim in the last 5 minutes is not idle
+for p in w2 w3; do hk $p sync >/dev/null; done; hk w2 done "$(printf '%s\n' "$b" | awk -F'|' '$3 ~ /@wyn/ { gsub(/ /, "", $2); print $2 }')" x:1 --no-gate >/dev/null; hk o1 sync >/dev/null
+hk o1 add q-new "files: lib/n.ts; done: n" >/dev/null
+has "a handoff a moment ago is not idle yet (5 minutes)" "$(cd "$T/o1" && bash .hackathon/bin/hk orch tick)" "nothing to do"
+# pause and resume
+has "hk orch pause stops the auto-assign" "$(hk o1 orch pause)" "paused"; o=$(tick env); has "...the tick says so and assigns nobody" "$o" "AUTO-ASSIGN: paused"; hasnt "..." "$o" "ASSIGNED"
+has "hk orch resume" "$(hk o1 orch resume)" "auto-assign on"; has "...then wyn gets the new task" "$(tick env)" "ASSIGNED q-new to @wyn"
+has "a teammate undoes an assignment with hk release" "$(hk w2 sync >/dev/null; hk w2 release q-new)" "RELEASED q-new"
+# the feature stop: only fixes for a RED demo
+hk o1 sync >/dev/null; fmt $(( $(date +%s) + 30*60 + 59 )) > "$T/o1/.hackathon/deadline"; o=$(tick env)
+has "past the feature stop nothing but a fix is assigned" "$o" "IDLE @wyn: nothing to assign (past the feature stop"; hasnt "..." "$(git -C "$T/core12.git" show hackathon-state:BOARD.md)" "| q-new | @wyn | doing"
+hk o1 add fix-nav "files: nav/; do: fix step 1" >/dev/null; hk o1 demo red "step 1 nav" >/dev/null; has "...a fix for a RED demo is" "$(tick env)" "ASSIGNED fix-nav to @wyn"
+echo "YYYY-MM-DDTHH:MM" > "$T/o1/.hackathon/deadline"
+# an unanswered question, and a review with its packet
+hk w3 sync >/dev/null; hk w3 log "ASK @ora: which currency do we show?" >/dev/null; hk o1 sync >/dev/null
+o=$(tick env HK_ORCH_ASK_MIN=0); has "a question older than 10 minutes is surfaced" "$o" "m: @wim ASK @ora: which currency"; has "...as unanswered, with its age" "$o" "UNANSWERED "; hasnt "...a fresh one is not, yet" "$(tick env)" "UNANSWERED"
+hk o1 log "ANSWER @wim: euros" >/dev/null; hasnt "...and an answered one is gone" "$(tick env HK_ORCH_ASK_MIN=0)" "UNANSWERED"
+(cd "$T/w1" && git switch -q -c task/q-api && mkdir -p api && echo "export const r = 1" > api/route.ts && echo x > other.txt && git add -A && git commit -qm "q-api" && git push -q -u origin task/q-api 2>/dev/null)
+hk w1 submit q-api task/q-api --note "route answers 200" >/dev/null; hk o1 sync >/dev/null; (cd "$T/o1" && git fetch -q origin)
+o=$(tick env); has "a review waiting is listed with its risk" "$o" "m: q-api from @wes (2 file(s)"; has "...as waiting, with its age" "$o" "REVIEW waiting "; has "...and the packet command" "$o" "hk orch review q-api"
+o=$(hk o1 orch review q-api); has "the review packet: the card" "$o" "card: files: api/; done: route answers"; has "...the diff stat" "$o" "2 files changed"; has "...files outside the card" "$o" "outside the card's files: other.txt"
+has "...the done check and the builder's note" "$o" "done check: route answers (the builder's note: route answers 200)"; has "...and what to run next" "$o" "hk orch merge q-api --approve"
+has "merge needs the verdict (or --approve)" "$(hk o1 orch merge q-api)" "waiting for your verdict"; has "only the orchestrator merges" "$(hk w2 orch merge q-api --approve)" "only the orchestrator"
+o=$(cd "$T/o1" && HK_SMOKE_DEPLOY_WAIT=0 bash .hackathon/bin/hk orch merge q-api --approve 2>&1); has "approve merges and pushes" "$o" "MERGED task/q-api into main and pushed"
+has "...main has the work" "$(git -C "$T/core12.git" show main:api/route.ts)" "export const r"; has "...and the task is done" "$(git -C "$T/core12.git" show hackathon-state:BOARD.md)" "| done | - | api/route.ts |"
+has "the orchestrator's rules name the tick, in one line" "$(cat "$HARN/rules/orchestrator.md")" "Every 10 minutes run \`hk orch tick\`"
+
+echo "# from the Claude Code dry run: a stale hk on PATH, scaffold plan before Hack Design is cloned, smoke init's steps"
+git clone -q "$T/core11.git" "$T/pa2"; hk pa2 init pat >/dev/null
+mkdir -p "$T/oldhk/plug/bin" "$T/oldhk/bin"; sed 's/^ENGINE=[0-9.]*/ENGINE=5.9.1/' "$HARN/bin/hk" > "$T/oldhk/plug/bin/hk"; printf '#!/bin/sh\nexec bash "%s" "$@"\n' "$T/oldhk/plug/bin/hk" > "$T/oldhk/bin/hk"; chmod +x "$T/oldhk/bin/hk"
+o=$(cd "$T/pa2" && PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk team-check 2>&1); has "team-check: an hk on PATH from another install at another version is a FIX" "$o" "FIX  hk on PATH: $T/oldhk/bin/hk runs engine 5.9.1"; has "...with the command" "$o" "rm $T/oldhk/bin/hk"
+o=$(cd "$T/pa2" && printf '{"source":"startup"}' | PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk session-start --no-rules 2>&1); has "...and the session says so once, at its start" "$o" "HK ON PATH: $T/oldhk/bin/hk runs engine 5.9.1"
+sed "s/^ENGINE=5.9.1/ENGINE=$(sed -n 's/^ENGINE=\([0-9.]*\).*/\1/p' "$HARN/bin/hk")/" "$T/oldhk/plug/bin/hk" > "$T/oldhk/plug/bin/hk.n" && mv "$T/oldhk/plug/bin/hk.n" "$T/oldhk/plug/bin/hk"
+o=$(cd "$T/pa2" && printf '{"source":"startup"}' | PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk session-start --no-rules 2>&1); hasnt "no stale hk: nothing is added to the session start" "$o" "HK ON PATH"
+has "the same version from another install is fine" "$(cd "$T/pa2" && PATH="$T/oldhk/bin:$PATH" bash .hackathon/bin/hk team-check 2>&1)" "OK   hk on PATH"
+printf '## Plan\n- One-line pitch: x\n- Demo path: 1. Two VMs side by side 2. Press Replay 3. A judge presses Stop 4. The judge types an odd input\n- shell: ops-dashboard\n' > "$T/pa2/.hackathon/PLAN.md"
+o=$(cd "$T/pa2" && HK_NPM=/nonexistent bash .hackathon/bin/hk scaffold plan 2>&1); has "scaffold plan before Hack Design is cloned doesn't claim there are no shells" "$o" "Hack Design isn't cloned here yet"; hasnt "..." "$o" "has no shells"
+has "...and keeps the shell the plan names" "$o" "SCAFFOLD shell: ops-dashboard"
+rm -f "$T/pa2/.hackathon/demo-steps.md"; hk pa2 smoke init >/dev/null; s=$(cat "$T/pa2/.hackathon/demo-steps.md"); has "smoke init: a step's number is not left in its caption" "$s" 'say "The judge types an odd input"'; eq "...one say line per step" "$(printf '%s\n' "$s" | grep -c '^say')" 4
+has "hk cmd prints a command's steps from this plugin version" "$(hk pa2 cmd kickoff | head -n 3)" "description:"; has "...an unknown one lists what there is" "$(hk pa2 cmd nope)" "no command 'nope'"
+has "/hackathon:go points at hk cmd, and skips the wait when the pick is given" "$(cat "$HARN/commands/go.md")" "hk cmd <name>"
+node "$T/smoke-srv.js" > "$T/smoke2.port" 2>/dev/null & SM2=$!; i=0; while [ ! -s "$T/smoke2.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+printf 'goto http://127.0.0.1:%s/\nsay "the home page"\n' "$(cat "$T/smoke2.port")" > "$T/pa2/.hackathon/demo-steps.md"; n=$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO GREEN')
+o=$(cd "$T/pa2" && bash .hackathon/bin/hk smoke --no-browser 2>&1); has "pages that load, and nothing else checked: green, but not a DEMO GREEN" "$o" "[pages only: not logged as DEMO GREEN"
+eq "...so the first-green milestone isn't set off by a skeleton" "$(git -C "$T/core11.git" show hackathon-state:LOG.md | grep -c 'DEMO GREEN')" "$n"; kill $SM2 2>/dev/null
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

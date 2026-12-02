@@ -108,6 +108,11 @@ flow(){ # $1 hours, $2 profile, $3 tag
   hk "$A" sync >/dev/null; has "go: all six phases done; a re-run skips them" "$(hk "$A" go)" "all six phases are done"
   is "go: six GO lines on the board" "$(blog | grep -cE ' GO (intake|ideas|plan|design|scaffold|ready) done at \+[0-9]+m: ')" 6
   is "go: the summary is six lines" "$(hk "$A" go summary | wc -l | tr -d ' ')" 6
+  # --- 5.13.1: the route by impact, the steps file, the advisor's brief, the orchestrator's tick
+  has "route: a task's model by impact, with the reason" "$(hk "$A" route explain t3-share)" "ROUTE t3-share"
+  has "smoke: the steps file is written from the demo path" "$(hk "$A" smoke init)" "wrote .hackathon/demo-steps.md"
+  has "advisor: the brief has the idea and the board" "$(hk "$A" brief --advisor)" "## Board"
+  has "orch: the tick is for the orchestrator's agent only" "$(hk "$B" orch tick)" "nobody orchestrates"
   # --- hooks: what every session, prompt and tool call runs must never fail
   rc=0; for h in session-start prompt posttool peek; do (cd "$A" && printf '{"tool_name":"Bash","hook_event_name":"x"}' | bash "$HK" $h >/dev/null 2>&1) || rc=$?; done
   is "hooks: session-start, prompt, posttool and peek exit 0" "$rc" 0
