@@ -2035,7 +2035,10 @@ go) # the fast lane (/hackathon:go): from the pasted challenge to everyone build
         else printf -- '- %s: %s\n' "$1" "$v" >> "$H/PLAN.md"; fi; }
       did=; set1 "One-line pitch" "$(sec 'one-line pitch' | head -n 1)" && did="$did the pitch,"; set1 "Demo path" "$(sec 'demo path' | sed 's/^[-*] *//' | tr '\n' ' ')" && did="$did the demo path,"
       for k in shell theme; do v=$(sec 'design notes' | tr -d '`*' | grep -m1 -iE "^[-[:space:]]*$k[[:space:]]*:" | sed -E 's/^[^:]*:[[:space:]]*//' | awk '{ print tolower($1) }' | tr -cd 'a-z0-9-')
-        [ -n "$v" ] && ! grep -qiE "^[-[:space:]]*$k[[:space:]]*:" "$H/PLAN.md" "$H/DESIGN.md" 2>/dev/null && { echo "- $k: $v" >> "$H/PLAN.md"; did="$did $k $v,"; }; done
+        [ -n "$v" ] && ! grep -qiE "^[-[:space:]]*$k[[:space:]]*:" "$H/PLAN.md" "$H/DESIGN.md" 2>/dev/null && { if grep -qE '^- *(Stack|Demo path)' "$H/PLAN.md"; then   # inside the plan, after the Stack (or Demo path) line, not under the Cut list at the end
+            awk -v add="- $k: $v" '{ print } !d && /^- *(Stack|Demo path)/ { a = NR } END { }' "$H/PLAN.md" >/dev/null; n=$(grep -nE '^- *Stack' "$H/PLAN.md" | head -n1 | cut -d: -f1); [ -n "$n" ] || n=$(grep -nE '^- *Demo path' "$H/PLAN.md" | head -n1 | cut -d: -f1)
+            awk -v n="$n" -v add="- $k: $v" '{ print } NR == n { print add }' "$H/PLAN.md" > "$H/PLAN.md.tmp" && mv "$H/PLAN.md.tmp" "$H/PLAN.md"
+          else echo "- $k: $v" >> "$H/PLAN.md"; fi; did="$did $k $v,"; }; done
       # the tasks: ids must be new, and two cards must not name the same files (hk add checks the board too)
       nt=0; ns=0; seen=" "; tl=$(sec tasks | grep -E '^- *[A-Za-z0-9][A-Za-z0-9._-]*:')
       if [ -n "$tl" ] && inited; then
@@ -2059,7 +2062,7 @@ IMPORT_TASKS
       echo "IMPORTED the ready plan for $id:${did%,}$([ -z "$did" ] && echo ' nothing new (PLAN.md already has its own pitch and demo path)')."
       [ "$ns" -gt 0 ] && echo "$ns task(s) were skipped (above)."
       if inited; then set -- $(go_tasks); [ "$2" -gt 0 ] && [ "$1" -lt "$2" ] && echo "RE-SIZE: $1 task(s) can start now for $2 teammates: split one until everyone has a first task with its own files."
-        [ "$2" -gt 0 ] && [ "$1" -gt $(( $2 * 3 )) ] && echo "RE-SIZE: $1 open tasks for $2 teammates: merge or cut the ones off the demo path."; fi
+        [ "$2" -gt 0 ] && [ "$1" -gt $(( $2 * 3 )) ] && echo "RE-SIZE: $1 tasks can start now for $2 teammate(s): fine for a bigger team; for this one, cut or merge the ones off the demo path."; fi
       echo "ADAPT IT: the plan was written before the challenge was known. Compare it with .hackathon/INTAKE.md (criteria, load-bearing sponsor tech) and change what differs; never ship it unchanged when the challenge differs. Then hk pitch-check (it must say PITCH OK; fill User, Pain and Action), and say what you changed in 3 lines."
       exit 0 ;;
     summary) idea=$(cat "$GD/pick" 2>/dev/null); [ -n "$idea" ] || idea=$(go_logged ideas | sed 's/^+[0-9]*m: //; s/^picked //')
@@ -2125,12 +2128,13 @@ ideas) # the team's idea bank (a private repo, via gh) as seed candidates for ki
     else echo "IDEAS BANK: $rk has no table with an Overall or Score column I can read; open its first lines instead."; fi
   else echo "IDEAS BANK: no ranking file found (RANKING*.md, or a table with an Overall or Score column); use the idea files as they are."; fi
   # event match: the files and ids that mention this event's theme and sponsors most
-  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / { sub(/^# *(Intake:)? */, ""); print; next } NR == 2 && !/^#/ { print; next }
+  ev=$( { [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^## / { th = (tolower($0) ~ /^## *(theme|brief|challenge|problem)/); next } th && !/^[ \t]*$/ && !/<[a-z][^>]*>/'   # the theme first: the cap below never drops it
+    [ -f "$H/INTAKE.md" ] && tr -d '\r' < "$H/INTAKE.md" | awk '/^# / { sub(/^# *(Intake:)? */, ""); print; next } NR == 2 && !/^#/ { print; next }
         /^## / { l = tolower($0); s = (l ~ /load-bearing sponsor/); th = (l ~ /^## *(theme|brief|challenge|problem)/); next }
         th && !/^[ \t]*$/ && !/<[a-z][^>]*>/ { print; next } s && /^- / { l = substr($0, 3); i = index(l, ":"); print (i ? substr(l, 1, i - 1) : l) }'
     [ -f "$H/PLAN.md" ] && grep -iE '^- *(Brief|Theme|Sponsor|Name)' "$H/PLAN.md" | tr -d '\r' | sed -E 's/^- *[^:(]*(\([^)]*\))? *: *//'; } 2>/dev/null \
-    | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4' \
-    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done|help|helps|people|using|used|based|better|less|across|around|through|every|other|also|such|want|wants|open|track|tracks|smaller|bigger|great|good' | awk '!seen[$0]++' | head -n 14)   # in the order written: the title and theme first, so the cap never drops them
+    | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | awk 'length($0) >= 4 && $0 !~ /^[0-9]+$/' \
+    | grep -vxE 'theme|themes|brief|problem|intake|challenge|pasted|partner|sponsor|sponsors|tech|with|that|this|from|what|they|their|your|into|about|event|hackathon|build|plan|lines|most|asks|team|none|guess|given|handle|name|before|after|stop|moves|over|them|more|each|only|their|when|where|which|will|would|could|should|make|makes|need|needs|does|done|help|helps|people|using|used|based|better|less|across|around|through|every|other|also|such|want|wants|open|track|tracks|smaller|bigger|great|good' | awk '!seen[$0]++' | head -n 20)   # in the order written: the title and theme first, so the cap never drops them
   if [ -n "$ev" ]; then re=$(printf '%s\n' $ev | paste -sd'|' -)
     io=$(printf '%s\n' "$other" | grep -iE '(^|/)ideas?/'); [ -n "$io" ] || io=$(printf '%s\n' "$other" | grep -viE 'critique|review|brief|rubric')
     pool=$( { for x in $dd; do printf '%s\n' "$md" | grep "^$x/"; done; printf '%s\n' "$io"; } | grep -v '^$' | sort -u)   # deep dives and idea lists, not research or critiques

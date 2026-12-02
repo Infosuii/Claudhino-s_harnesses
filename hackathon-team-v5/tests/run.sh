@@ -2685,4 +2685,15 @@ has "/hackathon:judge-me reads JUDGES.md" "$(cat "$HARN/commands/judge-me.md")" 
 has "the pitch script is tailored to the judges" "$(cat "$HARN/commands/pitch.md")" "tailor the script to those judges"
 rm -rf "$EA/ref/Hack-Ideas"
 
+echo "# from the real dry run: the theme leads the event words; an imported shell lands inside the plan"
+git clone -q "$T/core7.git" "$T/ec"; hk ec init eda >/dev/null; EC=$T/ec/.hackathon; mkdir -p "$EB/General/top"
+printf '# G7-01 Twin Run\nLegacy COBOL migration for banks: prove the rewrite matches.\n' > "$EB/General/top/G7-01-twin-run.md"; printf '# G7-02 Qualifier Agents\nAgents that do real work on persistent machines for the express qualifier.\n' > "$EB/General/top/G7-02-agents.md"
+printf '# Intake: Arctic Express 2026 qualifier: agents that do real work on persistent machines with many more words than the cap allows here today (Boat)\nPasted by @eda. Build an agent that finishes a real job end to end on a persistent machine.\n\n## Theme\nLegacy COBOL migration for banks\n\n## Load-bearing sponsor tech\n- Boat: runs it\n' > "$EC/INTAKE.md"
+o=$(cd "$T/ec" && HK_GH="$T/evgh/gh" bash .hackathon/bin/hk ideas 2>&1 | sed -n '/^Matches for this event/,$p')
+has "the Theme's words come first, whatever the title's length" "$(printf '%s\n' "$o" | head -n1)" "(legacy cobol migration banks"; hasnt "...and a bare year is not a word" "$(printf '%s\n' "$o" | head -n1)" "2026"
+tr -d '\r' < "$HARN/templates/PLAN.md" > "$EC/PLAN.md"; hk ec go import G1-02 >/dev/null
+eq "an imported shell is written inside the plan, before the Cut list" "$(awk '/^## Cut list/ { c = NR } /^- shell: agent-console/ { s = NR } END { print (s && c && s < c) ? "inside" : "after" }' "$EC/PLAN.md")" inside
+has "...where hk scaffold finds it" "$(cd "$T/ec" && HK_NPM=/nonexistent bash .hackathon/bin/hk scaffold plan 2>&1)" "ledger"
+rm -rf "$EC/ref/Hack-Ideas"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
