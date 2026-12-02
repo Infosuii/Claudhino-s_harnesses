@@ -31,10 +31,35 @@ has "sets up .design like the builder" "gh repo clone CriticalRegion/Hack-Design
 grep -q 'gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci' "$HARN/agents/builder.md" \
   && ok "...the same clone line as agents/builder.md" || no "...the same clone line as agents/builder.md"
 
+# round 2: shell-aware polish and fast mode
+has "argument-hint takes fast and a url" "argument-hint: [fast] [url]"
+has "fast mode is documented" "/hackathon:polish fast"
+has "fast mode: one round" "one round, \`BLOCKING\` fixes only"
+has "fast mode skips the LOOK checklist" "skip in fast mode"
+has "fast mode finishes in under 5 minutes" "under 5 minutes"
+has "reads the shell marker file" ".hack-shell.json"
+has "compares with the shell's baseline score" "baseline"
+has "never restyles a shell" "Never restyle, re-theme or re-lay-out a shell"
+has "marker rule: fix only the top item when nothing regressed" "fix only the first item of \`top\`"
+has "the 4-round cap is still there with the shell rule" "Rounds (at most 4)"
+[ "$(grep -c 'hack-shell.json' "$P")" -ge 1 ] && ok "marker file named" || no "marker file named"
+
 D=${HACK_DESIGN_DIR:-}
 if [ -z "$D" ]; then echo "ok: skipped scoring checks (HACK_DESIGN_DIR unset)"
 elif [ ! -f "$D/scripts/lib/score.ts" ]; then no "HACK_DESIGN_DIR=$D has scripts/lib/score.ts"
 else
+  if [ -d "$D/shells" ]; then
+    n=0; bad=0
+    for sd in "$D"/shells/*/; do
+      case "$sd" in */_shared/) continue;; esac
+      n=$((n+1)); m=$sd/SHELL.md
+      for h in "## Screens" "## Data to replace" "## Demo moment"; do grep -qxF "$h" "$m" 2>/dev/null || bad=$((bad+1)); done
+    done
+    [ "$n" -ge 6 ] && ok "Hack-Design has $n shells" || no "Hack-Design has 6 shells (found $n)"
+    [ "$bad" -eq 0 ] && ok "every SHELL.md has the three headings" || no "every SHELL.md has the three headings ($bad missing)"
+    sl=$(cd "$D" && node scripts/shells.ts 2>/dev/null | awk -F' [|] ' 'NF==3' | wc -l | tr -d ' ')
+    case "$sl" in 0|"") echo "ok: skipped npm run shells check (needs Node 22.18+)";; *) [ "$sl" -ge 6 ] && ok "npm run shells prints one 'name | use when | screens' line per shell" || no "npm run shells lines: $sl";; esac
+  fi
   T=$(mktemp -d "${TMPDIR:-/tmp}/om-test.XXXXXX"); trap 'rm -rf "$T"' EXIT
   cat > "$T/score.mjs" <<'JS'
 const { group, rank, score } = await import(process.argv[2]);
