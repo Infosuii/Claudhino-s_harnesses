@@ -35,6 +35,9 @@
 #                into PLAN.md's Live URL, and the GO scaffold line. Never overwrites an app without --force)
 #              advise due | log "<move 1>"   (/hackathon:advise's checkpoints: after the skeleton ships, at the first DEMO GREEN, 30 minutes before
 #                the feature stop; once each for the team; setting advisor, on in the qualifier and max profiles); brief --advisor is its input
+#              route explain <id>   (the model for a task by impact: demo-path ui/logic/integration of size h -> the builder on Opus with a quality bar;
+#                small copy/infra/fix -> Sonnet, lean; profile max: every demo-path task on Opus; PULSE CRITICAL or a nearly spent budget_usd:
+#                off-demo-path tasks drop one tier. A card may say kind: ui|logic|integration|copy|fix|infra; else it is inferred. route=off hides it)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -680,8 +683,47 @@ EOF
       [ "$ba" = release ] && bg log "BUDGET-OVER $id: $(kfmt "$used") output tokens used, budget $(kfmt "$b") (@$ME; not released automatically)"
     fi
   done; return 0; }
-claim_hint(){ local z b; z=$(meta_get "$1" size); b=$(meta_get "$1" budget)
-  [ -n "$z" ] && [ "$(cfg route)" = on ] && echo "ROUTE: size $z -> $(size_model "$z")"
+route_demo_words(){ # the demo path's files and step words (PLAN.md), lowercased, one per line
+  [ -f "$H/PLAN.md" ] || return 0
+  tr -d '\r' < "$H/PLAN.md" | awk '/^- *Demo path/ { on = 1; sub(/^[^:]*:/, ""); print; next } on && /^- / { on = 0 } on && /^([ \t]+|[0-9]+\.)/ { print }'; }
+route_kind(){ # card -> ui|logic|integration|copy|fix|infra: a "kind: x" on the card wins, else inferred from the id, the files and the done check
+  local id=$1 c; c=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
+  case $c in *"kind: ui"*) echo ui; return;; *"kind: logic"*) echo logic; return;; *"kind: integration"*) echo integration; return;; *"kind: copy"*) echo copy; return;; *"kind: fix"*) echo fix; return;; *"kind: infra"*) echo infra; return;; esac
+  case $id in fix-*) echo fix; return;; esac
+  case $c in *readme*|*.md*|*" copy"*|*wording*|*"pitch"*|*"labels"*) echo copy; return;; esac
+  case $c in *package.json*|*dockerfile*|*.github/*|*vercel.json*|*scaffold*|*deploy*|*".env"*|*tsconfig*|*"config."*) echo infra; return;; esac
+  case $c in *sponsors/*|*webhook*|*"/api/"*|*" api "*|*sdk*|*oauth*|*"client.ts"*|*"client.py"*|*integration*) echo integration; return;; esac
+  case $c in *.tsx*|*.jsx*|*.css*|*.vue*|*.svelte*|*components/*|*pages/*|*screen*|*"renders"*|*" ui"*|*layout*) echo ui; return;; esac
+  echo logic; }
+route_on_demo(){ # card: is it on the demo path? (one of its files is named there, or it shares two longer words with the steps)
+  local c=$1 dw f; dw=$(route_demo_words | tr 'A-Z' 'a-z'); [ -n "$dw" ] || return 1
+  case $(printf '%s' "$c" | tr 'A-Z' 'a-z') in *"demo path"*|*"demo-path"*) return 0;; esac
+  for f in $(printf '%s' "$c" | sed -n 's/.*[Ff]iles: *\([^;]*\).*/\1/p' | tr ',' ' '); do f=${f%/}; [ -n "$f" ] || continue; case $dw in *"$(printf '%s' "$f" | tr 'A-Z' 'a-z')"*) return 0;; esac; done
+  [ "$(printf '%s\n' "$c" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '\n' | awk -v dw="$dw" 'BEGIN { gsub(/[^a-z0-9]+/, " ", dw); dw = " " dw " " } length($0) >= 5 && !s[$0]++ && index(dw, " " $0 " ") { n++ } END { print n + 0 }')" -ge 2 ]; }
+route_pressure(){ # why to save now (the last PULSE line is CRITICAL, or the usage budget is nearly spent), or nothing
+  local l b s; l=$(grep -E '^[0-9:]+ @[^ ]+ PULSE ' "$WT/LOG.md" 2>/dev/null | tail -n1); case $l in *" PULSE CRITICAL"*) echo "PULSE CRITICAL"; return;; esac
+  b=$(cfg budget_usd); case $b in ''|0|0.*|*[!0-9.]*) return 0;; esac; [ -s "$H/.hh/cost.json" ] || return 0
+  s=$(node -e 'try{const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=Object.values(c).reduce((a,x)=>a+(Number(x.cost)||0),0);if(t>=0.9*Number(process.argv[2]))console.log(Math.round(t))}catch(e){}' "$H/.hh/cost.json" "$b" 2>/dev/null)
+  [ -n "$s" ] && echo "the budget is nearly spent (\$$s of \$$b)"; return 0; }
+route_why(){ # id -> "<tier>|<kind>|<demo yes/no>|<why>" by impact; nothing when the task has no size and nothing else decides
+  local id=$1 z c k d=no t why pr
+  z=$(meta_get "$id" size); c=$(get "$id" ref); [ -n "$c" ] || return 0; k=$(route_kind "$id" "$c"); route_on_demo "$c" && d=yes
+  if [ "$(cfg usage)" = max ]; then [ "$d" = yes ] && { echo "opus|$k|$d|profile max: every demo-path task gets the builder on Opus"; return; }; [ -n "$z" ] || return 0; fi
+  [ -n "$z" ] || return 0
+  case "$d:$k:$z" in
+    yes:ui:h|yes:logic:h) t=opus; why="a hard $k task on the demo path, where judges look: the builder on Opus, with the quality bar (every state, the real copy, the edge cases a judge hits)";;
+    yes:integration:h) t=opus; why="the hard integration on the demo path: its first slice on Opus, with the quality bar";;
+    *:copy:s|*:infra:s|*:fix:s) t=sonnet; why="a small $k task: the builder on Sonnet with a lean brief (the card and its files, nothing else)";;
+    *:h) t=sonnet; why="hard but off the demo path: the builder on Sonnet; two failed fixes go to the deep agent";;
+    *:m) t=sonnet; why="size m: the builder on Sonnet";;
+    *) t=haiku; why="size s: a cheap agent or model is enough";;
+  esac
+  if [ "$d" = no ]; then pr=$(route_pressure); if [ -n "$pr" ]; then case $t in opus) t=sonnet;; sonnet) t=haiku;; esac; why="$why; down one tier, off the demo path: $pr"; fi; fi
+  echo "$t|$k|$d|$why"; }
+claim_hint(){ local z b r t; z=$(meta_get "$1" size); b=$(meta_get "$1" budget)
+  if [ "$(cfg route)" = on ]; then r=$(route_why "$1"); t=${r%%|*}   # by impact first: where judges look gets Opus, small chores stay lean; else by size, as before
+    case "$t:$r" in opus:*|sonnet:*lean*|*"down one tier"*) echo "ROUTE: $1 -> $t: $(printf '%s' "$r" | cut -d'|' -f4). Start the builder agent with model: $t (hk route explain $1).";;
+      *) [ -n "$z" ] && echo "ROUTE: size $z -> $(size_model "$z")";; esac; fi
   [ -n "$b" ] && echo "BUDGET: $(kfmt "$b") output tokens for this task; you get a warning at the next prompt once you pass it."; return 0; }
 do_peek(){ # every prompt: urgent + fyi lines since last look (from the last background fetch); never blocks
   inited && [ -n "$R" ] || exit 0
@@ -1893,6 +1935,12 @@ advise) # the advisor's checkpoints (/hackathon:advise): due | log "<move 1>"
       msg="ADVISE +$(adv_min)m: $m"; echo "$msg"; if inited; then o=$(bash "$SELF" log "$msg" 2>&1) || echo "$o"; fi; exit 0;;
     *) die 'usage: hk advise due | log "<move 1>"';;
   esac ;;
+
+route) # route explain <id>: the model for a task, by impact (kind, on the demo path, size, profile, budget pressure), and why, in one line
+  [ "${1:-}" = explain ] && [ -n "${2:-}" ] || die "usage: hk route explain <task id>"; id=$2; valid_id "$id"; need
+  [ -n "$(get "$id" id)" ] || die "no task '$id'"; r=$(route_why "$id")
+  [ -n "$r" ] || { echo "ROUTE $id: no size set, so no route (hk size $id s|m|h); kind $(route_kind "$id" "$(get "$id" ref)"), $(route_on_demo "$(get "$id" ref)" && echo "on" || echo "off") the demo path."; exit 0; }
+  echo "ROUTE $id -> $(printf '%s' "$r" | cut -d'|' -f1) (kind $(printf '%s' "$r" | cut -d'|' -f2), $([ "$(printf '%s' "$r" | cut -d'|' -f3)" = yes ] && echo on || echo off) the demo path, size $(meta_get "$id" size)$([ "$(cfg route)" = on ] || echo '; route=off: not shown at claim')): $(printf '%s' "$r" | cut -d'|' -f4)."; exit 0 ;;
 
 scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking skeleton on its own branch, deployed when this machine can.
   # plan (what it would do) | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]. Each step fails safe: one line and on.

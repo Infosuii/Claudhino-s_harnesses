@@ -2776,4 +2776,30 @@ fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "an advise in the l
 hk va1 config set advisor=off >/dev/null; hasnt "advisor=off: no checkpoint is raised" "$(hk va1 clock)" "ADVISOR"; has "...and hk advise due says so" "$(hk va1 advise due)" "advisor=off"
 echo "YYYY-MM-DDTHH:MM" > "$VA/deadline"
 
+echo "# routing by impact: kind, the demo path, size, profile, budget pressure"
+git init -q --bare "$T/core10.git"; git -C "$T/seed" push -q "$T/core10.git" main; git clone -q "$T/core10.git" "$T/ra"; hk ra init rae >/dev/null; RA=$T/ra/.hackathon
+printf '## Plan\n- One-line pitch: x\n- Demo path: 1. open `src/App.tsx` and type a message 2. the booking from `src/api/plan.ts` appears\n' > "$RA/PLAN.md"
+hk ra add r-ui "files: src/App.tsx; done: the chat renders every state" --size h >/dev/null; hk ra add r-int "files: src/api/plan.ts, src/sponsors/verda/client.ts; done: the route answers" --size h >/dev/null
+hk ra add r-copy "files: README.md; done: the pitch is on it" --size s >/dev/null; hk ra add r-off "files: tools/export.ts; done: csv export works" --size h >/dev/null
+hk ra add r-mid "files: lib/price.ts; done: prices sum" --size m >/dev/null; hk ra add r-kind "files: lib/x.ts; kind: infra; done: ci passes" --size s >/dev/null; hk ra add r-none "files: lib/y.ts; done: z" >/dev/null
+rx(){ hk ra route explain "$1"; }
+has "inferred: a .tsx screen is ui" "$(rx r-ui)" "kind ui, on the demo path"; has "...a sponsor client and an api route are integration" "$(rx r-int)" "kind integration, on the demo path"
+has "...README is copy" "$(rx r-copy)" "kind copy, off the demo path"; has "...a kind on the card wins" "$(rx r-kind)" "kind infra"; has "...the rest is logic" "$(rx r-mid)" "kind logic"
+has "policy: a hard demo-path ui task -> the builder on Opus, with the quality bar" "$(rx r-ui)" "ROUTE r-ui -> opus"; has "...and says why" "$(rx r-ui)" "quality bar"
+has "policy: the hard demo-path integration -> Opus" "$(rx r-int)" "ROUTE r-int -> opus"
+has "policy: small copy -> Sonnet with a lean brief" "$(rx r-copy)" "ROUTE r-copy -> sonnet"; has "...small infra too" "$(rx r-kind)" "lean brief"
+has "policy: hard but off the demo path -> Sonnet, deep on two failed fixes" "$(rx r-off)" "ROUTE r-off -> sonnet"; has "policy: size m -> Sonnet" "$(rx r-mid)" "ROUTE r-mid -> sonnet"
+has "no size: no route, but the kind is said" "$(rx r-none)" "no size set"
+o=$(hk ra claim r-ui); has "claim prints the impact route and the model to pass" "$o" "ROUTE: r-ui -> opus"; has "...for the builder" "$o" "Start the builder agent with model: opus"
+has "the builder knows the quality bar" "$(cat "$HARN/agents/builder.md")" "quality bar"; has "/hackathon:claim passes the model" "$(cat "$HARN/commands/claim.md")" "Start the \`builder\` agent with that \`model:\`"
+hk ra log "PULSE CRITICAL: the team is at 91% of its usage" >/dev/null
+has "budget pressure: off the demo path drops one tier, and the line says so" "$(rx r-off)" "ROUTE r-off -> haiku"; has "...why" "$(rx r-off)" "down one tier, off the demo path: PULSE CRITICAL"
+has "...the demo path keeps Opus" "$(rx r-ui)" "ROUTE r-ui -> opus"
+hk ra log "PULSE OK: 40%" >/dev/null; has "pressure gone: back to Sonnet" "$(rx r-off)" "ROUTE r-off -> sonnet"
+mkdir -p "$RA/.hh"; echo '{"s1":{"cost":19}}' > "$RA/.hh/cost.json"; has "a nearly spent budget_usd is pressure too" "$(cd "$T/ra" && HK_BUDGET_USD=20 bash .hackathon/bin/hk route explain r-off)" "the budget is nearly spent (\$19 of \$20)"; rm -f "$RA/.hh/cost.json"
+hk ra add r-dm "files: src/App.tsx; kind: copy; done: labels" >/dev/null 2>&1; hk ra add r-dm "files: src/App.tsx; kind: copy; done: labels" >/dev/null 2>&1
+has "profile max: every demo-path task on Opus, sized or not" "$(cd "$T/ra" && HK_USAGE=max bash .hackathon/bin/hk route explain r-dm)" "ROUTE r-dm -> opus"
+hk ra config set route=off >/dev/null; hasnt "route=off: nothing at claim" "$(hk ra claim r-int)" "ROUTE"; has "...explain still answers" "$(rx r-int)" "route=off"
+has "usage" "$(hk ra route)" "usage: hk route explain"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]

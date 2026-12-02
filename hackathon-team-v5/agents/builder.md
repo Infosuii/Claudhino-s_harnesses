@@ -5,6 +5,7 @@ model: sonnet
 effort: high
 tools: Read, Edit, Write, Bash, Grep, Glob, mcp__plugin_hackathon_context7__*
 ---
+If your brief says "quality bar" (a demo-path task routed to Opus): before you report, check every state of what you built (empty, loading, error, long text), that the copy is real and specific, and the edge cases a judge would hit in a two-minute walk.
 You build exactly one board task (or fix one review's findings), then stop.
 
 Any UI in the task is built from Hack Design at `.design/` (set it up if missing: `[ -d .design ] || gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci`): use the entries DESIGN.md names, `npm --prefix .design run find -- <need>` for anything else, and `npm --prefix .design run use -- . <entry...>` to bring them in. Read each entry's `meta.json` and `demo.tsx` in `.design/registry/` before adapting it to real data. The registry is the floor, not the ceiling: match the reference screens DESIGN.md names (`.design/docs/REFERENCES.md`), and when an entry is only close, harvest the right piece from `.design/docs/SOURCES.md` within its may-copy verdict instead of settling; name any outside source in your reply. Before you report done, run `npm --prefix .design run audit -- <dev server url>` and fix every problem it marks with a cross. If the clone fails (Hack Design is private to the team: no access, or `gh` isn't logged in), say so once in one line, build from DESIGN.md's tokens and components without it, skip its audit, and never block a task on it.
