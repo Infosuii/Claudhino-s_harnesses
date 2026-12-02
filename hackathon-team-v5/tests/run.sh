@@ -2749,4 +2749,31 @@ has "...routes, components" "$b" "| k1 | - | todo | - | files: app/page.tsx, src
 has "...a path another card already has is left alone, so the cards stay apart" "$b" "| k3 | - | todo | - | files: src/App.tsx; done: it renders |"; has "...other paths are untouched" "$b" "files: legacy/run.sh"
 has "a second run changes nothing" "$(hk ja go align)" "every task card already fits"
 
+echo "# the Opus advisor: a brief under the cap, checkpoints once each, an off switch"
+[ -f "$HARN/agents/advisor.md" ] && [ -f "$HARN/commands/advise.md" ] && ok "the advisor agent and /hackathon:advise exist" || no "the advisor agent and /hackathon:advise exist"
+o=$(cat "$HARN/agents/advisor.md"); has "the advisor runs on Opus" "$o" "model: opus"; has "...never edits" "$o" "never edit anything"; has "...and answers in the fixed shape" "$o" "MOVE 1: <what"; has "...with a risk and the idea" "$o" "RISK: "
+hasnt "...it has no tools that write" "$(sed -n '/^tools:/p' "$HARN/agents/advisor.md")" "Edit"
+o=$(cat "$HARN/commands/advise.md"); has "/hackathon:advise builds the brief with hk" "$o" "hk brief --advisor"; has "...and logs the ADVISE line" "$o" "hk advise log"
+git init -q --bare "$T/core9.git"; git -C "$T/seed" push -q "$T/core9.git" main; git clone -q "$T/core9.git" "$T/va1"; hk va1 init val >/dev/null; VA=$T/va1/.hackathon
+eq "advisor is off by default (sprint)" "$(hk va1 config get advisor)" off; hk va1 config profile qualifier >/dev/null; eq "...and on in the qualifier profile" "$(hk va1 config get advisor)" on
+printf '## Plan\n- One-line pitch: For students who miss the cheap trains, Railmate books the trip in one message.\n- Demo path: 1. open 2. book\n' > "$VA/PLAN.md"
+printf '# Intake: Rail\n\n## Judging criteria\n- Impact: 60%% (given)\n- Demo: 40%% (guess)\n' > "$VA/INTAKE.md"
+( cd "$VA/state" && i=1; while [ $i -le 150 ]; do echo "| big$i | - | todo | - | files: area$i/one.ts, area$i/two.ts; do: a long description of part $i of the product that goes on and on for the whole line; done: it works and the test for part $i passes |" >> BOARD.md; i=$((i + 1)); done; git add -A; git commit -qm big )
+{ echo "# map"; i=1; while [ $i -le 400 ]; do echo "src/file$i.ts: export fn$i, Type$i, helper$i"; i=$((i + 1)); done; } > "$VA/MAP.md"
+hk va1 log "JUDGE-ME 3/5: a train booker; top gap: no empty state" >/dev/null
+b=$(hk va1 brief --advisor); n=$(printf '%s' "$b" | wc -c | tr -d ' ')
+[ "$n" -le 48000 ] && ok "the brief stays under the 12k-token cap on a board of 150 tasks and a 400-line map ($n chars, ~$((n / 4)) tokens)" || no "the brief stays under the cap" "$n chars"
+has "...with the idea" "$b" "Railmate books the trip"; has "...the criteria and weights" "$b" "Impact: 60% (given)"; has "...the board, cut with a count" "$b" "open tasks not shown"; has "...the last signals" "$b" "JUDGE-ME 3/5"; has "...and the code map" "$b" "src/file1.ts"
+hasnt "no checkpoint is due at the start" "$(hk va1 advise due)" "ADVISE DUE"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; has "30 minutes before the feature stop: the prestop checkpoint" "$(hk va1 advise due)" "ADVISE DUE: prestop"
+fmt $(( $(date +%s) + 9*3600 )) > "$VA/deadline"
+(cd "$T/va1" && printf '{"name":"x"}\n' > package.json); hk va1 go done scaffold "starter, local only" >/dev/null
+has "after the skeleton ships: the scaffold checkpoint" "$(hk va1 advise due)" "ADVISE DUE: scaffold"; has "...raised on the clock line" "$(hk va1 clock)" "ADVISOR: checkpoint due (the skeleton has shipped)"
+has "hk advise log writes the ADVISE line" "$(hk va1 advise log "finish the booking route before the map")" "ADVISE +"; has "...on the board" "$(git -C "$T/core9.git" show hackathon-state:LOG.md)" "ADVISE +"
+hasnt "...and the checkpoint doesn't fire twice" "$(hk va1 advise due; hk va1 clock)" "checkpoint due"
+hk va1 demo green http://x >/dev/null; has "the first DEMO GREEN: the slice checkpoint" "$(hk va1 advise due)" "ADVISE DUE: slice"; hk va1 advise log "polish the first screen" >/dev/null; hasnt "...once" "$(hk va1 advise due)" "ADVISE DUE"
+fmt $(( $(date +%s) + 110*60 + 59 )) > "$VA/deadline"; hasnt "an advise in the last 45 minutes covers the pre-stop checkpoint" "$(hk va1 advise due)" "ADVISE DUE"
+hk va1 config set advisor=off >/dev/null; hasnt "advisor=off: no checkpoint is raised" "$(hk va1 clock)" "ADVISOR"; has "...and hk advise due says so" "$(hk va1 advise due)" "advisor=off"
+echo "YYYY-MM-DDTHH:MM" > "$VA/deadline"
+
 echo; echo "passed $pass, failed $fail"; [ $fail = 0 ]
