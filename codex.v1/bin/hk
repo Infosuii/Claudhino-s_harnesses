@@ -33,6 +33,14 @@
 #                shell (named in DESIGN.md or PLAN.md, else picked from the idea; none: the starter) into an empty project on branch t1-skeleton,
 #                hk kit add for each load-bearing sponsor; ship: commit, deploy when hk preflight deploy says OK (HK_DEPLOY_CMD: your own), the URL
 #                into PLAN.md's Live URL, and the GO scaffold line. Never overwrites an app without --force)
+#              advise due | log "<move 1>"   (/hackathon:advise's checkpoints: after the skeleton ships, at the first DEMO GREEN, 30 minutes before
+#                the feature stop; once each for the team; setting advisor, on in the qualifier and max profiles); brief --advisor is its input
+#              route explain <id>   (the model for a task by impact: demo-path ui/logic/integration of size h -> the builder on Opus with a quality bar;
+#                small copy/infra/fix -> Sonnet, lean; profile max: every demo-path task on Opus; PULSE CRITICAL or a nearly spent budget_usd:
+#                off-demo-path tasks drop one tier. A card may say kind: ui|logic|integration|copy|fix|infra; else it is inferred. route=off hides it)
+#              smoke [url] [--no-browser] [--no-log] | smoke init   (.hackathon/demo-steps.md played as a check: every goto and every demo API
+#                answers 2xx within 3 s; with playwright-core from .design/ the clicks and types run and a console error fails; then hk demo
+#                green|red. After a push to main that touches the demo path it runs in the background and reports only a RED; smoke=off stops that)
 #              intake template | check   (.hackathon/INTAKE.md for a pasted partner challenge: /hackathon:intake fills the template;
 #                check: the four sections, weights marked (given) or (guess) adding up to 100, 3 questions, at most 60 lines)
 #              ideas   (the team's idea bank, CriticalRegion/Hack-Ideas via gh, cloned to .hackathon/ref/; unreachable: one line, exit 0)
@@ -85,7 +93,7 @@ set -u
 # Git exports these to hooks (post-commit, pre-push); they would point our git calls at the wrong index/repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-ENGINE=5.13.0   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
+ENGINE=5.13.1   # the engine's version, the same file in the Claude Code and the Devin plugin: written beside each teammate's heartbeat (SEEN.md) so version skew shows
 CODEX=0; [ "${HK_HOOK_FORMAT:-}" = codex ] && CODEX=1   # Codex (ChatGPT): Claude Code's hook dialect, but file edits are apply_patch calls and Stop wants JSON
 DEVIN=0; [ "${HK_HOOK_FORMAT:-}" = devin ] && DEVIN=1   # hook JSON dialect + tool names differ on Devin
 SELF=$PLUGIN/bin/hk
@@ -141,7 +149,7 @@ if [ "$CMD" = posttool ] && [ -z "${HK_NO_FAST:-}" ]; then
     exit 0
   done
 fi
-HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map "
+HOOKCMDS=" session-start rules peek prompt posttool pretool watch permit autostop contract flail _cost _beat _bgfetch _post _map _smoke "
 quiet_cmd(){ case "$HOOKCMDS" in *" $CMD "*) return 0;; esac
   { [ "$CMD" = sync ] && [ "${1:-}" = --hook ]; } || { [ "$CMD" = clock ] && [ -n "${1:-}" ]; }; }
 die(){ echo "$*"; exit 1; }
@@ -409,7 +417,7 @@ fetch_every:20:HK_FETCH_EVERY watch_every:15:HK_WATCH_INTERVAL guard:off:HK_GUAR
 monitor:on:HK_MONITOR notify:on:HK_NOTIFY route:on: budget_usd:0:HK_BUDGET_USD budget_action:warn:HK_BUDGET_ACTION
 review_rounds:3:HK_REVIEW_ROUNDS goal_rounds:3:HK_GOAL_ROUNDS night_wake_cap:20:HK_NIGHT_WAKE_CAP
 usage:budget:HK_USAGE rules:full:HK_RULES fleet:0:HK_FLEET context_cap:off:HK_CONTEXT_CAP ui_auto:on:HK_UI_AUTO
-polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on: pulse:on: showcase:on: usage_limit::HK_PULSE_LIMIT"
+polish:on: originality:on: kits:on: demo_video:on: cockpit:on: env:on: demo_guard:on: pulse:on: showcase:on: usage_limit::HK_PULSE_LIMIT advisor:off: smoke:on: orch_auto:on:"
 cfg_def(){ local d; for d in $CFG_DEFS; do case $d in "$1":*) printf '%s' "$d"; return 0;; esac; done; return 1; }
 cfg(){ # effective value of a setting
   local d v e; d=$(cfg_def "$1") || { echo ""; return; }
@@ -424,7 +432,7 @@ cfg_ok(){ # key value -> valid?
     fleet) case $2 in ''|*[!0-9]*) ;; *) [ "$2" -le 16 ] && return 0;; esac;;
     collision) case $2 in refuse|warn|off) return 0;; esac;;
     budget_action) case $2 in off|warn|release) return 0;; esac;;
-    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard|pulse|showcase) case $2 in on|off) return 0;; esac;;
+    lean|lean_settings|ideation|demo_first|handoff_gate|loop_guard|reviewer|midtask|wake|contract_alerts|prepush|config_protect|autoapprove|guard|stop_check|monitor|notify|route|ui_auto|polish|originality|kits|demo_video|cockpit|env|demo_guard|pulse|showcase|advisor|smoke|orch_auto) case $2 in on|off) return 0;; esac;;
     budget_usd) case $2 in ''|*[!0-9.]*) ;; *) return 0;; esac;;
     usage_limit) [ "$2" = - ] && return 0; [ -n "$(tok "$2")" ] && return 0;;   # the team's output-token cap for hk pulse (5m, 800k, 5000000); - clears it
     context_cap) [ "$2" = off ] && return 0; case $2 in ''|*[!0-9]*) ;; *) [ "$2" -ge 100000 ] && [ "$2" -le 1000000 ] && return 0;; esac;;   # tokens; Claude Code takes 100k and up
@@ -435,14 +443,14 @@ cfg_ok(){ # key value -> valid?
 profile_kv(){ case $1 in
   # qualifier: a one-day event (8-10 hours). Sprint, with the feature stop 90 minutes out, polish from 3 hours out, and the day's
   # timeline from .hackathon/start: idea lock +1h, vertical slice green +3h, backup video after the first green, rehearsal after the stop
-  qualifier) echo "profile=qualifier usage=budget rules=full fleet=0 lean=on demo_first=on collision=refuse reviewer=off wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=180 freeze_at=90 guard=off stop_check=off handoff_gate=off";;
-  sprint)  echo "profile=sprint usage=budget rules=full fleet=0 lean=on demo_first=on collision=refuse reviewer=off wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=240 freeze_at=60 guard=off stop_check=off handoff_gate=off";;
-  crunch)  echo "profile=crunch usage=budget rules=full fleet=0 lean=on demo_first=on collision=warn reviewer=off wake_cap=12 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=off autoapprove=on auto_budget=6h stale_min=30 polish_at=360 freeze_at=60 guard=off stop_check=off handoff_gate=off";;
-  careful) echo "profile=careful usage=budget rules=full fleet=0 lean=off demo_first=off collision=refuse reviewer=on wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=60 polish_at=240 freeze_at=90 guard=on stop_check=on handoff_gate=on";;
+  qualifier) echo "profile=qualifier usage=budget rules=full fleet=0 lean=on demo_first=on collision=refuse reviewer=off wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=180 freeze_at=90 guard=off stop_check=off handoff_gate=off advisor=on";;
+  sprint)  echo "profile=sprint usage=budget rules=full fleet=0 lean=on demo_first=on collision=refuse reviewer=off wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=240 freeze_at=60 guard=off stop_check=off handoff_gate=off advisor=off";;
+  crunch)  echo "profile=crunch usage=budget rules=full fleet=0 lean=on demo_first=on collision=warn reviewer=off wake_cap=12 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=off autoapprove=on auto_budget=6h stale_min=30 polish_at=360 freeze_at=60 guard=off stop_check=off handoff_gate=off advisor=off";;
+  careful) echo "profile=careful usage=budget rules=full fleet=0 lean=off demo_first=off collision=refuse reviewer=on wake_cap=3 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=60 polish_at=240 freeze_at=90 guard=on stop_check=on handoff_gate=on advisor=off";;
   # max: usage isn't the limit (unlimited plans). Drops the money-only caps, keeps safety and coordination, and runs builders in parallel.
-  max)     echo "profile=max usage=max rules=full fleet=3 lean=on demo_first=on collision=refuse reviewer=on wake_cap=60 wake_settle=3 night_wake_cap=60 review_rounds=5 goal_rounds=6 prepush=on autoapprove=off auto_budget=12h stale_min=45 polish_at=240 freeze_at=60 guard=on stop_check=on handoff_gate=off";;
+  max)     echo "profile=max usage=max rules=full fleet=3 lean=on demo_first=on collision=refuse reviewer=on wake_cap=60 wake_settle=3 night_wake_cap=60 review_rounds=5 goal_rounds=6 prepush=on autoapprove=off auto_budget=12h stale_min=45 polish_at=240 freeze_at=60 guard=on stop_check=on handoff_gate=off advisor=on";;
   # comms: only the board and live events; no build rules, no usage nudges. Your own workflow does the rest.
-  comms)   echo "profile=comms usage=budget rules=comms fleet=0 lean=off demo_first=on collision=refuse reviewer=off wake_cap=12 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=240 freeze_at=60 guard=off stop_check=off handoff_gate=off";;
+  comms)   echo "profile=comms usage=budget rules=comms fleet=0 lean=off demo_first=on collision=refuse reviewer=off wake_cap=12 wake_settle=30 night_wake_cap=20 review_rounds=3 goal_rounds=3 prepush=on autoapprove=off auto_budget=3h stale_min=45 polish_at=240 freeze_at=60 guard=off stop_check=off handoff_gate=off advisor=off";;
   esac; }
 
 # ---- lean: build-stage token savings (rules/lean.md + a few Claude Code settings in .claude/settings.local.json) ----
@@ -558,15 +566,40 @@ qualifier_line(){ # profile qualifier: the one-day timeline from .hackathon/star
   if [ -n "${1:-}" ]; then t=$(rf "$H/.hh/qualwarn"); [ "${t%% *}" = "$key" ] && [ $(( $(now) - ${t#* } )) -lt 900 ] && return 0; mkdir -p "$H/.hh" && echo "$key $(now)" > "$H/.hh/qualwarn" 2>/dev/null; fi
   echo "$line"; }
 clock_line(){ # $1: "" (session start), --quiet-unless-late (every prompt)
+  if [ -s "$H/.hh/smoke-red" ]; then echo "URGENT: SMOKE RED after your push to main: $(head -n1 "$H/.hh/smoke-red"). Fix it or revert now (hk smoke re-checks)."; rm -f "$H/.hh/smoke-red"; fi
   local m p f; m=$(clock_min); [ -n "$m" ] || return 0
   if [ "$m" = bad ]; then [ -n "${1:-}" ] || echo "HACKATHON: can't read .hackathon/deadline. Use local time like 2026-11-23T14:00."; return 0; fi
   p=$(cfg polish_at); f=$(cfg freeze_at)
-  qualifier_line "${1:-}"
+  qualifier_line "${1:-}"; advise_line "${1:-}"
   [ "${1:-}" = --quiet-unless-late ] && [ "$m" -gt "$p" ] && return 0
   if   [ "$m" -le 0 ];    then echo "HACKATHON: DEADLINE PASSED. Only submit."
   elif [ "$m" -le "$f" ]; then echo "HACKATHON: ${m}m left. FEATURE FREEZE. Only demo-path bugs, README, demo video, submission. Claims: fix-* tasks for a RED demo only."
   elif [ "$m" -le "$p" ]; then echo "HACKATHON: $((m/60))h$((m%60))m left. Finish what you're building, then polish. Cut anything off the demo path."
   else echo "HACKATHON: $((m/60))h$((m%60))m left."; fi; }
+adv_min(){ local s; s=$(clock_min "$H/start"); case $s in ''|bad) echo 0;; *) s=$(( -s )); [ "$s" -lt 0 ] && s=0; echo "$s";; esac; }
+advise_due(){ # the advisor checkpoint that is due and not yet run (scaffold | slice | prestop), or nothing. Once each, for the whole team.
+  [ "$(cfg advisor)" = on ] && [ -f "$WT/LOG.md" ] || return 0
+  local L=$WT/LOG.md n a m f cp=
+  a=$(grep -n -E '^[0-9:]+ @[^ ]+ ADVISE ' "$L" | tail -n1 | cut -d: -f1); a=${a:-0}
+  n=$(grep -n -E '^[0-9:]+ @[^ ]+ GO scaffold done ' "$L" | head -n1 | cut -d: -f1); [ -n "$n" ] && [ "$a" -lt "$n" ] && [ ! -e "$H/.hh/advise/scaffold" ] && cp=scaffold
+  n=$(grep -n -E '^[0-9:]+ @[^ ]+ DEMO GREEN' "$L" | head -n1 | cut -d: -f1); [ -n "$n" ] && [ "$a" -lt "$n" ] && [ ! -e "$H/.hh/advise/slice" ] && cp=slice
+  m=$(mins_left); f=$(cfg freeze_at)
+  if [ -n "$m" ] && [ "$m" -gt "$f" ] && [ "$m" -le $((f + 30)) ] && [ ! -e "$H/.hh/advise/prestop" ]; then
+    log_ages "$L" | awk '$4 == "ADVISE" && $1 <= 45 { f = 1 } END { exit !f }' || cp=prestop; fi
+  [ -n "$cp" ] && echo "$cp"; return 0; }
+advise_line(){ # one line when a checkpoint is due, for the orchestrator's session (or anyone's when nobody orchestrates); prompts: at most every 15 min
+  local cp o t; cp=$(advise_due); [ -n "$cp" ] || return 0
+  o=$(mode_get orch); case $o in @?*) [ "$o" = "@$ME" ] || return 0;; esac
+  if [ -n "${1:-}" ]; then t=$(rf "$H/.hh/advise-warn" 0); case $t in ''|*[!0-9]*) t=0;; esac; [ $(( $(now) - t )) -lt 900 ] && return 0; mkdir -p "$H/.hh" && now > "$H/.hh/advise-warn"; fi
+  case $cp in scaffold) t="the skeleton has shipped";; slice) t="the vertical slice is green";; *) t="30 minutes to the feature stop";; esac
+  echo "ADVISOR: checkpoint due ($t): run /hackathon:advise once (Opus, about 20 lines: the 3 highest-leverage moves for the next hour). hk config set advisor=off silences this."; }
+path_hk_skew(){ # an hk on PATH that is another install of the engine at another version (a shim another host left behind): what it is, or nothing
+  local x t v; x=$(command -v hk 2>/dev/null) || return 0; case $x in /*) ;; *) return 0;; esac
+  [ "$x" -ef "$SELF" ] && return 0; [ "$x" -ef "$LAUNCHER" ] && return 0
+  t=$x; if [ "$(wc -c < "$x" 2>/dev/null | tr -d ' ')" -lt 2000 ]; then t=$(sed -n 's/.*"\(\/[^"]*\/bin\/hk\)".*/\1/p' "$x" 2>/dev/null | head -n1); fi   # a small shim that execs the real one
+  [ -n "$t" ] && [ -f "$t" ] || return 0; [ "$t" -ef "$SELF" ] && return 0
+  v=$(sed -n 's/^ENGINE=\([0-9][0-9.]*\).*/\1/p' "$t" 2>/dev/null | head -n1); [ -n "$v" ] && [ "$v" != "$ENGINE" ] || return 0
+  echo "$x runs engine $v, not this plugin's $ENGINE, so a plain hk in a shell is the old one (commands missing or different). Remove it: rm $x (or update the install it belongs to)"; }
 late(){ local m; m=$(mins_left); [ -n "$m" ] && [ "$m" -le "$(cfg polish_at)" ]; }
 
 # ---- quality gates: verify stamp, demo regression, design drift ----
@@ -662,8 +695,47 @@ EOF
       [ "$ba" = release ] && bg log "BUDGET-OVER $id: $(kfmt "$used") output tokens used, budget $(kfmt "$b") (@$ME; not released automatically)"
     fi
   done; return 0; }
-claim_hint(){ local z b; z=$(meta_get "$1" size); b=$(meta_get "$1" budget)
-  [ -n "$z" ] && [ "$(cfg route)" = on ] && echo "ROUTE: size $z -> $(size_model "$z")"
+route_demo_words(){ # the demo path's files and step words (PLAN.md), lowercased, one per line
+  [ -f "$H/PLAN.md" ] || return 0
+  tr -d '\r' < "$H/PLAN.md" | awk '/^- *Demo path/ { on = 1; sub(/^[^:]*:/, ""); print; next } on && /^- / { on = 0 } on && /^([ \t]+|[0-9]+\.)/ { print }'; }
+route_kind(){ # card -> ui|logic|integration|copy|fix|infra: a "kind: x" on the card wins, else inferred from the id, the files and the done check
+  local id=$1 c; c=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
+  case $c in *"kind: ui"*) echo ui; return;; *"kind: logic"*) echo logic; return;; *"kind: integration"*) echo integration; return;; *"kind: copy"*) echo copy; return;; *"kind: fix"*) echo fix; return;; *"kind: infra"*) echo infra; return;; esac
+  case $id in fix-*) echo fix; return;; esac
+  case $c in *readme*|*.md*|*" copy"*|*wording*|*"pitch"*|*"labels"*) echo copy; return;; esac
+  case $c in *package.json*|*dockerfile*|*.github/*|*vercel.json*|*scaffold*|*deploy*|*".env"*|*tsconfig*|*"config."*) echo infra; return;; esac
+  case $c in *sponsors/*|*webhook*|*"/api/"*|*" api "*|*sdk*|*oauth*|*"client.ts"*|*"client.py"*|*integration*) echo integration; return;; esac
+  case $c in *.tsx*|*.jsx*|*.css*|*.vue*|*.svelte*|*components/*|*pages/*|*screen*|*"renders"*|*" ui"*|*layout*) echo ui; return;; esac
+  echo logic; }
+route_on_demo(){ # card: is it on the demo path? (one of its files is named there, or it shares two longer words with the steps)
+  local c=$1 dw f; dw=$(route_demo_words | tr 'A-Z' 'a-z'); [ -n "$dw" ] || return 1
+  case $(printf '%s' "$c" | tr 'A-Z' 'a-z') in *"demo path"*|*"demo-path"*) return 0;; esac
+  for f in $(printf '%s' "$c" | sed -n 's/.*[Ff]iles: *\([^;]*\).*/\1/p' | tr ',' ' '); do f=${f%/}; [ -n "$f" ] || continue; case $dw in *"$(printf '%s' "$f" | tr 'A-Z' 'a-z')"*) return 0;; esac; done
+  [ "$(printf '%s\n' "$c" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '\n' | awk -v dw="$dw" 'BEGIN { gsub(/[^a-z0-9]+/, " ", dw); dw = " " dw " " } length($0) >= 5 && !s[$0]++ && index(dw, " " $0 " ") { n++ } END { print n + 0 }')" -ge 2 ]; }
+route_pressure(){ # why to save now (the last PULSE line is CRITICAL, or the usage budget is nearly spent), or nothing
+  local l b s; l=$(grep -E '^[0-9:]+ @[^ ]+ PULSE ' "$WT/LOG.md" 2>/dev/null | tail -n1); case $l in *" PULSE CRITICAL"*) echo "PULSE CRITICAL"; return;; esac
+  b=$(cfg budget_usd); case $b in ''|0|0.*|*[!0-9.]*) return 0;; esac; [ -s "$H/.hh/cost.json" ] || return 0
+  s=$(node -e 'try{const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=Object.values(c).reduce((a,x)=>a+(Number(x.cost)||0),0);if(t>=0.9*Number(process.argv[2]))console.log(Math.round(t))}catch(e){}' "$H/.hh/cost.json" "$b" 2>/dev/null)
+  [ -n "$s" ] && echo "the budget is nearly spent (\$$s of \$$b)"; return 0; }
+route_why(){ # id -> "<tier>|<kind>|<demo yes/no>|<why>" by impact; nothing when the task has no size and nothing else decides
+  local id=$1 z c k d=no t why pr
+  z=$(meta_get "$id" size); c=$(get "$id" ref); [ -n "$c" ] || return 0; k=$(route_kind "$id" "$c"); route_on_demo "$c" && d=yes
+  if [ "$(cfg usage)" = max ]; then [ "$d" = yes ] && { echo "opus|$k|$d|profile max: every demo-path task gets the builder on Opus"; return; }; [ -n "$z" ] || return 0; fi
+  [ -n "$z" ] || return 0
+  case "$d:$k:$z" in
+    yes:ui:h|yes:logic:h) t=opus; why="a hard $k task on the demo path, where judges look: the builder on Opus, with the quality bar (every state, the real copy, the edge cases a judge hits)";;
+    yes:integration:h) t=opus; why="the hard integration on the demo path: its first slice on Opus, with the quality bar";;
+    *:copy:s|*:infra:s|*:fix:s) t=sonnet; why="a small $k task: the builder on Sonnet with a lean brief (the card and its files, nothing else)";;
+    *:h) t=sonnet; why="hard but off the demo path: the builder on Sonnet; two failed fixes go to the deep agent";;
+    *:m) t=sonnet; why="size m: the builder on Sonnet";;
+    *) t=haiku; why="size s: a cheap agent or model is enough";;
+  esac
+  if [ "$d" = no ]; then pr=$(route_pressure); if [ -n "$pr" ]; then case $t in opus) t=sonnet;; sonnet) t=haiku;; esac; why="$why; down one tier, off the demo path: $pr"; fi; fi
+  echo "$t|$k|$d|$why"; }
+claim_hint(){ local z b r t; z=$(meta_get "$1" size); b=$(meta_get "$1" budget)
+  if [ "$(cfg route)" = on ]; then r=$(route_why "$1"); t=${r%%|*}   # by impact first: where judges look gets Opus, small chores stay lean; else by size, as before
+    case "$t:$r" in opus:*|sonnet:*lean*|*"down one tier"*) echo "ROUTE: $1 -> $t: $(printf '%s' "$r" | cut -d'|' -f4). Start the builder agent with model: $t (hk route explain $1).";;
+      *) [ -n "$z" ] && echo "ROUTE: size $z -> $(size_model "$z")";; esac; fi
   [ -n "$b" ] && echo "BUDGET: $(kfmt "$b") output tokens for this task; you get a warning at the next prompt once you pass it."; return 0; }
 do_peek(){ # every prompt: urgent + fyi lines since last look (from the last background fetch); never blocks
   inited && [ -n "$R" ] || exit 0
@@ -1789,6 +1861,7 @@ team-check) # is this machine ready for the event? One line per check, OK or FIX
   mv=$(cat "$tc/main" 2>/dev/null); upd="claude plugin marketplace update claudhino && claude plugin update hackathon@claudhino (then a new session)"
   [ -f "$PLUGIN/.devin-plugin/plugin.json" ] && upd="update the hackathon plugin in Devin (it installs from CriticalRegion/Claudhino-s_harnesses main), then a new session"
   [ -f "$PLUGIN/.codex-plugin/plugin.json" ] && upd="update the hackathon plugin in Codex (it installs from CriticalRegion/Claudhino-s_harnesses main), then a new session"
+  sk=$(path_hk_skew); if [ -n "$sk" ]; then tk FIX "hk on PATH" "$sk"; else tk OK "hk on PATH" "this plugin's engine ($ENGINE), or none"; fi
   if [ -z "$mv" ]; then tk FIX plugin "$ENGINE installed; couldn't read main's version (gh missing, logged out or offline). Check by hand: $upd"
   elif vge "$ENGINE" "$mv"; then tk OK plugin "$ENGINE (main is $mv)"
   else tk FIX plugin "$ENGINE installed, main is $mv: $upd"; fi
@@ -1867,6 +1940,62 @@ TPL
     *) die "usage: hk intake template | check" ;;
   esac ;;
 
+advise) # the advisor's checkpoints (/hackathon:advise): due | log "<move 1>"
+  case ${1:-due} in
+    due) cp=$(advise_due); [ -n "$cp" ] && echo "ADVISE DUE: $cp" || echo "ADVISE: no checkpoint is due$([ "$(cfg advisor)" = on ] || echo ' (advisor=off: checkpoints are not raised; /hackathon:advise still works when asked)')."; exit 0;;
+    log) shift; m=$(oneline "$*"); [ -n "$m" ] || die 'usage: hk advise log "<move 1, in one line>"'; no_secret "$m"
+      cp=$(advise_due); mkdir -p "$H/.hh/advise"; [ -n "$cp" ] && : > "$H/.hh/advise/$cp"; gm rev-parse -q --verify HEAD > "$H/.hh/advise-at" 2>/dev/null
+      msg="ADVISE +$(adv_min)m: $m"; echo "$msg"; if inited; then o=$(bash "$SELF" log "$msg" 2>&1) || echo "$o"; fi; exit 0;;
+    *) die 'usage: hk advise due | log "<move 1>"';;
+  esac ;;
+
+route) # route explain <id>: the model for a task, by impact (kind, on the demo path, size, profile, budget pressure), and why, in one line
+  [ "${1:-}" = explain ] && [ -n "${2:-}" ] || die "usage: hk route explain <task id>"; id=$2; valid_id "$id"; need
+  [ -n "$(get "$id" id)" ] || die "no task '$id'"; r=$(route_why "$id")
+  [ -n "$r" ] || { echo "ROUTE $id: no size set, so no route (hk size $id s|m|h); kind $(route_kind "$id" "$(get "$id" ref)"), $(route_on_demo "$(get "$id" ref)" && echo "on" || echo "off") the demo path."; exit 0; }
+  echo "ROUTE $id -> $(printf '%s' "$r" | cut -d'|' -f1) (kind $(printf '%s' "$r" | cut -d'|' -f2), $([ "$(printf '%s' "$r" | cut -d'|' -f3)" = yes ] && echo on || echo off) the demo path, size $(meta_get "$id" size)$([ "$(cfg route)" = on ] || echo '; route=off: not shown at claim')): $(printf '%s' "$r" | cut -d'|' -f4)."; exit 0 ;;
+
+smoke|_smoke) # the demo's fast check from .hackathon/demo-steps.md (bin/smoke.js): smoke [url] [--no-browser] [--quiet] [--no-log] | smoke init
+  command -v node >/dev/null 2>&1 || { [ "$CMD" = _smoke ] && exit 0; echo "hk smoke needs Node.js"; exit 0; }
+  sj=$PLUGIN/bin/smoke.js; command -v cygpath >/dev/null 2>&1 && sj=$(cygpath -m "$sj"); sf=$H/demo-steps.md
+  if [ "$CMD" = _smoke ]; then   # from pre-push, in the background: after a push to main that touches the demo path, check the demo; only a RED is reported
+    inited && [ -n "$R" ] && [ "$(cfg smoke)" != off ] && [ -s "$sf" ] || exit 0
+    ref=${1:-}; sha=${2:-}; old=${3:-}; [ -n "$sha" ] || exit 0
+    ch=$(gm diff --name-only "$old" "$sha" 2>/dev/null | grep -vE '^\.hackathon/|\.md$'); [ -n "$ch" ] || exit 0
+    dpf=$(route_demo_words | grep -oE '[A-Za-z0-9_.@-]*/[A-Za-z0-9_./@-]*|[A-Za-z0-9_-]+\.(js|jsx|ts|tsx|mjs|cjs|py|go|rb|vue|svelte)' | grep -v '^/api/' | sed 's#^\./##; s#/$##' | sort -u)
+    if [ -n "$dpf" ]; then hitp=; for f in $dpf; do printf '%s\n' "$ch" | grep -qE "^$(printf '%s' "$f" | sed 's/[.[\*^$]/\\&/g')(/|$)" && hitp=1; done; [ -n "$hitp" ] || exit 0; fi   # the demo path names files: only they count
+    i=0; while [ $i -lt 30 ]; do [ "$(tmo 10 git -C "$ROOT" ls-remote "$R" "$ref" 2>/dev/null | cut -f1)" = "$sha" ] && break; i=$((i+1)); sleep 2; done; [ $i -lt 30 ] || exit 0
+    sleep "${HK_SMOKE_DEPLOY_WAIT:-45}"   # a hosted deploy takes a moment to pick the push up
+    o=$(HK_ROOT=$ROOT tmo 40 node "$sj" --quiet 2>&1); rc=$?; [ $rc = 1 ] || exit 0
+    why=$(printf '%s\n' "$o" | tail -n1 | sed 's/^SMOKE RED: //' | cut -c1-200); mkdir -p "$H/.hh"; printf '%s\n' "$why" > "$H/.hh/smoke-red"
+    exec bash "$SELF" log "DEMO RED smoke after @$ME's push to ${ref#refs/heads/} ($(printf '%.7s' "$sha")): $why" >/dev/null 2>&1
+  fi
+  if [ "${1:-}" = init ]; then   # write the steps file from PLAN.md's demo path, when there is none: the video, the rehearsal and the smoke test start from it
+    [ -s "$sf" ] && { echo "SMOKE: .hackathon/demo-steps.md is already there ($(grep -cE '^(goto|click|type|press|wait|say)' "$sf") steps); nothing written."; exit 0; }
+    dp=$(route_demo_words); [ -n "$dp" ] || { echo "SMOKE: PLAN.md has no demo path yet, so no steps file was written (/hackathon:kickoff writes it)."; exit 0; }
+    url=$(grep -m1 -E '^- *Live URL[^:]*: *https?://' "$H/PLAN.md" 2>/dev/null | grep -oE 'https?://[^ ]+' | head -n1); url=${url:-http://localhost:3000}
+    { echo "# Demo steps: one file for the smoke test (hk smoke), the backup video (hk demo-video) and the rehearsal."
+      echo "# One step per line: goto <url> | click <visible text or css> | type <selector> | <text> | press <key> | wait <seconds> | say \"<caption>\""
+      echo "# Written from PLAN.md's demo path: add the click and type steps as the screens appear. A quoted line \"> api GET /api/x\" is an API the smoke test calls."
+      echo "goto $url"
+      printf '%s\n' "$dp" | tr '\n' ' ' | sed -E 's/(^|[[:space:]])([0-9]+)[.)][[:space:]]+/\
+/g' | sed -E 's/`//g; s/"//g; s/^[[:space:]]*//; s/^[0-9]+[.)][[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | head -n 6 | while IFS= read -r s; do [ ${#s} -gt 140 ] && s=$(printf '%s' "$s" | cut -c1-140 | sed -E 's/[[:space:]]+[^[:space:]]*$//'); echo "say \"$s\""; echo "wait 1"; done
+      printf '%s\n' "$dp" | grep -oE '/api/[A-Za-z0-9_/.-]+' | sed 's/[.,;:]*$//' | sort -u | while IFS= read -r a; do echo "> api GET $a"; done
+    } > "$sf"
+    echo "SMOKE: wrote .hackathon/demo-steps.md ($(grep -c '^say' "$sf") steps from PLAN.md's demo path, starting at $url). Add click and type lines as the screens appear; hk smoke plays it."; exit 0
+  fi
+  nolog=; for a in "$@"; do [ "$a" = --no-log ] && nolog=1; done
+  o=$(HK_ROOT=$ROOT tmo 40 node "$sj" "$@" 2>&1); rc=$?; printf '%s\n' "$o"; last=$(printf '%s\n' "$o" | tail -n1)
+  if [ -z "$nolog" ] && inited; then case $rc in
+      0) case $last in *"[pages only"*) ;; *) bash "$SELF" demo green "$(printf '%s' "$last" | sed 's/^SMOKE GREEN //' | cut -c1-160) [hk smoke]" | tail -n1;; esac;;
+      1) bash "$SELF" demo red "$(printf '%s' "$last" | sed 's/^SMOKE RED: //' | cut -c1-200) [hk smoke]" | tail -n1;; esac; fi
+  [ $rc = 1 ] && exit 1; exit 0 ;;
+
+cmd) # cmd <name>: print one of this plugin's command files (the steps of /hackathon:<name>), from this version of the plugin
+  n=${1:-}; case $n in ''|*[!a-z0-9-]*) die "usage: hk cmd <command name>   (e.g. hk cmd kickoff: the steps of /hackathon:kickoff)";; esac
+  [ -f "$PLUGIN/commands/$n.md" ] || die "hk cmd: no command '$n' in this plugin ($(ls "$PLUGIN/commands" 2>/dev/null | sed 's/\.md$//' | tr '\n' ' ' | cut -c1-300))"
+  cat "$PLUGIN/commands/$n.md"; exit 0 ;;
+
 scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking skeleton on its own branch, deployed when this machine can.
   # plan (what it would do) | init [--force] [--shell <name>] [--theme <name>] [--dark] | ship [--no-deploy]. Each step fails safe: one line and on.
   NPM=${HK_NPM:-npm}; DS=$ROOT/.design; GD=$H/.hh/go
@@ -1903,13 +2032,14 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
       if [ "$sub" = init ] && [ ! -d "$DS" ]; then   # set Hack Design up as the builder does; private or offline: say so and stop here, nothing is half-made
         ghc=${HK_GH:-gh}; command -v "$ghc" >/dev/null 2>&1 && tmo 60 "$ghc" repo clone CriticalRegion/Hack-Design "$DS" -- --depth 1 -q >/dev/null 2>&1 && tmo 240 "$NPM" --prefix "$DS" ci >/dev/null 2>&1 \
           || { rm -rf "$DS.tmp"; echo "SCAFFOLD: Hack Design isn't here and couldn't be set up (gh repo clone CriticalRegion/Hack-Design .design -- --depth 1 && npm --prefix .design ci). Nothing was scaffolded: build from DESIGN.md's tokens with the stack's own starter (PLAN.md's scaffold command)."; exit 0; }; fi
-      list=$(sc_shells); why=
+      list=$(sc_shells); why=; nod=; [ -d "$DS" ] || nod=1
       if [ -n "$shell" ]; then why="given"; elif s=$(sc_named shell) && [ -n "$s" ]; then shell=$s; why="named in DESIGN.md or PLAN.md"; fi
-      if [ -z "$list" ]; then [ -n "$shell" ] && echo "SCAFFOLD: this Hack Design has no shells (npm --prefix .design run shells prints none), so '$shell' can't be used: the starter instead."; shell=; why="no shells in this Hack Design: its starter (use --init)"
+      if [ -z "$list" ] && [ -n "$nod" ]; then why="${why:-none named}; Hack Design isn't cloned here yet, so its shells can't be listed: hk scaffold init clones it and picks then"
+      elif [ -z "$list" ]; then [ -n "$shell" ] && echo "SCAFFOLD: this Hack Design has no shells (npm --prefix .design run shells prints none), so '$shell' can't be used: the starter instead."; shell=; why="no shells in this Hack Design: its starter (use --init)"
       elif [ -n "$shell" ] && ! printf '%s\n' "$list" | grep -q "^$shell "; then echo "SCAFFOLD: no shell '$shell' (there are: $(printf '%s\n' "$list" | awk '{ print $1 }' | tr '\n' ' ' | sed 's/ $//')). Picking one from the idea."; shell=; fi
       if [ -n "$list" ] && [ -z "$shell" ]; then TAB=$(printf '\t'); p=$(sc_pick "$list"); shell=${p%%"$TAB"*}; why="picked: ${p#*"$TAB"}"; fi
       [ -n "$theme" ] || theme=$(sc_named theme); kits=$(sc_kits | tr '\n' ' '); ne=$(sc_notempty)
-      echo "SCAFFOLD shell: ${shell:-the starter} ($why)"; echo "SCAFFOLD theme: ${theme:-none named (the default of the shell; the tokens come from DESIGN.md)}"
+      echo "SCAFFOLD shell: ${shell:-$([ -n "$nod" ] && echo "not chosen yet" || echo "the starter")} ($why)"; echo "SCAFFOLD theme: ${theme:-none named (the default of the shell; the tokens come from DESIGN.md)}"
       echo "SCAFFOLD kits: ${kits:-none (no kit matches the load-bearing sponsors, or hk kit is not installed)}"
       if [ -n "$ne" ]; then echo "SCAFFOLD project: NOT EMPTY ($(printf '%s' "$ne" | tr '\n' ' ' | sed 's/ $//')$([ "$(printf '%s\n' "$ne" | wc -l | tr -d ' ')" -ge 5 ] && echo ' ...')). It won't be overwritten: hk scaffold init --force only if the human says so."
       else echo "SCAFFOLD project: empty (safe to scaffold)"; fi
@@ -2308,7 +2438,24 @@ verdict) # the reviewer's decision; the findings file has numbered MUST / SHOULD
   esac; fi
   save "verdict $id" "VERDICT $id r$rd: $v" ;;
 
-brief) # what a reviewer needs, in one screen
+brief) # what a reviewer needs, in one screen (brief <id>); brief --advisor: the whole state for the advisor agent
+  if [ "${1:-}" = --advisor ]; then   # the whole state in one screen for the advisor agent: summaries only, never source; capped at ~12k tokens
+    need; { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }; pl=$H/PLAN.md; L=$WT/LOG.md
+    { echo "ADVISOR BRIEF (+$(adv_min)m since the start; summaries only, capped at about 12k tokens; you may read up to 3 named files if you must)"
+      echo "## Clock"; clock_line ""; grep -m1 -iE '^- *Milestones' "$pl" 2>/dev/null | cut -c1-300
+      echo "## Idea"; grep -E '^- *(One-line pitch|User|Pain|Action|Demo path|Sponsor|Stack|Live URL|shell|theme)' "$pl" 2>/dev/null | cut -c1-400
+      echo "## Criteria (INTAKE.md; a weight marked guess is ours)"; tr -d '\r' < "$H/INTAKE.md" 2>/dev/null | awk '/^## / { s = (tolower($0) ~ /judging criteria|load-bearing sponsor/); if (s) print; next } s && /^- /' | cut -c1-200 | head -n 20
+      echo "## Board (id | owner | status | size | card)"
+      awk -F'|' "$AWKLIB"' FILENAME == ARGV[1] { if ($0 ~ /^\|/) { k = trim($2); if (k != "id" && k !~ /^-+$/) sz[k] = trim($3) } next }
+        hdr() { next } isrow() { id = trim($2); st = trim($(C["status"])); c[st]++; if (st == "done") { if (++nd > 15) next } else if (++no > 60) { more++; next }
+          printf "%s | %s | %s | %s | %s\n", id, trim($(C["owner"])), st, (sz[id] == "" ? "-" : sz[id]), substr(trim($(C["ref"])), 1, 140) }
+        END { printf "(done %d, doing %d, todo %d%s)\n", c["done"], c["doing"], c["todo"], (more ? "; +" more " open tasks not shown" : "") }' "$WT/TASKMETA.md" "$WT/BOARD.md" 2>/dev/null
+      echo "## Signals (the last of each)"; for v in JUDGE-ME POLISH ORIGINALITY PULSE DEMO-GUARD "DEMO GREEN" "DEMO RED" ADVISE BLOCKED; do grep -E "^[0-9:]+ @[^ ]+ $v" "$L" 2>/dev/null | tail -n1 | cut -c1-300; done
+      echo "## Changed since the last checkpoint"; b=$(rf "$H/.hh/advise-at"); { [ -n "$b" ] && gm cat-file -e "$b^{commit}" 2>/dev/null; } || b=$(gm rev-list --max-parents=0 HEAD 2>/dev/null | head -n1)
+      [ -n "$b" ] && gm diff --stat "$b" HEAD -- . ':!.hackathon' 2>/dev/null | tail -n 16 | cut -c1-160
+      echo "## Code map (.hackathon/MAP.md, first lines)"; head -n 70 "$H/MAP.md" 2>/dev/null | cut -c1-160
+    } | head -c 44000
+    exit 0; fi
   id=${1:-}; valid_id "$id"; need; { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }
   [ -n "$(get "$id" id)" ] || die "no task '$id'"
   rd=$(rv_get "$id" round); br=$(rv_get "$id" ref)
@@ -2666,6 +2813,7 @@ session-start) # SessionStart hook: where the plugin lives, rules, clock, team n
   { [ $norules = 1 ] || bash "$SELF" rules
     [ "$CODEX" = 1 ] && echo "CODEX: the harness's commands are this plugin's skills (/hackathon:claim is the skill claim). hk is bash .hackathon/bin/hk when it isn't on your PATH. A helper agent the rules name (planner, judge, designer, deep, builder, critic, build-fixer, reviewer, scout) is a subagent you start with the output of hk role <name> as its instructions; if you can't start one, do that work yourself, following that brief. Claude model names stand for yours: Opus your strongest, Sonnet your default, Haiku your fastest. Nothing wakes an idle Codex session: team events reach you with your next prompt or tool call."
     clock_line
+    [ "$src" = compact ] || { sk=$(path_hk_skew); [ -n "$sk" ] && echo "HK ON PATH: $sk."; }   # only when it is wrong: nothing otherwise
     # a prompt sent while no session ran: in Claude Code the session's watcher hands it over within a second, as a wake (a turn of
     # its own; session-start context starts no turn, checked live). Where nothing can wake the agent, it comes with the context.
     [ "$src" = compact ] || ! inited || direct_in
@@ -3021,7 +3169,89 @@ orch) # the team's orchestrator: coordinates and never builds. A human takes the
     release) [ -n "$o" ] || { echo "nobody orchestrates"; exit 0; }
       [ "$o" = "@$ME" ] || human_only "orch release"
       mode_publish "orch=-" "ORCH OFF ($o stepped down): everyone claims, builds and merges their own work again" ;;
-    *) die "usage: hk orch [show|take [--take]|give @name|release]" ;;
+    pause|resume) [ "$o" = "@$ME" ] || die "only the orchestrator ($([ -n "$o" ] && echo "$o" || echo nobody)) pauses or resumes the auto-assign"
+      v=off; [ "$sub" = resume ] && v=on; bash "$SELF" config set orch_auto=$v >/dev/null && echo "ORCH auto-assign $([ $v = on ] && echo "on: hk orch tick assigns idle teammates their next task" || echo "paused: hk orch tick still lists reviews and questions, and assigns nobody (hk orch resume)")"; exit 0;;
+    tick) # every 10 minutes, the orchestrator's agent: assign idle teammates, list reviews and unanswered questions, pulse, the advisor. At most 12 lines.
+      need; [ "$o" = "@$ME" ] || { echo "ORCH TICK: only the orchestrator's agent runs it ($([ -n "$o" ] && echo "$o orchestrates" || echo "nobody orchestrates: hk orch take"))."; exit 0; }
+      { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }; out=; nl=0; TAB=$(printf '\t')
+      put(){ [ "$nl" -lt 11 ] || return 0; nl=$((nl + 1)); out="$out$1
+"; }
+      # 1. idle teammates: active on the board, nothing in progress, and no claim, assignment or handoff of theirs in the last 5 minutes
+      if [ "$(cfg orch_auto)" = off ]; then put "AUTO-ASSIGN: paused (hk orch resume)"
+      else stp=$(stop_why zz-feature); ages=$(log_ages "$WT/LOG.md")
+        for mate in $(active_peers); do
+          awk -F'|' -v m="$mate" "$AWKLIB"' hdr() { next } isrow() && trim($(C["owner"])) == m && trim($(C["status"])) != "done" { f = 1 } END { exit !f }' "$WT/BOARD.md" && continue
+          printf '%s\n' "$ages" | awk -F'\t' -v m="$mate" -v w="${HK_ORCH_IDLE_MIN:-5}" '{ n = split($2, a, " "); if ($1 < w && ((a[2] == m && (a[3] == "CLAIMED" || a[3] == "DONE" || a[3] == "RELEASED" || a[3] == "REVIEW")) || (a[3] == "ASSIGNED" && a[5] == m))) f = 1 } END { exit !f }' && continue
+          # what they have been doing (the kinds of their done tasks): the same kind first, then the smallest
+          mk=$(awk -F'|' -v m="$mate" "$AWKLIB"' hdr() { next } isrow() && trim($(C["owner"])) == m { print trim($2) "\t" trim($(C["ref"])) }' "$WT/BOARD.md" | while IFS="$TAB" read -r i r; do route_kind "$i" "$r"; done | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')
+          best=; bs=99
+          while IFS="$TAB" read -r id rf; do [ -n "$id" ] || continue
+            [ -n "$stp" ] && [ -n "$(stop_why "$id")" ] && continue   # past the feature stop: only fixes for a RED demo
+            [ -z "$(collide_scan "$id" "$rf" all)" ] || continue        # its files overlap a task someone is on
+            sc=5; [ -n "$mk" ] && [ "$(route_kind "$id" "$rf")" = "$mk" ] && sc=0; case $(meta_get "$id" size) in s) : ;; h) sc=$((sc + 2));; *) sc=$((sc + 1));; esac
+            [ "$sc" -lt "$bs" ] && { bs=$sc; best=$id; }
+          done <<TICK_END
+$(awk -F'|' "$AWKLIB"' hdr() { next } isrow() { id = trim($2); st[id] = trim($(C["status"])); ow[id] = trim($(C["owner"])); dp[id] = trim($(C["deps"])); rf[id] = trim($(C["ref"])); ord[++n] = id }
+            END { for (i = 1; i <= n; i++) { id = ord[i]; if (st[id] != "todo" || ow[id] != "-") continue; ok = 1; k = split(dp[id], d, ","); for (j = 1; j <= k; j++) if (d[j] != "-" && d[j] != "" && st[d[j]] != "done") ok = 0; if (ok) print id "\t" rf[id] } }' "$WT/BOARD.md")
+TICK_END
+          if [ -n "$best" ]; then a=$(bash "$SELF" assign "$best" "$mate" 2>&1 | tail -n1); case $a in ASSIGNED*) put "$a (idle; undo: hk release $best)"; { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; };; *) put "IDLE $mate: couldn't assign $best: $(printf '%s' "$a" | cut -c1-120)";; esac
+          else put "IDLE $mate: nothing to assign$([ -n "$stp" ] && echo " (past the feature stop: only fix-* tasks while the demo is RED)" || echo " (no free task whose files are clear: hk add one, or split a big one)")"; fi
+        done; fi
+      # 2. reviews waiting for me, oldest first, with a one-line risk
+      dpf=$(route_demo_words | tr 'A-Z' 'a-z')
+      rvs=$(awk -F'|' -v me="@$ME" 'function t(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x } NR > 2 && t($4) == me && t($6) == "pending" { print t($2) "\t" t($3) "\t" t($7) }' "$WT/REVIEWS.md" 2>/dev/null)
+      [ -n "$rvs" ] && while IFS="$TAB" read -r id b br; do [ -n "$id" ] || continue
+          age=$(printf '%s\n' "$ages$(log_ages "$WT/LOG.md" | head -n 0)" | awk -F'\t' -v id="$id" '$2 ~ (" REVIEW @[^ ]+( \\(self, fresh critic\\))?: " id " r") { a = $1 } END { print a + 0 }')
+          fs=$(gm diff --name-only "${R:-origin}/$(mainbr)...${R:-origin}/$br" 2>/dev/null); n=$(printf '%s\n' "$fs" | grep -c .); on=0
+          for f in $fs; do case $dpf in *"$(printf '%s' "$f" | tr 'A-Z' 'a-z')"*) on=$((on + 1));; esac; done
+          risk="$n file(s)"; [ "$n" = 0 ] && risk="branch not fetched yet"; [ "$on" -gt 0 ] && risk="$risk, $on on the demo path: check the demo after merging"; [ "$n" -gt 12 ] && risk="$risk, large: skim the stat first"
+          printf '%s\t%s\n' "$age" "REVIEW waiting ${age}m: $id from $b ($risk): hk orch review $id"; done <<RV_END | sort -t"$TAB" -k1,1rn | cut -f2 > "$H/.hh/tick.rv"
+$rvs
+RV_END
+      [ -s "$H/.hh/tick.rv" ] && while IFS= read -r l; do put "$l"; done < "$H/.hh/tick.rv"; rm -f "$H/.hh/tick.rv"
+      # 3. questions nobody answered in 10 minutes
+      qs=$(log_ages "$WT/LOG.md" | awk -F'\t' -v w="${HK_ORCH_ASK_MIN:-10}" '{ n = split($2, a, " "); who = a[2]; v = a[3]
+          if (v == "ASK" || v == "BLOCKED" || v == "STUCK") { q[who] = $1 "\t" who " " substr($2, index($2, v)) } else if (v == "ANSWER" || v == "DECISION") { t = a[4]; sub(/:$/, "", t); if (t in q) delete q[t]; if (v == "DECISION") for (k in q) delete q[k] } else if (v == "DONE" || v == "CLAIMED") delete q[who] }
+          END { for (k in q) { split(q[k], p, "\t"); if (p[1] >= w) print p[1] "\t" p[2] } }' | sort -t"$TAB" -k1,1rn | head -n 3)
+      [ -n "$qs" ] && while IFS="$TAB" read -r age l; do put "UNANSWERED ${age}m: $(printf '%s' "$l" | cut -c1-150) -> hk log \"ANSWER ${l%% *}: ...\""; done <<Q_END
+$qs
+Q_END
+      # 4. the pulse (every 30 minutes, when installed) and the advisor's checkpoint
+      if [ -f "$PLUGIN/bin/ext/pulse" ] && [ -x "$PLUGIN/bin/ext/pulse" ] && [ "$(cfg pulse)" != off ]; then t=$(rf "$H/.hh/tick-pulse" 0); case $t in ''|*[!0-9]*) t=0;; esac
+        if [ $(( $(now) - t )) -ge 1800 ]; then now > "$H/.hh/tick-pulse"; p=$(tmo 8 bash "$SELF" pulse --quiet 2>/dev/null | head -n 2); [ -n "$p" ] && while IFS= read -r l; do put "$(printf '%s' "$l" | cut -c1-200)"; done <<P_END
+$p
+P_END
+        fi; fi
+      cp=$(advise_due); [ -n "$cp" ] && put "ADVISOR: checkpoint due ($cp): run /hackathon:advise once"
+      [ -n "$out" ] && printf '%s' "$out" || echo "ORCH TICK: nothing to do (everyone has a task, no review or question is waiting)."
+      exit 0 ;;
+    review) id=${1:-}; valid_id "$id"; need; { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }   # the packet for a two-minute review
+      [ -n "$(get "$id" id)" ] || die "no task '$id'"; br=$(rv_get "$id" ref); [ -n "$br" ] || die "no review requested for $id (the builder runs hk submit $id task/$id)"
+      [ -n "$R" ] && tmo 8 git -C "$ROOT" fetch -q "$R" "$br" 2>/dev/null; base="${R:-origin}/$(mainbr)"; tip="${R:-origin}/$br"
+      card=$(get "$id" ref); echo "REVIEW PACKET $id (round $(rv_get "$id" round), by $(rv_get "$id" builder), branch $br, state $(rv_get "$id" state))"
+      echo "card: $(printf '%s' "$card" | cut -c1-220)"
+      gm rev-parse -q --verify "$tip" >/dev/null 2>&1 || { echo "branch: $tip isn't here (git fetch ${R:-origin} $br); nothing to show yet."; exit 0; }
+      fs=$(gm diff --name-only "$base...$tip" 2>/dev/null); echo "diff: $(gm diff --shortstat "$base...$tip" 2>/dev/null | sed 's/^ *//')"; gm diff --stat "$base...$tip" 2>/dev/null | sed '$d' | head -n 8 | cut -c1-120
+      dpf=$(route_demo_words | tr 'A-Z' 'a-z'); on=; for f in $fs; do case $dpf in *"$(printf '%s' "$f" | tr 'A-Z' 'a-z')"*) on="$on $f";; esac; done
+      echo "demo path:${on:- none of the changed files is named on it}"
+      cf=$(printf '%s' "$card" | sed -n 's/.*[Ff]iles: *\([^;]*\).*/\1/p' | tr ',' ' '); outside=; for f in $fs; do in=; for c in $cf; do c=${c%/}; case $f in "$c"|"$c"/*) in=1;; esac; done; [ -n "$in" ] || outside="$outside $f"; done
+      echo "scope: $([ -z "$outside" ] && echo "every changed file is in the card's files" || echo "outside the card's files:$(printf '%s' "$outside" | cut -c1-200)")"
+      echo "done check: $(printf '%s' "$card" | sed -n 's/.*[Dd]one: *\([^;]*\).*/\1/p' | cut -c1-160) (the builder's note: $(grep -E " REVIEW @[a-z0-9_-]+( \(self, fresh critic\))?: $id r" "$WT/LOG.md" | tail -n1 | sed -n 's/.* - //p' | cut -c1-120))"
+      d=$(demo_last); echo "demo now: ${d:-not checked yet} (after the merge, the push runs hk smoke in the background and reports only a RED)"
+      echo "NEXT: approve and merge: hk orch merge $id --approve   |   changes: hk verdict $id changes <findings-file>"; exit 0 ;;
+    merge) id=${1:-}; valid_id "$id"; appr=; [ "${2:-}" = --approve ] && appr=1; need; [ "$o" = "@$ME" ] || die "only the orchestrator ($([ -n "$o" ] && echo "$o" || echo nobody)) merges reviewed work"
+      { lock; state_pull >/dev/null 2>&1; unlock "$LOCK"; }; br=$(rv_get "$id" ref); st=$(rv_get "$id" state); [ -n "$br" ] || die "no review requested for $id"
+      if [ "$st" = pending ]; then [ -n "$appr" ] || die "$id is waiting for your verdict: hk orch review $id, then hk orch merge $id --approve (or hk verdict $id changes <file>)"
+        mkdir -p "$H/notes"; echo "Approved from the review packet (hk orch review $id): no MUST findings." > "$H/notes/review-$id.md"; bash "$SELF" verdict "$id" approve "$H/notes/review-$id.md" | tail -n1; st=approved; fi
+      case $st in approved|accepted) ;; *) die "$id isn't approved (state: ${st:-none})";; esac
+      [ -z "$(gm status --porcelain --untracked-files=no 2>/dev/null)" ] || die "MERGE: your working tree has uncommitted changes; commit or stash them, then run this again"
+      mb=$(mainbr); tmo 20 git -C "$ROOT" fetch -q "$R" "$mb" "$br" 2>/dev/null || die "MERGE: couldn't fetch $R (offline?); nothing changed"
+      gm switch -q "$mb" 2>/dev/null && gm merge -q --ff-only "$R/$mb" 2>/dev/null || die "MERGE: couldn't bring $mb up to date; nothing merged"
+      if ! gm merge -q --no-ff --no-edit "$R/$br" >/dev/null 2>&1; then gm merge --abort 2>/dev/null; die "MERGE CONFLICT: $br doesn't merge cleanly into $mb; nothing changed. Resolve it by hand (git merge --no-ff $R/$br), or send it back: hk verdict $id changes <file>"; fi
+      if ! po=$(tmo 180 git -C "$ROOT" push -q "$R" "$mb" 2>&1); then gm reset -q --hard "$R/$mb" 2>/dev/null; die "MERGE: the push to $mb was refused (the pre-push checks?): $(printf '%s' "$po" | tail -n 2 | tr '\n' ' ' | cut -c1-200). The merge was undone; nothing changed."; fi
+      f=$(gm diff --name-only HEAD~1 HEAD 2>/dev/null | head -n1); bash "$SELF" done "$id" "${f:-$br}" --no-gate | tail -n1
+      echo "MERGED $br into $mb and pushed. hk smoke runs in the background when the push touched the demo path; only a RED comes back."; exit 0 ;;
+    *) die "usage: hk orch [show|take [--take]|give @name|release|tick|pause|resume|review <id>|merge <id> [--approve]]" ;;
   esac ;;
 
 assign) # the orchestrator puts a task on a teammate (it is theirs as if they had claimed it; the line wakes their agent)

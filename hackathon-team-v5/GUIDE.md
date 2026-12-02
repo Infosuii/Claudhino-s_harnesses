@@ -255,6 +255,24 @@ For teams on plans where usage isn't the limit, most of the harness's savings co
   - `/hackathon:polish fast` and shell awareness (Om): one bounded round on a fresh skeleton, starting from the shell's baseline.
   - `hk pulse [--quiet|--json]`, `/hackathon:pulse` (Sanjiv): the time-and-credits forecast (time left, where it goes, the burn, what to decide). Off: `hk config set pulse=off`. `hk config set usage_limit=5m` gives it the team's output-token cap (empty by default; `-` clears it).
   - Core: `pulse` and `showcase` are registered as on|off settings; PULSE, SHOWCASE and ADVISE lines are FYI; `hk scaffold` reads Hack Design's shells as JSON (then the plain lines, then the starter) and records the shell's baseline in `.hackathon/polish-baseline`; `hk sponsor-check` no longer counts a kit's own client file as a call (a route or screen has to import it); `hk go import` copies the plan's pitch pack into PITCH.md when the team has none; `hk go align` (run by `hk scaffold init`) rewrites task cards' Next.js paths to the scaffolded Vite app's, keeping the cards' files apart; `hk go done` runs `hk pulse --quiet` when installed; `/hackathon:ship` runs `/hackathon:showcase` when installed; the orchestrator's rules gain one line (run `hk pulse --quiet` every 30 minutes).
+- **New in 5.13.1** (quality where judges look, speed everywhere else; each with an off switch):
+  - **The Opus advisor**: `/hackathon:advise [question]` gives the `advisor` agent (Opus, read-only) a brief capped at about 12k tokens (`hk brief --advisor`) and gets back the 3 highest-leverage moves for the next hour, what to stop, one risk to the demo and whether the idea still holds; it logs `ADVISE +<m>m: ...`. Checkpoints are raised once each: after the skeleton ships, at the first DEMO GREEN, 30 minutes before the feature stop. Off: `hk config set advisor=off` (on in the qualifier and max profiles).
+  - **Model routing by impact**: `hk claim` prints `ROUTE: <id> -> <model>: <why>` and `hk route explain <id>` says why. A card may say `kind: ui|logic|integration|copy|fix|infra`; otherwise it is inferred. Off: `hk config set route=off`.
+
+    | task | model |
+    |---|---|
+    | on the demo path, kind ui, logic or integration, size h | the builder on Opus, with a quality bar (every state, the real copy, the edge cases a judge hits) |
+    | kind copy, infra or fix, size s | the builder on Sonnet, lean brief (the card and its files) |
+    | size h, off the demo path | the builder on Sonnet; two failed fixes go to `deep` (Opus) |
+    | size m | the builder on Sonnet |
+    | other size s; lookups | Haiku (`scout` for lookups) |
+    | profile max | every demo-path task on Opus |
+    | pressure (the last PULSE line is CRITICAL, or `budget_usd` is 90% spent) | tasks off the demo path drop one tier, and the ROUTE line says so |
+
+  - **One steps file, three uses**: `.hackathon/demo-steps.md` drives `hk smoke [url]` (every goto and every demo API answers 2xx within 3 s; with a browser the clicks and types run and a console error fails; then DEMO GREEN or RED by itself), the backup video (`hk demo-video`) and the rehearsal. `hk smoke init` writes it from the demo path; `> api GET /api/x` lines add API checks. After a push to main that touches the demo path it runs in the background and reports only a RED. `/hackathon:demo-check` tries it first. Off (the background run): `hk config set smoke=off`.
+  - **The orchestrator loop**: `hk orch tick` every 10 minutes assigns idle teammates their next task (files clear, the kind they have been doing, only fixes after the feature stop), lists waiting reviews and unanswered questions, and runs the pulse and the advisor checkpoint when due; `hk orch review <id>` is a two-minute review packet and `hk orch merge <id> --approve` merges and pushes. Pause the auto-assign: `hk orch pause` (`hk orch resume`); undo an assignment: `hk release <id>`.
+  - Also: `hk cmd <name>` prints a command's steps from this plugin version; `hk team-check` flags an older `hk` on PATH.
+
 - Adapted from [ECC](https://github.com/affaan-m/ECC) (MIT): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **Releasing a change**: bump `version` in `.claude-plugin/plugin.json` whenever anything under `hackathon-team-v5/` changes (CI fails a pull request that doesn't). Installs are cached per version, so without a bump `/plugin marketplace update claudhino` then `/plugin update hackathon@claudhino` won't pick the change up.
@@ -286,3 +304,46 @@ For teams on plans where usage isn't the limit, most of the harness's savings co
 - `tests/run.sh`: **538 checks** before 4.1 (v3.1's 255 and hybrid-v1's 150, adapted to the plugin layout, plus v4's: settings and profiles, rules injection and compaction, pause/resume/off including git hooks, clock thresholds, notification toggles, collision modes, config protection, team rules, auto-approve, the `deep` nudge, mode rules travelling with mode changes, the usage log, the guard following settings, v3 migration, the launcher finding the plugin), on Linux; CI runs it on Linux, macOS and Windows. shellcheck clean; `claude plugin validate` passes cleanly (MIT licence).
 - **Live** (Claude Code 2.1.325, plugin loaded with `--plugin-dir`, a fresh project with a local remote): `/hackathon:setup` end to end (project pieces, board, event section, profile with the confirmation prompt, commit; the status line); `/hackathon:kickoff` phase 1 on Opus (web-checked ideas, `judge` scores, top 3, stopped for the pick) and phase 2 (lean plan, `t0-scaffold`, commit); pause (nothing injected, status line says paused) and resume (rules, clock and identity back); a session without the plugin (no rules, no commands). Found and fixed live: setup skipped the profile question (now mandatory), web tools prompted on every search (now allowed).
 - Not tested live: installing from the GitHub marketplace (only `--plugin-dir`), `/hackathon:off` with a marketplace install, macOS/Windows sessions, a real multi-person event. When testing live on a machine with a machine-wide Discord webhook, set `XDG_CONFIG_HOME` to a scratch folder or `hk discord off` in the test project first: the harness posts its own events.
+
+## Event-day cheat sheet
+The 8 commands each role uses, in the order of the day. Everyone first: `hk team-check` and fix every FIX line.
+
+**Orchestrator** (one human; their agent coordinates and never builds)
+1. `hk orch take` (in your own terminal)
+2. `/hackathon:go <the challenge, pasted>`: intake, ideas (you pick one), plan, design, scaffold, ready
+3. `hk orch tick` every 10 minutes (the agent runs it): assignments, reviews, questions
+4. `hk orch review <id>`, then `hk orch merge <id> --approve`
+5. `/hackathon:advise` at each `ADVISOR: checkpoint due` line
+6. `hk pulse` when time or credits feel tight
+7. `/hackathon:judge-me` after the first DEMO GREEN and again before the feature stop
+8. `/hackathon:ship`
+
+**Builder**
+1. `/hackathon:setup` (once), then `/hackathon:sync`
+2. `/hackathon:claim <id>` (or take what `ASSIGNED <id> @you` gives you); pass the ROUTE line's model to the builder agent
+3. `/hackathon:slice`
+4. `hk kit add <sponsor>` and `hk env` for sponsor tech
+5. `hk smoke` before you hand off
+6. `/hackathon:handoff <id> <path:line>` (orchestrated: `hk submit <id> task/<id>`)
+7. `hk log "ASK @orchestrator: ..."` instead of waiting
+8. After the feature stop: only `fix-*` tasks while the demo is RED
+
+**UI owner**
+1. `/hackathon:design` (locks DESIGN.md, once)
+2. `/hackathon:scaffold` (the shell, the theme, the kits; branch `t1-skeleton`)
+3. `/hackathon:polish fast` on the new skeleton
+4. `/hackathon:slice` for the first screen on the demo path
+5. `/hackathon:design check` after each UI merge
+6. `/hackathon:polish <url>` before the feature stop
+7. `/hackathon:design revise <why>` (only you, only if needed)
+8. `hk demo-guard <url>` before every rehearsal
+
+**Pitch owner**
+1. `hk go event` (the judges and challenges the idea bank knows)
+2. `/hackathon:originality` on the chosen idea
+3. `/hackathon:pitch` (writes `.hackathon/PITCH.md`), then `hk pitch check`
+4. `hk smoke init`, then edit `.hackathon/demo-steps.md` as the screens appear
+5. `/hackathon:demo-video`, then `hk demo recorded <file>`
+6. `hk pitch time` (rehearse to the slot; it logs the rehearsal)
+7. `/hackathon:judge-me`, and fix its top gap in the script
+8. `hk demo-guard <url>` just before you present
