@@ -695,6 +695,17 @@ EOF
       [ "$ba" = release ] && bg log "BUDGET-OVER $id: $(kfmt "$used") output tokens used, budget $(kfmt "$b") (@$ME; not released automatically)"
     fi
   done; return 0; }
+smoke_fake(){ # the sponsor or model names PLAN.md marks FAKE (a FAKE: line, or a line naming them as faked or simulated), one per line
+  [ -f "$H/PLAN.md" ] || return 0
+  tr -d '\r' < "$H/PLAN.md" | grep -iE 'FAKE|simulated|mocked|recorded replies' | grep -oE 'Claude|Anthropic|OpenAI|GPT[-0-9a-z.]*|Gemini|Mistral|Boat|Verda|ElevenLabs|Bedrock|Stripe|Creem|Keenable|Supabase|Lovable|Framer|Vercel' | sort -u; }
+smoke_caption(){ # one demo step -> a complete sentence for the video: whole sentences up to ~160 characters, a full stop, and "(simulated)" after a faked sponsor
+  local s=$1 f; s=$(printf '%s' "$s" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')
+  if [ ${#s} -gt 160 ]; then f=$(printf '%s' "$s" | awk '{ t = substr($0, 1, 160); n = 0; for (i = 1; i < length(t); i++) { c = substr(t, i, 1); if ((c == "." || c == "!" || c == "?" || c == ";") && substr(t, i + 1, 1) == " ") n = i } if (n <= 30) { n = 0; for (i = 1; i < length(t); i++) if (substr(t, i, 2) == ", ") n = i - 1 }   # no sentence end: the last whole clause
+      print (n > 30 ? substr(t, 1, n) : "") }')
+    [ -n "$f" ] && s=$f || s=$(printf '%s' "$s" | cut -c1-157 | sed -E 's/[[:space:]]+[^[:space:]]*$//; s/[,;:(-]+$//'); fi
+  s=$(printf '%s' "$s" | sed -E 's/;$//'); case $s in *[.!?]) ;; *) s="$s.";; esac
+  for f in $(smoke_fake); do case $s in *"$f (simulated)"*) ;; *"$f"*) s=$(printf '%s' "$s" | sed "s/$f/$f (simulated)/");; esac; done
+  printf '%s' "$s"; }
 route_demo_words(){ # the demo path's files and step words (PLAN.md), lowercased, one per line
   [ -f "$H/PLAN.md" ] || return 0
   tr -d '\r' < "$H/PLAN.md" | awk '/^- *Demo path/ { on = 1; sub(/^[^:]*:/, ""); print; next } on && /^- / { on = 0 } on && /^([ \t]+|[0-9]+\.)/ { print }'; }
@@ -1993,8 +2004,8 @@ smoke|_smoke) # the demo's fast check from .hackathon/demo-steps.md (bin/smoke.j
       echo "# Written from PLAN.md's demo path: add the click and type steps as the screens appear. A quoted line \"> api GET /api/x\" is an API the smoke test calls."
       echo "goto $url"
       printf '%s\n' "$dp" | tr '\n' ' ' | sed -E 's/(^|[[:space:]])([0-9]+)[.)][[:space:]]+/\
-/g' | sed -E 's/`//g; s/"//g; s/^[[:space:]]*//; s/^[0-9]+[.)][[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | head -n 6 | while IFS= read -r s; do [ ${#s} -gt 140 ] && s=$(printf '%s' "$s" | cut -c1-140 | sed -E 's/[[:space:]]+[^[:space:]]*$//'); echo "say \"$s\""; echo "wait 1"; done
-      printf '%s\n' "$dp" | grep -oE '/api/[A-Za-z0-9_/.-]+' | sed 's/[.,;:]*$//' | sort -u | while IFS= read -r a; do echo "> api GET $a"; done
+/g' | sed -E 's/`//g; s/"//g; s/^[[:space:]]*//; s/^[0-9]+[.)][[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | head -n 6 | while IFS= read -r s; do s=$(smoke_caption "$s"); echo "say \"$s\""; echo "wait 1"; done
+      printf '%s\n' "$dp" | grep -oE '((GET|POST|PUT|PATCH|DELETE)[[:space:]]+)?/api/[A-Za-z0-9_/.-]+' | sed -E 's/[.,;:]*$//; s/[[:space:]]+/ /' | awk '{ if (NF == 1) { m = "GET"; u = $1 } else { m = $1; u = $2 } if (!s[u]++) print "> api " m " " u }'
     } > "$sf"
     echo "SMOKE: wrote .hackathon/demo-steps.md ($(grep -c '^say' "$sf") steps from PLAN.md's demo path, starting at $url). Add click and type lines as the screens appear; hk smoke plays it."; exit 0
   fi
@@ -2036,6 +2047,16 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
     [ -f "$PLUGIN/bin/ext/kit" ] && [ -x "$PLUGIN/bin/ext/kit" ] && [ "$(cfg kits)" != off ] && [ -d "$PLUGIN/kits" ] || return 0
     local k s; sc_sponsors | tr 'A-Z' 'a-z' | while IFS= read -r s; do for k in "$PLUGIN"/kits/*/; do k=${k%/}; k=${k##*/}; [ -f "$PLUGIN/kits/$k/kit.conf" ] || continue
         case " $(printf '%s' "$s" | tr -c 'a-z0-9' ' ') " in *" ${k%%-*} "*) echo "$k";; esac; done; done | sort -u; }
+  sc_want(){ # the framework the plan asks for: next | vite | other | "" (nothing said); PLAN.md's Stack, then what DESIGN.md names
+    local s d; s=$(grep -m1 -iE '^- *Stack' "$H/PLAN.md" 2>/dev/null | tr 'A-Z' 'a-z'); d=$(tr 'A-Z' 'a-z' < "$H/DESIGN.md" 2>/dev/null)
+    case $s in *next*) echo next; return;; *vite*|*" react spa"*) echo vite; return;; *remix*|*astro*|*svelte*|*nuxt*|*django*|*fastapi*|*flask*|*rails*) echo other; return;; esac
+    case $d in *next/font*|*app/globals.css*|*"next.js"*) echo next; return;; esac; return 0; }
+  sc_api(){ # does the plan need server API routes? (an /api/ path or app/api on the demo path or in a task card)
+    { route_demo_words; [ -f "$WT/BOARD.md" ] && cat "$WT/BOARD.md"; } 2>/dev/null | grep -qE '(^|[^A-Za-z])(app/api/|pages/api/|/api/[a-z])'; }
+  sc_shell_fw(){ # a shell's framework: its JSON's stack or framework field, else its package.json, else vite (Hack Design's shells are Vite apps)
+    local f; f=$(node -e 'try{let a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));a=Array.isArray(a)?a:(a.shells||[]);const x=a.find(x=>(x.name||x.id)===process.argv[2])||{};console.log(String(x.stack||x.framework||"").toLowerCase())}catch(e){}' "$H/.hh/shells.json" "$1" 2>/dev/null)
+    [ -n "$f" ] || f=$(cat "$DS/shells/$1/package.json" 2>/dev/null | tr 'A-Z' 'a-z' | grep -oE '"(next|vite)"' | head -n1 | tr -d '"')
+    case $f in *next*) echo next;; *) echo vite;; esac; }
   sc_notempty(){ # files that say an app is already here (the harness's own files, docs and dotfiles don't count)
     gm ls-files -co --exclude-standard 2>/dev/null | grep -vE '^(\.hackathon/|\.githooks/|\.claude/|\.devin/|\.codex/|\.design/|\.audit/|\.github/|\.vscode/|\.gitignore$|\.gitattributes$|\.mcp\.json$|\.env|README|LICENSE|CLAUDE\.md$|AGENTS\.md$)' | grep -viE '\.md$' | head -n 5; }
   sub=${1:-plan}; [ $# -gt 0 ] && shift
@@ -2052,6 +2073,12 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
       elif [ -z "$list" ]; then [ -n "$shell" ] && echo "SCAFFOLD: this Hack Design has no shells (npm --prefix .design run shells prints none), so '$shell' can't be used: the starter instead."; shell=; why="no shells in this Hack Design: its starter (use --init)"
       elif [ -n "$shell" ] && ! printf '%s\n' "$list" | grep -q "^$shell "; then echo "SCAFFOLD: no shell '$shell' (there are: $(printf '%s\n' "$list" | awk '{ print $1 }' | tr '\n' ' ' | sed 's/ $//')). Picking one from the idea."; shell=; fi
       if [ -n "$list" ] && [ -z "$shell" ]; then TAB=$(printf '\t'); p=$(sc_pick "$list"); shell=${p%%"$TAB"*}; why="picked: ${p#*"$TAB"}"; fi
+      want=$(sc_want); mism=
+      if [ -n "$shell" ]; then sfw=$(sc_shell_fw "$shell")
+        if [ "$want" = next ] && [ "$sfw" != next ]; then mism="PLAN.md's Stack (or DESIGN.md) says Next.js, but the shell '$shell' is a $sfw app"
+        elif [ "$want" = other ]; then mism="PLAN.md's Stack names a framework the shells don't use, but '$shell' is a $sfw app"
+        elif [ "$sfw" = vite ] && sc_api; then mism="the plan needs server API routes (/api/...), and the shell '$shell' is a Vite app with no server for them"; fi; fi
+      if [ -n "$mism" ]; then echo "SCAFFOLD STOP: $mism. They differ, so nothing is scaffolded from it. Either scaffold the plan's stack with its own starter (PLAN.md's scaffold command, e.g. npx create-next-app@latest . --ts --app --eslint --tailwind --use-npm), then copy DESIGN.md's tokens in and run hk scaffold ship; or change PLAN.md's Stack to the shell's (only if no task needs a server) and run this again."; exit 0; fi
       [ -n "$theme" ] || theme=$(sc_named theme); kits=$(sc_kits | tr '\n' ' '); ne=$(sc_notempty)
       echo "SCAFFOLD shell: ${shell:-$([ -n "$nod" ] && echo "not chosen yet" || echo "the starter")} ($why)"; echo "SCAFFOLD theme: ${theme:-none named (the default of the shell; the tokens come from DESIGN.md)}"
       echo "SCAFFOLD kits: ${kits:-none (no kit matches the load-bearing sponsors, or hk kit is not installed)}"
@@ -2070,13 +2097,16 @@ scaffold) # /hackathon:scaffold: from the chosen idea to a running, good-looking
         [ -n "$bl" ] && { echo "$shell $bl" > "$H/polish-baseline"; echo "BASELINE: $shell scores $bl/100 as shipped (.hackathon/polish-baseline): /hackathon:polish starts from there."; }; fi
       for k in $kits; do l=$(bash "$SELF" kit add "$k" 2>&1 | head -n 3 | tr '\n' ' ' | cut -c1-240); echo "KIT $k: ${l:-added}"; done
       inited && bash "$SELF" go align 2>/dev/null | head -n 2   # task cards written for another layout get this app's real paths
+      if [ -f "$ROOT/package.json" ] && command -v node >/dev/null 2>&1; then   # the rules and the pre-push hook run npm run check: a typecheck and a build
+        c=$(cd "$ROOT" && node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("package.json","utf8"));j.scripts=j.scripts||{};if(j.scripts.check){process.exit(0)}const b=j.scripts.build||"";const tc=fs.existsSync("tsconfig.json")&&!/(^|[^a-z])tsc /.test(b)?"tsc --noEmit":"";const parts=[tc,b?"npm run build":""].filter(Boolean);if(!parts.length)process.exit(0);j.scripts.check=parts.join(" && ");fs.writeFileSync("package.json",JSON.stringify(j,null,2)+"\n");console.log(j.scripts.check)' 2>/dev/null)
+        [ -n "$c" ] && echo "CHECK: added \"check\": \"$c\" to package.json (the pre-push hook and the rules run npm run check)."; fi
       echo "SCAFFOLDED: ${shell:-the starter}${theme:+, theme $theme}, on branch $(gm symbolic-ref -q --short HEAD 2>/dev/null || echo '(no git branch)')."
       sm=$DS/shells/$shell/SHELL.md; if [ -n "$shell" ] && [ -f "$sm" ]; then echo "From $shell's SHELL.md, what to replace with this idea's own words and data:"
         tr -d '\r' < "$sm" | awk '/^## / { p = (tolower($0) ~ /data to replace|demo moment|screens/) } p' | head -n 40 | sed 's/^/  /'; fi
       echo "NEXT: replace the shell's product name and copy with PLAN.md's one-line pitch and the demo path's own wording (no fake names left), run it once, then hk scaffold ship." ;;
     ship) nodep=; [ "${1:-}" = --no-deploy ] && nodep=1
       sh=$(rf "$GD/scaffold-shell"); sh=${sh%% *}; [ -n "$sh" ] || sh=skeleton; url=
-      if gm rev-parse --git-dir >/dev/null 2>&1; then gm add -A >/dev/null 2>&1
+      if gm rev-parse --git-dir >/dev/null 2>&1; then gm add -A -- . ':(exclude).hackathon/playbook' ':(exclude).hackathon/state' ':(exclude).hackathon/ref' ':(exclude).hackathon/fleet' ':(exclude).hackathon/.hh' ':(exclude).design' ':(exclude).audit' >/dev/null 2>&1   # the app, never the harness's own files
         if gm diff --cached --quiet 2>/dev/null; then echo "SCAFFOLD: nothing new to commit."; else gm commit -q -m "skeleton: $sh, from the plan's pitch and demo path" >/dev/null 2>&1 && echo "SCAFFOLD: committed on $(gm symbolic-ref -q --short HEAD 2>/dev/null)." || echo "SCAFFOLD: the commit failed (git commit by hand; a pre-commit check?)."; fi; fi
       if [ -n "$nodep" ]; then echo "SCAFFOLD: not deployed (--no-deploy)."
       else pd=$(bash "$SELF" preflight deploy 2>&1 | head -n 1); dc=${HK_DEPLOY_CMD:-}
@@ -2228,6 +2258,7 @@ IMPORT_TASKS
     align) # after the scaffold: task cards written for another layout (a ready plan's Next.js app/ paths) get the scaffolded app's real paths
       inited || { echo "ALIGN: no team board in this clone."; exit 0; }
       lay=; if [ -d "$ROOT/app" ]; then lay="Next.js (app/)"; elif [ -d "$ROOT/pages" ]; then lay="Next.js (pages/)"; elif [ -d "$ROOT/src" ]; then lay=vite; fi
+      case $(grep -m1 -iE '^- *Stack' "$H/PLAN.md" 2>/dev/null | tr 'A-Z' 'a-z') in *next*) echo "ALIGN: PLAN.md's Stack is Next.js: the task cards keep their paths."; exit 0;; esac
       [ "$lay" = vite ] || { echo "ALIGN: the app is ${lay:-not scaffolded yet}: the task cards keep their paths."; exit 0; }
       prep
       out=$(awk -F'|' "$AWKLIB"'
@@ -2569,7 +2600,11 @@ The worktree is kept: fix the script or the worktree, then hk fleet setup $1."; 
       [ $src = 0 ] || { echo "$SETUP_MSG"; exit 1; }
       echo "FLEET $id: worktree $FD/$id on branch fleet/$id (from $base at $(gm rev-parse --short HEAD)), slot $((used + 1)) of $n, dev port $port${links:+; linked from the main checkout:$links}$SETUP_MSG"
       who="a builder (in the background)"; [ "${CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS:-}" = 1 ] && who="a builder (in the background, or as an agent-team teammate named $id)"
-      echo "Brief $who: task $id, its card, the demo path, the contracts, and: work, run checks and commit only inside $FD/$id; run its dev server on port $port (PORT=$port); don't push, don't run hk done." ;;
+      pf="PORT=$port npm run dev"; pj=$(cat "$FD/$id/package.json" 2>/dev/null)
+      if ls "$FD/$id"/vite.config.* >/dev/null 2>&1 || printf '%s' "$pj" | grep -q '"dev"[^,}]*vite'; then pf="npm run dev -- --port $port --strictPort (Vite ignores PORT)"
+      elif ls "$FD/$id"/next.config.* >/dev/null 2>&1 || printf '%s' "$pj" | grep -q '"dev"[^,}]*next'; then pf="npm run dev -- -p $port"
+      elif printf '%s' "$pj" | grep -q '"dev"[^,}]*astro'; then pf="npm run dev -- --port $port"; fi
+      echo "Brief $who: task $id, its card, the demo path, the contracts, and: work, run checks and commit only inside $FD/$id; run its dev server on port $port: $pf; don't push, don't run hk done." ;;
     setup) id=${1:-}; fl_need_id "$id"; SETUP_MSG=""
       [ -f "$ROOT/.hackathon/fleet-setup.sh" ] || die "no .hackathon/fleet-setup.sh in this project (write one for installs, codegen or seeds a worktree needs; it runs inside the worktree with FLEET_ID, FLEET_PORT and FLEET_MAIN set)"
       fl_setup "$id" || { echo "$SETUP_MSG"; exit 1; }

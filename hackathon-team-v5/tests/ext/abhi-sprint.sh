@@ -44,4 +44,39 @@ newteam fc c1:sol c2:sam; hk c2 add t9 "files: x/; done: y" >/dev/null; hk c2 cl
 (cd "$T/c1/.hackathon/state" && sed -i.bak "s/| solo_until | [0-9]* |/| solo_until | $(( $(date +%s) - 5 )) |/" MODE.md && rm -f MODE.md.bak)
 hasnt "solo that has run out: no more taking other people's tasks" "$(stop c1)" "hk claim t9"
 
+echo "# B. scaffold and demo truth"
+mkdir -p "$T/snpm"; cat > "$T/snpm/npm" <<'NPM'
+#!/usr/bin/env bash
+[ "$1" = --prefix ] || exit 9; shift 2; [ "$1" = run ] || exit 0; shift; [ "$1" = -s ] && shift; s=$1; shift; [ "${1:-}" = -- ] && shift
+case $s in
+  shells) [ "${1:-}" = --json ] && echo '[{"name":"ops-dashboard","useWhen":"operators watch runs","screens":["run"]}]' || echo "ops-dashboard | operators watch runs | run";;
+  use) root=$1; mkdir -p "$root/src"; printf '{"name":"shell","scripts":{"dev":"vite","build":"tsc -b && vite build"}}\n' > "$root/package.json"; echo '{}' > "$root/tsconfig.json"; echo 'export default {}' > "$root/vite.config.ts";; *) exit 3;; esac
+NPM
+chmod +x "$T/snpm/npm"
+newteam sb s1:sid; S1=$T/s1/.hackathon; mkdir -p "$T/s1/.design"
+sc(){ (cd "$T/s1" && HK_NPM="$T/snpm/npm" bash .hackathon/bin/hk scaffold "$@" 2>&1); }
+printf '## Plan\n- One-line pitch: x\n- Demo path: 1. open the run\n- Stack: Next.js (App Router) on Vercel\n- shell: ops-dashboard\n' > "$S1/PLAN.md"
+o=$(sc init); has "PLAN.md says Next.js and the shell is Vite: scaffold stops and says they differ" "$o" "SCAFFOLD STOP: PLAN.md's Stack (or DESIGN.md) says Next.js, but the shell 'ops-dashboard' is a vite app"
+[ ! -f "$T/s1/package.json" ] && ok "...nothing is scaffolded" || no "...nothing is scaffolded"; has "...it names the plan's own starter" "$o" "create-next-app"
+printf '## Plan\n- One-line pitch: x\n- Demo path: 1. open the run\n- shell: ops-dashboard\n' > "$S1/PLAN.md"; printf '# Design\nStatus: LOCKED\nFonts through next/font; tokens in app/globals.css\n' > "$S1/DESIGN.md"
+has "DESIGN.md naming next/font and app/globals.css counts as Next.js too" "$(sc plan)" "SCAFFOLD STOP"
+printf '# Design\nStatus: LOCKED\n' > "$S1/DESIGN.md"; printf '## Plan\n- One-line pitch: x\n- Demo path: 1. open the run 2. press Run, which calls POST /api/run\n- Stack: Vite\n- shell: ops-dashboard\n' > "$S1/PLAN.md"
+has "a plan that needs API routes doesn't get a Vite shell" "$(sc plan)" "the plan needs server API routes (/api/...), and the shell 'ops-dashboard' is a Vite app with no server"
+printf '## Plan\n- One-line pitch: x\n- Demo path: 1. open the run 2. watch the meter\n- Stack: Vite (React)\n- shell: ops-dashboard\n' > "$S1/PLAN.md"
+o=$(sc init); has "Stack Vite and no API routes: the shell is scaffolded" "$o" "SCAFFOLDED: ops-dashboard"
+has "...with a check script (typecheck + build)" "$o" 'CHECK: added "check": "npm run build"'; has "...in package.json" "$(cat "$T/s1/package.json")" '"check": "npm run build"'
+mkdir -p "$S1/playbook"; echo "# winning" > "$S1/playbook/WINNING.md"; sed -i.bak '/^\.hackathon\/playbook\/$/d' "$T/s1/.gitignore"; rm -f "$T/s1/.gitignore.bak"
+(cd "$T/s1" && bash .hackathon/bin/hk scaffold ship --no-deploy >/dev/null 2>&1)
+fs=$(git -C "$T/s1" ls-files); hasnt "ship never commits .hackathon/playbook (even where it isn't ignored)" "$fs" ".hackathon/playbook"; has "...but commits the app" "$fs" "package.json"; hasnt "...or the board" "$fs" ".hackathon/state"
+has "new projects ignore .hackathon/playbook/" "$(cat "$HARN/templates/gitignore")" ".hackathon/playbook/"
+hk s1 auto on >/dev/null 2>&1; hk s1 config set fleet=2 >/dev/null; hk s1 add f1 "files: src/x.ts; done: x" >/dev/null; hk s1 claim f1 >/dev/null
+o=$(hk s1 fleet start f1); has "fleet start tells a Vite builder the port flag Vite reads" "$o" "npm run dev -- --port 31"; has "...and why" "$o" "Vite ignores PORT"
+# smoke init: whole sentences, simulated sponsors, POST steps
+printf '## Plan\n- One-line pitch: x\n- Demo path (3-5 steps a judge will see): 1. Claude writes the TypeScript port from the COBOL source and explains each paragraph it changed, in plain words, while the parity meter waits for the first recorded case to arrive from the legacy VM. 2. Press Run: the page calls POST /api/run and both outputs appear.\n- FAKE: Claude replies are recorded (no key at the event)\n' > "$S1/PLAN.md"
+rm -f "$S1/demo-steps.md"; hk s1 smoke init >/dev/null; d=$(cat "$S1/demo-steps.md")
+c1=$(printf '%s\n' "$d" | grep '^say' | head -n1); case $c1 in *'."') ok "a long step becomes a complete sentence";; *) no "a long step becomes a complete sentence" "$c1";; esac
+has "...cut at the end of a clause, not mid-word" "$c1" "explains each paragraph it changed, in plain words.\""
+has "a sponsor PLAN.md marks FAKE is said to be simulated" "$c1" "Claude (simulated) writes"
+has "a POST step becomes a POST API check" "$d" "> api POST /api/run"
+
 echo; echo "abhi-sprint.sh: passed $pass, failed $fail"; [ "$fail" = 0 ]

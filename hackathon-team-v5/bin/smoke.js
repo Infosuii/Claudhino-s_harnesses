@@ -38,17 +38,19 @@ text.split('\n').forEach((raw, i) => {
 });
 // the APIs PLAN.md's demo path names
 const dp = (plan.match(/^- *Demo path[^\n]*(\n(?:[ \t]+|\d+\.)[^\n]*)*/m) || [''])[0];
-for (const p of new Set(dp.match(/\/api\/[A-Za-z0-9_\/.-]+/g) || [])) if (!apis.some(a => a.url.endsWith(p))) apis.push({ n: 0, method: 'GET', url: p.replace(/[.,;:]+$/, ''), body: '' });
+for (const m of dp.matchAll(/(?:\b(GET|POST|PUT|PATCH|DELETE)\s+)?(\/api\/[A-Za-z0-9_\/.-]+)/g)) { const p = m[2].replace(/[.,;:]+$/, '');
+  if (!apis.some(a => a.url.endsWith(p))) apis.push({ n: 0, method: m[1] || 'GET', url: p, body: '' }); }
 if (!steps.some(s => s.verb === 'goto')) end(2, 'SMOKE: the steps file has no goto <url> step, so there is nothing to check.');
 if (!origin) end(2, 'SMOKE: no URL to check: the first goto has no full URL and PLAN.md has no Live URL (hk smoke <url>).');
 
 let fails = 0, first = '';
 const fail = (what, why) => { fails++; if (!first) first = `${what}: ${why}`; say(`FAIL  ${what}: ${why}`); };
 async function hit(method, url, body) {
+  const probe = method !== 'GET' && method !== 'HEAD' && !body; if (probe) body = '{}';   // a POST with no body given: the route must exist and not crash (any answer under 500 but 404/405)
   const c = new AbortController(), t = setTimeout(() => c.abort(), TMO), t0 = Date.now();
   try { const r = await fetch(url, { method, signal: c.signal, redirect: 'follow', headers: body ? { 'content-type': 'application/json' } : {}, body: body || undefined });
     try { await r.arrayBuffer(); } catch {}
-    return { ok: r.status >= 200 && r.status < 300, why: `HTTP ${r.status}`, ms: Date.now() - t0 }; }
+    return { ok: probe ? r.status < 500 && r.status !== 404 && r.status !== 405 : r.status >= 200 && r.status < 300, why: `HTTP ${r.status}${probe ? ' (probe with {})' : ''}`, ms: Date.now() - t0 }; }
   catch (e) { return { ok: false, why: e.name === 'AbortError' ? `no answer within ${TMO / 1000} s` : 'no connection (' + String((e.cause && e.cause.code) || e.message).split('\n')[0] + ')', ms: Date.now() - t0 }; }
   finally { clearTimeout(t); }
 }

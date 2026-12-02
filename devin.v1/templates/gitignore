@@ -31,6 +31,7 @@
 .design/
 .audit/
 .hackathon/MAP.md
+.hackathon/playbook/
 .hackathon/dev.log
 .hackathon/dev.pid
 CLAUDE.local.md
