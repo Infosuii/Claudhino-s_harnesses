@@ -103,4 +103,18 @@ o=$(cd "$T/d1" && env -u HK_HUMAN_TOKEN CLAUDECODE=1 bash .hackathon/bin/hk conf
 o=$(cd "$T/d1" && printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git reset --hard && hk add x \"files: a\""},"permission_mode":"default"}' | HH_ROOT="$T/d1" HK_GUARD=on node "$HARN/bin/hh.js" guard 2>&1)
 has "the guard says the whole call was rejected" "$o" "The whole call was rejected, so none of its other commands ran"
 
+echo "# B. demo-guard: a localhost demo with no keys is simulated, and only JSON is a health answer"
+if [ -x "$HARN/bin/ext/demo-guard" ]; then
+  newteam fg g1:gus; G1=$T/g1/.hackathon
+  printf 'const h=require("http");const s=h.createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><div id=root></div>")});s.listen(0,"127.0.0.1",()=>console.log(s.address().port))\n' > "$T/spa.js"
+  node "$T/spa.js" > "$T/spa.port" & SPA=$!; i=0; while [ ! -s "$T/spa.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; U=http://127.0.0.1:$(cat "$T/spa.port")
+  printf '# Intake: x\n\n## Load-bearing sponsor tech\n- Anthropic Claude: plans\n' > "$G1/INTAKE.md"; hk g1 kit add anthropic >/dev/null 2>&1
+  o=$(hk g1 demo-guard "$U"); has "no keys on localhost: health is a WARN (simulated), not a FAIL" "$o" "WARN 2 health:"; has "...it says why" "$o" "the demo runs simulated"
+  has "...the SPA's index.html is not taken for /api/health" "$o" "serves the app's page, not JSON"; hasnt "...health doesn't fail" "$o" "FAIL 2 health"
+  has "...replay is a WARN too" "$o" "WARN 4 replay:"; hasnt "...not a FAIL" "$o" "FAIL 4 replay"
+  echo "ANTHROPIC_API_KEY=sk-test-not-real" > "$T/g1/.env.local"
+  o=$(hk g1 demo-guard "$U"); has "with a key, an HTML page at /api/health is a FAIL: only JSON is a health answer" "$o" "FAIL 2 health: /api/health answered with a page, not JSON"
+  kill $SPA 2>/dev/null; wait $SPA 2>/dev/null
+else echo "  (skipped: hk demo-guard isn't installed)"; fi
+
 echo; echo "abhi-sprint.sh: passed $pass, failed $fail"; [ "$fail" = 0 ]
