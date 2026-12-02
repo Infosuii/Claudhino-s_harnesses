@@ -1,0 +1,4 @@
+# caches and OS files: never committed
+__pycache__/
+*.pyc
+.DS_Store

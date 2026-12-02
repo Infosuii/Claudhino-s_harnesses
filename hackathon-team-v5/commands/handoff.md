@@ -2,6 +2,7 @@
 description: Finish a task: verify, push the code, mark it done, tell the team in one line
 argument-hint: <task-id> <path:line of what to look at>
 ---
+0. Run `hk orch`. If it names a teammate (not you), the team has an orchestrator: commit on your branch `task/<id>`, run `/hackathon:verify`, `git push -u origin task/<id>`, then `hk submit $ARGUMENTS task/<id>` and stop here: the orchestrator reviews and merges, then marks it done. Otherwise:
 1. Commit, then `/hackathon:verify` (quick) and smoke-test the demo path. Verify records its verdict with `hk verify-mark pass|fail`; with `hk config get handoff_gate` = `on`, `hk done` refuses without a PASS for the current commit (any new commit or edit after the verify needs a fresh one).
 2. Reviewer: if `hk config get reviewer` prints `on` and either `hk config get usage` prints `max` or `hk clock --minutes` is at most `hk config get polish_at`, give the `reviewer` agent the diff of this task (`git diff @{u}...HEAD`, or the task's commits) and fix every FAIL first. Skip it for a task that came in through `hk fleet merge`: its critic already reviewed it.
 3. Publish the code: `git pull --rebase --autostash && git push`. If the pre-push check fails, fix it; don't bypass it. Teammates can't use unpushed work.

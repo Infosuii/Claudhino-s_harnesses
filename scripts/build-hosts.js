@@ -26,16 +26,19 @@ function put(file, data, mode) {   // write only what changed; in --check mode, 
   if (CHECK) { stale.push(path.relative(ROOT, file)); return; }
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, buf); if (mode) fs.chmodSync(file, mode);
 }
-function mirror(from, to, map) {   // make `to` hold exactly the files of `from` (map: change a file's text on the way)
+function mirror(from, to, map, keep) {   // make `to` hold exactly the files of `from` (map: change a file's text on the way; keep: which files count)
   const want = new Set();
-  for (const f of walk(from)) { want.add(f); const src = path.join(from, f); let data = fs.readFileSync(src); if (map) { const m = map(f, data); if (m !== undefined) data = Buffer.from(m); }
+  for (const f of walk(from).filter(f => !keep || keep(f))) { want.add(f); const src = path.join(from, f); let data = fs.readFileSync(src); if (map) { const m = map(f, data); if (m !== undefined) data = Buffer.from(m); }
     put(path.join(to, f), data, fs.statSync(src).mode & 0o777); }
   if (fs.existsSync(to)) for (const f of walk(to)) if (!want.has(f)) { if (CHECK) stale.push(path.relative(ROOT, path.join(to, f)) + ' (should not exist)'); else fs.unlinkSync(path.join(to, f)); }
 }
-const ENGINE = ['hk', 'hh.js', 'hhw', 'ui.js', 'ui.html', 'mcp.js', 'preflight.js'];
+const ENGINE = ['hk', 'hh.js', 'hhw', 'ui.js', 'ui.html', 'mcp.js', 'preflight.js', 'rehearse.sh', 'bench.js', 'smoke.js'];
 function engine(host) {
   for (const f of ENGINE) { const s = path.join(SRC, 'bin', f); put(path.join(ROOT, host, 'bin', f), fs.readFileSync(s), fs.statSync(s).mode & 0o777); }
   for (const d of ['templates', 'agents', 'playbook']) mirror(path.join(SRC, d), path.join(ROOT, host, d));
+  const NOCACHE = f => !/(^|\/)(__pycache__\/|\.DS_Store$)|\.pyc$/.test(f);   // caches are never part of the plugin
+  if (fs.existsSync(path.join(SRC, 'bin', 'ext'))) mirror(path.join(SRC, 'bin', 'ext'), path.join(ROOT, host, 'bin', 'ext'), undefined, NOCACHE);   // teammates' hk extensions
+  if (fs.existsSync(path.join(SRC, 'kits'))) mirror(path.join(SRC, 'kits'), path.join(ROOT, host, 'kits'), undefined, NOCACHE);   // sponsor kits (hk kit reads $PLUGIN/kits)
 }
 
 // ---- devin.v1: the engine as it is; the rules with the front matter Devin's rule files carry

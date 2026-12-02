@@ -6,6 +6,7 @@
 - Sponsor or required tech:
 - Judging criteria (weights):
 - Submission requirements (video, repo, live URL, pitch length):
+- Demo slot (minutes of demo + minutes of Q&A):
 - Team (handle: skills, usage-window start):
 - Links (Devpost, Discord, docs):
 ## Plan
