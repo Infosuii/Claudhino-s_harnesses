@@ -1,5 +1,6 @@
 // Supabase: insert and list rows over the REST API, server-side (secret key). Uses fetch (Node 18+): nothing to install.
 // Realtime or auth in the browser? The official SDK: npm i @supabase/supabase-js
+import { demoFetch } from "./replay"; // DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
 function cfg() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
@@ -12,7 +13,7 @@ function cfg() {
 
 async function call(path: string, init: RequestInit = {}) {
   const { rest, headers } = cfg();
-  const res = await fetch(rest + path, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) }, signal: AbortSignal.timeout(10_000) });
+  const res = await demoFetch("supabase", rest + path, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) }, signal: AbortSignal.timeout(10_000) });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(`Supabase ${res.status}: ${data?.message ?? res.statusText}`);
   return data;

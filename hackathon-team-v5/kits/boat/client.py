@@ -6,6 +6,11 @@ import time
 import urllib.error
 import urllib.request
 
+try:  # DEMO_RECORD=1 / DEMO_REPLAY=1: see the kit README
+    from .replay import demo_urlopen
+except ImportError:
+    from replay import demo_urlopen
+
 BASE = "https://boat.dev/api/v1"
 
 
@@ -13,7 +18,7 @@ def _call(path: str, key: str, method: str = "GET", body=None, timeout: float = 
     req = urllib.request.Request(BASE + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"authorization": f"Bearer {key}", "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with demo_urlopen("boat", req, timeout) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"boat {e.code} on {path}: {e.read().decode(errors='replace')[:300]}") from None

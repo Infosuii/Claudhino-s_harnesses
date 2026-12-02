@@ -325,6 +325,27 @@ function verdict(info, planS, o = {}) { // -> { lines, pass } ; pure, so the tes
   return { lines, pass };
 }
 
+// ---------- demo insurance: record with the sponsors replayed (DEMO_REPLAY=1), so the video never needs the network ----------
+function cacheKits(root) { const c = path.join(root, '.demo-cache');
+  try { return fs.readdirSync(c, { withFileTypes: true }).filter((d) => d.isDirectory() && fs.readdirSync(path.join(c, d.name)).some((f) => f.endsWith('.json'))).map((d) => d.name); } catch { return []; } }
+async function answer(url, ms) { try { const r = await fetch(url, { signal: AbortSignal.timeout(ms) }); let json = null; try { json = JSON.parse(await r.text()); } catch {} return { status: r.status, json }; } catch { return { status: 0 }; } }
+async function replayPrep(root, steps) { // -> { mode, line, stop }
+  const kits = cacheKits(root); if (!kits.length) return { mode: 'live' };
+  const origin = new URL(steps.find((st) => st.verb === 'goto').url).origin;
+  if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return { mode: 'live', line: `  replay: ${origin} isn't local, so this video uses the live sponsors (record from localhost for a network-proof video)` };
+  if ((await answer(origin, 8000)).status) { const h = await answer(origin + '/api/health', 20000); // running already (dev compiles on first hit)
+    return h.json && h.json.mode === 'replay' ? { mode: 'replay', line: '  replay: the app runs with DEMO_REPLAY=1, so this video needs no network' }
+    : { mode: 'live', line: `  replay: the app at ${origin} runs live; for a network-proof video stop it and run hk demo-video again (it starts the app with DEMO_REPLAY=1)` }; }
+  let dev = ''; try { dev = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts || {}).dev || ''; } catch {}
+  if (!dev) return { mode: 'live' };
+  const port = new URL(origin).port || '80';
+  const child = cp.spawn('npm', ['run', 'dev'], { cwd: root, env: Object.assign({}, process.env, { DEMO_REPLAY: '1', DEMO_RECORD: '', PORT: port }), detached: true, stdio: 'ignore' });
+  const stop = () => { try { process.kill(-child.pid, 'SIGTERM'); } catch {} };
+  for (const end = Date.now() + 90000; Date.now() < end;) { await sleep(1000); if ((await answer(origin, 3000)).status) {
+    return { mode: 'replay', stop, line: `  replay: started the app with DEMO_REPLAY=1 (npm run dev, port ${port}; ${kits.join(', ')} replayed): this video needs no network` }; } }
+  stop(); return { mode: 'live', line: `  replay: started npm run dev with DEMO_REPLAY=1, but nothing answered at ${origin} in 90 s` };
+}
+
 // ---------- main ----------
 async function main(argv) {
   const root = process.env.HK_ROOT || (() => { const r = cp.spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : process.cwd(); })();
@@ -334,7 +355,14 @@ async function main(argv) {
   // test hooks (no browser): _srt <steps> <durations,...> | _verify <mp4> <plan seconds> [--soft] [--small <bytes>]
   if (argv[0] === '_srt') { const { steps, errors } = parseSteps(fs.readFileSync(argv[1], 'utf8')); if (errors.length) return say(errors.join('\n'));
     const p = plan(steps, String(argv[2] || '').split(',').map(Number)); process.stdout.write(toSrt(p.cues)); return say(`TOTAL ${p.total.toFixed(2)}`); }
-  if (argv[0] === '_verify') { const sm = argv.indexOf('--small'); const v = verdict(probe(argv[1]), Number(argv[2]), { soft: argv.includes('--soft'), smallBytes: sm > 0 ? Number(argv[sm + 1]) : undefined });
+  if (argv[0] === '_verify') { const sm = argv.indexOf('--small'), info = probe(argv[1]);
+    if (!info) return say(hasCmd('ffprobe') ? `FAIL ${argv[1]}: ffprobe can't read it\nCHECK FAIL` : 'no ffprobe: brew install ffmpeg');
+    let planS = Number(argv[2]), smallBytes = sm > 0 ? Number(argv[sm + 1]) : undefined;
+    if (argv[2] === 'auto') { // demo-guard: the plan saved next to the video, and its 720p copy
+      const b = argv[1].replace(/\.mp4$/, ''); let meta = {}; try { meta = JSON.parse(fs.readFileSync(`${b}.json`, 'utf8')); } catch {}
+      planS = Number(meta.seconds) || Number(info.format && info.format.duration) || 0;
+      if (fs.existsSync(`${b}-720p.mp4`)) smallBytes = fs.statSync(`${b}-720p.mp4`).size; }
+    const v = verdict(info, planS, { soft: argv.includes('--soft'), smallBytes });
     return say(v.lines.concat(`CHECK ${v.pass ? 'PASS' : 'FAIL'}`).join('\n')); }
 
   if (process.env.HK_OFF_demo_video === '1') return say('hk demo-video: off (HK_OFF_demo_video=1)');
@@ -359,6 +387,7 @@ async function main(argv) {
   fs.mkdirSync(outDir, { recursive: true });
   if (outDir === path.join(hkdir, 'demo') && !fs.existsSync(path.join(outDir, '.gitignore'))) fs.writeFileSync(path.join(outDir, '.gitignore'), '# recordings stay out of git\n*\n');
   const base = path.join(outDir, path.basename(opt.out, '.mp4'));
+  let rp = {}, replayNote = '';
   try {
     // 1. voice: one clip per say line, its length sets the caption timing
     let mode = opt.noVoice ? 'none' : opt.voice; const key = mode === 'eleven' ? envget('ELEVENLABS_API_KEY', root) : '';
@@ -372,6 +401,7 @@ async function main(argv) {
     const ff = hasCmd('ffmpeg') && hasCmd('ffprobe');
     const burn = ff && / subtitles /.test(run('ffmpeg', ['-hide_banner', '-filters'], undefined, 15000).out);
     const pageCaps = !burn; // no subtitles filter (or no ffmpeg yet): draw the caption in the page, so it is in the pixels anyway
+    rp = await replayPrep(root, steps); replayNote = rp.mode; if (rp.line) say(rp.line);
     // 2. browser
     const b = await openBrowser(root, work);
     if (!b.d) { say(`hk demo-video: no headless browser found${b.why ? ` (${b.why})` : ''}. Install one: npm i -D playwright && npx playwright install chromium`); return; }
@@ -447,8 +477,9 @@ async function main(argv) {
       if (h.status !== 0) say('  (hk demo recorded skipped: no team board here)'); }
     else if (!v.pass) say('CHECK FAIL: not marked as the recorded backup (hk demo recorded). Fix the FAIL lines above and run again.');
     logIt(mp4, total, true, v.pass);
+    try { fs.writeFileSync(`${base}.json`, JSON.stringify({ seconds: +total.toFixed(2), check: v.pass ? 'PASS' : 'FAIL', replay: replayNote || 'live', at: new Date().toISOString() }) + '\n'); } catch {}
     if (rawKept) fs.rmSync(rawKept, { recursive: true, force: true }); // the MP4 has it all now
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { if (rp.stop) rp.stop(); fs.rmSync(work, { recursive: true, force: true }); }
 }
 
 if (require.main === module) {
